@@ -156,7 +156,7 @@ html[data-loader-seen="1"] #loader {
 /* ================== ENHANCED HEADER & NAVIGATION ================== */
 header {
   width: 100%;
-  background: rgba(19, 12, 8, 0.94);
+  background: transparent;
   backdrop-filter: blur(8px);
   box-shadow: none;
   position: sticky;
@@ -164,13 +164,13 @@ header {
   z-index: 1000;
   transition: background 0.35s ease, transform 0.35s ease, box-shadow 0.35s ease;
   animation: slideDownFade 0.8s ease-out;
-  border-bottom: 1px solid rgba(145, 96, 55, 0.38);
+  border-bottom: 1px solid rgba(145, 96, 55, 0.0);
 }
 
 [data-theme="dark"] header {
-  background: rgba(19, 12, 8, 0.96);
+  background: transparent;
   box-shadow: none;
-  border-bottom-color: rgba(145, 96, 55, 0.42);
+  border-bottom-color: rgba(145, 96, 55, 0.0);
 }
 
 @keyframes slideDownFade {
@@ -5308,17 +5308,17 @@ textarea::placeholder {
 }
 
 header {
-  background: rgba(255, 250, 244, 0.85);
-  border-bottom: 1px solid rgba(141, 93, 60, 0.12);
-  box-shadow: 0 14px 44px rgba(45, 24, 13, 0.08);
+  background: transparent;
+  border-bottom: 1px solid rgba(141, 93, 60, 0.0);
+  box-shadow: none;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
 }
 
 [data-theme="dark"] header {
-  background: rgba(18, 12, 8, 0.92);
-  border-bottom-color: rgba(190, 142, 101, 0.32);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  background: transparent;
+  border-bottom-color: rgba(190, 142, 101, 0.0);
+  box-shadow: none;
 }
 
 .brand h1 {
