@@ -153,6 +153,7 @@ html[data-loader-seen="1"] #loader {
 /* ================== ENHANCED HEADER & NAVIGATION ================== */
 header {
   width: 100%;
+  height: var(--nav-height, 76px);
   background: transparent;
   backdrop-filter: blur(8px);
   box-shadow: none;
@@ -2363,6 +2364,7 @@ html {
 }
 
 .admin-header {
+  height: var(--nav-height, 76px);
   background: rgba(255, 255, 255, 0.98);
   backdrop-filter: blur(20px);
   box-shadow: 0 2px 15px rgba(0, 0, 0, 0.1);
@@ -5302,6 +5304,7 @@ textarea::placeholder {
 }
 
 header {
+  height: var(--nav-height, 76px);
   background: transparent;
   border-bottom: 1px solid rgba(141, 93, 60, 0.0);
   box-shadow: none;
