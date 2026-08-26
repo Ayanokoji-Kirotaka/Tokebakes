@@ -473,7 +473,12 @@ class SPAManager {
         // 8. Re-run navigation highlighting
         this.reinitNavHighlight();
 
-        // 9. Reinitialize cart page if on order page
+        // 9. Reinitialize header scroll effect
+        if (typeof initHeaderScrollEffect === "function") {
+          initHeaderScrollEffect();
+        }
+
+        // 10. Reinitialize cart page if on order page
         if (
           window.location.pathname.includes("order") &&
           typeof renderCartOnOrderPage === "function"

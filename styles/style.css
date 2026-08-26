@@ -171,6 +171,18 @@ header {
   border-bottom-color: rgba(145, 96, 55, 0.0);
 }
 
+/* Header background when scrolled */
+header.header-scrolled {
+  background: rgba(19, 12, 8, 0.94);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+  border-bottom: 1px solid rgba(145, 96, 55, 0.38);
+}
+
+[data-theme="dark"] header.header-scrolled {
+  background: rgba(19, 12, 8, 0.96);
+  border-bottom-color: rgba(145, 96, 55, 0.42);
+}
+
 @keyframes slideDownFade {
   from {
     opacity: 0;
@@ -5316,6 +5328,18 @@ header {
   background: transparent;
   border-bottom-color: rgba(190, 142, 101, 0.0);
   box-shadow: none;
+}
+
+header.header-scrolled {
+  background: rgba(255, 250, 244, 0.85);
+  box-shadow: 0 14px 44px rgba(45, 24, 13, 0.08);
+  border-bottom: 1px solid rgba(141, 93, 60, 0.12);
+}
+
+[data-theme="dark"] header.header-scrolled {
+  background: rgba(18, 12, 8, 0.92);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  border-bottom-color: rgba(190, 142, 101, 0.32);
 }
 
 .hero-logo {
