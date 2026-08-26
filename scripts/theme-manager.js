@@ -824,7 +824,7 @@ const ThemeManager = {
     if (!normalizedLogo) return;
     const fallbackLogo = this.normalizeAssetPath("images/logos/logo.webp") || "images/logos/logo.webp";
     const logoTargets = document.querySelectorAll(
-      "[data-theme-logo], img.logo-sm, img.hero-logo, img.admin-logo, #loader img, .brand img"
+      "[data-theme-logo], img.hero-logo, img.admin-logo, #loader img"
     );
     logoTargets.forEach((img) => {
       if (!img) return;

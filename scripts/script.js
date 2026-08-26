@@ -6273,7 +6273,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   ensureContentCacheVersion();
   warmImageInBackground("images/logos/logo.webp", "high");
   document
-    .querySelectorAll("img.logo-sm, img.hero-logo, #loader img")
+    .querySelectorAll("img.hero-logo, #loader img")
     .forEach((img) => {
       if (img?.src) {
         warmImageInBackground(img.src, "high");

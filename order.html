@@ -1,4 +1,4 @@
-﻿<!-- ================== order.html ================== -->
+<!-- ================== order.html ================== -->
 <!doctype html>
 <html lang="en">
   <head>
@@ -45,7 +45,6 @@
       content="https://tokebakes-ten.vercel.app/images/logos/logo.webp"
     />
     <style id="logo-critical">
-      img.logo-sm,
       img.hero-logo,
       img.admin-logo,
       #loader img {
@@ -56,10 +55,6 @@
         object-fit: cover;
         border-radius: 50%;
         background: rgba(230, 122, 0, 0.08);
-      }
-      img.logo-sm {
-        width: 48px;
-        height: 48px;
       }
       img.hero-logo {
         width: 170px;
@@ -208,12 +203,6 @@
     <link rel="icon" href="images/icons/favicon.webp" type="image/webp" />
     <link
       rel="preload"
-      href="images/logos/logo.webp"
-      as="image"
-      fetchpriority="high"
-    />
-    <link
-      rel="preload"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/webfonts/fa-solid-900.woff2"
       as="font"
       type="font/woff2"
@@ -239,17 +228,6 @@
   <body>
     <header id="site-header">
       <div class="header-inner">
-        <div class="brand">
-          <img
-            src="images/logos/logo.webp"
-            alt="logo"
-            class="logo-sm"
-            width="48"
-            height="48"
-            decoding="async"
-          />
-          <h1>Toke Bakes</h1>
-        </div>
         <nav class="navbar">
           <!-- Navigation links (visible on desktop) -->
           <ul>
