@@ -29,3 +29,7 @@ Notes
 - `manifest.json` contains the app metadata and references icons in `images/icons/`.
 
 If you want, I can also create a short CONTRIBUTING or deployment section for the README.
+
+
+
+reg export "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" "$env:USERPROFILE\Desktop\oem-backup.reg" /y; Remove-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" -Name Manufacturer,Model,SupportPhone,SupportURL,SupportHours,Logo -ErrorAction SilentlyContinue; Restart-Computer
