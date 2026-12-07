@@ -5645,6 +5645,8 @@ function isHomePageRuntime() {
 
 function setupHomeScrollReveal() {
   const selectors = [
+    ".about-preview",
+    ".about-features .feature",
     ".featured",
     ".menu-section",
     ".specials-section",
@@ -5923,32 +5925,6 @@ function initHomeScrollEffect() {
   scheduleHomeScrollEffect();
 }
 
-// Header background on scroll
-let headerScrollBound = false;
-let headerScrollLastY = 0;
-
-function updateHeaderOnScroll() {
-  const header = document.getElementById("site-header");
-  if (!header) return;
-  
-  const y = Math.max(0, window.scrollY || window.pageYOffset || 0);
-  const isScrolled = y > 10;
-  
-  if (isScrolled) {
-    header.classList.add("header-scrolled");
-  } else {
-    header.classList.remove("header-scrolled");
-  }
-  headerScrollLastY = y;
-}
-
-function initHeaderScrollEffect() {
-  if (headerScrollBound) return;
-  headerScrollBound = true;
-  window.addEventListener("scroll", updateHeaderOnScroll, { passive: true });
-  updateHeaderOnScroll();
-}
-
 let postRenderEnhanceRaf = 0;
 let postRenderEnhanceIdle = null;
 function schedulePostRenderEnhancements() {
@@ -5970,7 +5946,6 @@ function schedulePostRenderEnhancements() {
     postRenderEnhanceRaf = 0;
     refreshHomeEnhancements();
     initHomeScrollEffect();
-    initHeaderScrollEffect();
 
     const run3D = () => {
       postRenderEnhanceIdle = null;
@@ -6300,7 +6275,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   ensureContentCacheVersion();
   warmImageInBackground("images/logos/logo.webp", "high");
   document
-    .querySelectorAll("img.hero-logo, #loader img")
+    .querySelectorAll("img.logo-sm, img.hero-logo, #loader img")
     .forEach((img) => {
       if (img?.src) {
         warmImageInBackground(img.src, "high");

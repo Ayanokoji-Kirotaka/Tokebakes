@@ -64,6 +64,7 @@
       }
     </style>
     <style id="logo-critical">
+      img.logo-sm,
       img.hero-logo,
       img.admin-logo,
       #loader img {
@@ -74,6 +75,10 @@
         object-fit: cover;
         border-radius: 50%;
         background: rgba(230, 122, 0, 0.08);
+      }
+      img.logo-sm {
+        width: 48px;
+        height: 48px;
       }
       img.hero-logo {
         width: 170px;
@@ -521,6 +526,17 @@
     <div id="admin-dashboard" class="admin-dashboard" style="display: none">
       <header class="admin-header">
         <div class="header-inner">
+          <div class="brand">
+            <img
+              src="images/logos/logo.webp"
+              alt="Toke Bakes logo"
+              class="logo-sm"
+              width="48"
+              height="48"
+              decoding="async"
+            />
+            <h1>Toke Bakes Admin</h1>
+          </div>
           <nav class="admin-navbar">
             <ul>
               <li>
@@ -598,6 +614,16 @@
               </span>
               <small id="storage-source">Checking storage usage...</small>
             </span>
+          </div>
+          <div
+            class="storage-bar"
+            role="progressbar"
+            aria-label="Media storage usage"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div class="storage-fill" id="storage-fill"></div>
           </div>
         </div>
 
@@ -1302,7 +1328,7 @@
               >
                 <div class="theme-preview">
                   <img
-                    src="images/previews/theme-preview-valentine.webp"
+                    src="images/previews/valentine-theme-preview.png"
                     alt="Valentine Theme Preview"
                     onerror="
                       this.src =
@@ -1338,7 +1364,7 @@
               >
                 <div class="theme-preview">
                   <img
-                    src="images/previews/theme-preview-ramadan.webp"
+                    src="images/previews/theme-preview-ramadan.png"
                     alt="Ramadan Theme Preview"
                     onerror="
                       this.src =
@@ -1374,7 +1400,7 @@
               >
                 <div class="theme-preview">
                   <img
-                    src="images/previews/theme-preview-christmas.webp"
+                    src="images/previews/theme-preview-christmas.png"
                     alt="Christmas Theme Preview"
                     onerror="
                       this.src =
@@ -1410,7 +1436,7 @@
               >
                 <div class="theme-preview">
                   <img
-                    src="images/previews/theme-preview-halloween.webp"
+                    src="images/previews/theme-preview-halloween.png"
                     alt="Halloween Theme Preview"
                     onerror="
                       this.src =
@@ -1446,7 +1472,7 @@
               >
                 <div class="theme-preview">
                   <img
-                    src="images/previews/theme-preview-independenceday.webp"
+                    src="images/previews/theme-preview-independenceday.png"
                     alt="Independence Day Theme Preview"
                     onerror="
                       this.src =
