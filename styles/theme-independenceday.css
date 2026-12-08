@@ -39,6 +39,28 @@
 
   --primary-color: var(--primary);
   --secondary-color: var(--secondary);
+
+  /* Product cards follow this theme (defaults: token block in style.css).
+     One block covers light and dark: var() resolves per mode. */
+  --tb-card-accent-base: var(--primary);
+  --tb-card-accent-base-strong: var(--primary-strong);
+  --tb-card-accent-featured: color-mix(in srgb, var(--primary) 72%, white);
+  --tb-card-accent-featured-strong: var(--primary);
+  --tb-card-accent-menu: var(--primary);
+  --tb-card-accent-menu-strong: var(--primary-strong);
+  --tb-card-accent-special: var(--primary-strong);
+  --tb-card-accent-special-strong: var(--primary);
+  --tb-card-shell-start: var(--surface);
+  --tb-card-shell-end: var(--surface-2);
+  --tb-card-ink: var(--text);
+  --tb-card-pill-text: var(--primary);
+  --tb-product-title: var(--text);
+  --tb-product-desc: var(--text-light);
+  --tb-product-was: var(--text-light);
+  --tb-product-now: var(--primary);
+  --tb-product-badge-text: var(--accent);
+  --tb-product-discount-start: var(--primary);
+  --tb-product-discount-end: var(--primary-strong);
 }
 
 /* ================== DARK MODE (October 1st Night) ================== */

@@ -1,0 +1,25 @@
+# Toke Bakes
+
+Static site: vanilla HTML/CSS/JS, no build step, no framework, no package.json.
+Supabase accessed directly from the browser with the anon key; security is RLS.
+Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
+
+## Never
+- Run supabase-reset-reborn.sql. It DROPs every table.
+- Rename or remove any localStorage/sessionStorage key, the cart entry shape,
+  configuration_key, or the content_version sync (site_metadata,
+  get_update_signal, bump_update_signal).
+- Loosen an RLS policy or is_admin(). Never put a service_role key in frontend code.
+- innerHTML with database values. Use createElement + textContent, or escapeHtml.
+- Hardcode colours. Use CSS custom properties; 6 themes work by redefining them.
+
+## Always
+- Check: run `node --check` on every JS file you changed. There is no test suite.
+- Bump SW_VERSION in service-worker.js when a precached file changes.
+- Money goes through toMoney / addMoney / multiplyMoney, displayed as "NGN 12,500".
+- Grep for a top-level name before declaring it. Classic scripts share one global
+  scope; a duplicate top-level const is a SyntaxError that blanks the page.
+- Local dev writes to PRODUCTION Supabase. There is no staging. No destructive writes.
+## Current work
+REFACTOR_PLAN.md holds the phased storefront refactor. Work one phase at a
+time and stop at the end of each phase.

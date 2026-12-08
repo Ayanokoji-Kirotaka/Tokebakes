@@ -1,0 +1,1561 @@
+================================================================================
+TOKE BAKES - FULL TECHNICAL DOCUMENTATION AND HANDOVER
+================================================================================
+
+Document written: 2026-12-07
+Repository: github.com/ayanokoji-kirotaka/Tokebakes (branch: main)
+Commit documented: c2439ce ("Merge remote-tracking branch 'origin/main'"), which
+                   contains d8ef8bc ("Restore site to last workable version")
+Production URL (from sitemap/canonical tags): https://tokebakes-ten.vercel.app/
+
+HOW TO READ THIS DOCUMENT
+-------------------------
+Every statement here comes from reading the files in the repository. Some
+things cannot be checked from the repository alone (the live Supabase
+database, the Vercel settings, how the site behaves in a real browser). Those
+are marked:
+
+  [VERIFIED]    Confirmed by reading the code or running a check on it.
+  [UNVERIFIED]  Inferred from the code, but not confirmed against the live
+                system or in a running browser.
+  [BUG]         A defect visible in the code.
+  [RISK]        A security or reliability concern.
+
+File references use the form path/to/file.js:LINE, for example
+scripts/script.js:4579.
+
+TABLE OF CONTENTS
+  1.  Project overview
+  2.  Technology stack
+  3.  Architecture and data flow
+  4.  File and folder structure
+  5.  Codebase explanation, module by module
+  6.  Database and data management
+  7.  Application features, end to end
+  8.  Environment, configuration and running locally
+  9.  Current development status (completed / partial / broken)
+  10. Testing and deployment
+  11. Security
+  12. Instructions for the next AI
+  Appendix A. localStorage / sessionStorage keys
+  Appendix B. Custom DOM events
+  Appendix C. Recent history of the repository
+
+
+================================================================================
+1. PROJECT OVERVIEW
+================================================================================
+
+1.1 What it is
+--------------
+Toke Bakes is the website of a small artisan bakery in Nigeria (prices are in
+Nigerian Naira, shown as "NGN"; the phone number is +234 706 346 6822). It
+sells cakes, cupcakes and pastries. It has two parts:
+
+  a) A public site: a home page with a hero carousel and "Featured Creations",
+     a Menu page, a Specials page, a Cart/Order page, and Privacy and Terms
+     pages. It is a Progressive Web App (installable, with offline caching via
+     a service worker).
+
+  b) An admin panel (admin-panel.html): a content management system where the
+     bakery owner logs in and manages menu items, product options, featured
+     items, specials, carousel slides and the seasonal site theme. It also
+     shows site statistics and offers backup, restore and reset tools.
+
+1.2 What problem it solves
+--------------------------
+- The owner can update the catalogue (products, prices, photos, promotions,
+  seasonal look) without editing code.
+- Customers browse products, customise them (size, flavour, add-ons, cake
+  message), build a cart, and send a pre-filled order message to the bakery.
+- There is NO online payment and NO order database. An "order" is a
+  pre-written WhatsApp message that the customer sends to the bakery's
+  number. Payment and delivery are arranged by chat.
+
+1.3 Key features (implementation status is in section 9)
+- Content stored in Supabase (PostgreSQL) and read directly from the browser
+  through Supabase's REST API (PostgREST), using the public "anon" key.
+- Product configurator (option groups such as "Size" or "Toppings", single or
+  multiple choice, required groups, price adjustments, custom message).
+- Cart in localStorage. On the order page the cart is re-checked against
+  current menu prices.
+- Ordering via WhatsApp deep link (wa.me) with a pre-filled itemised message.
+  An "Order via Instagram" button also exists but is broken (section 9).
+- A floating WhatsApp chat widget on every public page.
+- Cross-device live updates: when the admin changes content, open visitor
+  tabs pick up the change within about 30-45 seconds through a database
+  "content_version" counter that the pages poll.
+- Six seasonal themes (Default, Valentine, Ramadan, Christmas, Halloween,
+  Independence Day), activated globally from the admin panel. Each has a
+  matching logo. Each theme also has light and dark modes (the visitor
+  chooses the mode).
+- SPA-style navigation (pages are swapped without full reloads) with
+  prefetching.
+- Home page splash loader that waits for the theme, the content and the
+  carousel to be ready.
+- Anonymous analytics events (page views, add to cart, order clicks) logged to
+  Supabase and summarised in the admin "Stats" tab.
+- PWA install prompt (including an iOS "Add to Home Screen" instruction
+  panel).
+
+1.4 How the parts fit together (short version)
+- Static HTML/CSS/JS files are served by Vercel. There is no application
+  server of our own and no build step.
+- The browser talks directly to Supabase:
+    * Public pages use the anon key (read-only access to active content,
+      enforced by Row Level Security in the database).
+    * The admin panel logs in with Supabase Auth (email and password). It then
+      sends the user's access token, and database policies only allow writes
+      if the user's ID is in the app_admins table.
+- Database triggers increment a "content_version" number whenever content
+  changes. Public pages poll it and reload only the affected content.
+
+
+================================================================================
+2. TECHNOLOGY STACK
+================================================================================
+
+[VERIFIED] There is no package.json, no bundler, no framework and no build
+step. Everything is hand-written vanilla code.
+
+Language / technology        Where and what for
+---------------------------  --------------------------------------------------
+HTML5                        7 pages at the repository root. Each page repeats
+                             its own head boilerplate (copy-pasted, not
+                             templated).
+CSS3 (custom properties)     styles/style.css (8,483 lines) is the main
+                             stylesheet. styles/theme-*.css are 5 seasonal
+                             overrides that @import style.css and redefine CSS
+                             variables (--primary, --background, ...).
+Vanilla JavaScript (ES2020+) scripts/*.js. Classic (non-module) scripts loaded
+                             with `defer`. They share ONE global scope and
+                             communicate through globals on window and through
+                             CustomEvents.
+Service Worker API           service-worker.js: caching strategies and offline
+                             fallback.
+Web App Manifest             manifest.json: PWA metadata and icons.
+Supabase (hosted)            Project ref pxegqpnugoygqccpvdqf. Provides:
+  - PostgreSQL + PostgREST     REST endpoints /rest/v1/<table> and
+                               /rest/v1/rpc/<function>. All data access.
+  - Supabase Auth (GoTrue)     /auth/v1/token, /auth/v1/user, /auth/v1/logout.
+                               Admin login only. Called with raw fetch(), NOT
+                               supabase-js.
+  - Supabase Storage           Public buckets for product images.
+                               /storage/v1/object/...
+  - Supabase Realtime          Code exists in scripts/update-sync.js but is
+                               never active. See 5.2.
+SQL (PL/pgSQL)               supabase-reset-reborn.sql: the full schema,
+                             functions, triggers, RLS policies, storage
+                             buckets and grants.
+Font Awesome 6.5.1 (CDN)     Icons. Loaded from cdnjs.cloudflare.com on every
+                             page.
+WhatsApp (wa.me links)       The ordering channel and the chat widget. No API.
+                             The visitor's browser opens
+                             https://wa.me/2347063466822?text=...
+Vercel                       Static hosting. Inferred from the domain
+                             tokebakes-ten.vercel.app. There is no vercel.json
+                             in the repository. [UNVERIFIED: project settings]
+Git / GitHub                 Version control.
+
+Not used (despite what some code suggests):
+- supabase-js. No page loads it. update-sync.js checks for window.supabase
+  and silently falls back to polling.
+- Any test framework. There are no tests in the repository (see section 10).
+- Any environment-variable system. The configuration is hardcoded in
+  scripts/config.js.
+
+
+================================================================================
+3. ARCHITECTURE AND DATA FLOW
+================================================================================
+
+3.1 Big picture
+---------------
+
+   +-------------------- Browser (visitor) --------------------+
+   |  index/menu/specials/order/privacy/terms .html            |
+   |   config.js -> update-sync.js -> theme-manager.js         |
+   |   [carousel.js, home only] -> spa-manager.js -> script.js |
+   |   -> sw-register.js       (+ chat-widget.js, injected)    |
+   |                                                           |
+   |  localStorage: cart, content caches, theme, versions      |
+   |  service-worker.js: Cache Storage                         |
+   +------------------------+----------------------------------+
+                            | HTTPS (fetch, anon key)
+                            v
+   +--------------------- Supabase ----------------------------+
+   |  PostgREST  /rest/v1/menu_items, featured_items, specials,|
+   |             hero_carousel, website_themes,                |
+   |             product_option_groups/values, site_metadata   |
+   |  RPC        get_update_signal, log_site_event, is_admin,  |
+   |             get_site_stats_*, bump_update_signal, ...     |
+   |  Auth       /auth/v1/token (admin login)                  |
+   |  Storage    buckets: menu-items, featured-items,          |
+   |             specials, hero-carousel (public read)         |
+   |  Postgres   triggers bump site_metadata.content_version   |
+   +------------------------+----------------------------------+
+                            ^ HTTPS (fetch, admin JWT)
+   +------------------------+----------------------------------+
+   |  admin-panel.html                                         |
+   |   config.js, update-sync.js, theme-manager.js,            |
+   |   admin-auth-core.js, admin.js (+ chat-widget.js)         |
+   +-----------------------------------------------------------+
+
+   Ordering:  browser -> https://wa.me/<phone>?text=<order>  (leaves the site)
+
+3.2 Script load order and globals
+---------------------------------
+Every public page loads, with `defer` (so they run in this order after the
+HTML is parsed):
+
+  1. scripts/config.js        -> window.SUPABASE_CONFIG, window.API_ENDPOINTS
+  2. scripts/update-sync.js   -> window.TokeUpdateSync (the update bus)
+  3. scripts/theme-manager.js -> window.ThemeManager
+  4. scripts/carousel.js      -> window.heroCarousel, window.initializeCarousel
+                                 (ONLY index.html loads this directly;
+                                 spa-manager loads it on demand)
+  5. scripts/spa-manager.js   -> window.spaManager
+  6. scripts/script.js        -> most public functions as globals,
+                                 window.websiteUpdater
+  7. scripts/sw-register.js   -> registers service-worker.js
+
+index.html also has inline scripts in <head> that run BEFORE the deferred
+scripts:
+  - initLoaderThemePreload (index.html:131): reads the saved theme and mode
+    from localStorage and sets loader colours, to avoid a flash of the wrong
+    colours. It contains a hardcoded PALETTES table that must be kept in
+    sync with the theme CSS files.
+  - An inline block (index.html:279) that sets data-theme (light/dark) and
+    adds the theme stylesheet <link id="theme-stylesheet">. It hides the page
+    (class theme-loading / home-shell-gated) until the stylesheet loads,
+    with a 3.2 s safety timeout. It dispatches the "theme:ready" event.
+  - warmHeroImageFromCache (index.html:423): preloads the first cached
+    carousel image.
+  - hardFailSafeLoaderExit (index.html:689): force-hides the loader after
+    20 s.
+The other pages contain nearly identical inline head scripts (copy-pasted).
+They have no #loader element.
+
+admin-panel.html loads: config.js, update-sync.js, theme-manager.js,
+admin-auth-core.js, then admin.js at the end of <body>. It does NOT load
+script.js, spa-manager.js, carousel.js or sw-register.js. However, once a
+visitor has registered the service worker (scope "/"), the worker also
+controls admin-panel.html.
+
+[VERIFIED] I ran `node --check` on every JS file and all of them parse. I
+also compared the top-level declarations across the scripts each page
+loads. The only duplicate is the function fetchWithTimeout, declared in both
+carousel.js:163 and script.js:639. Because these are classic scripts, the one
+loaded later (script.js) silently replaces the earlier one. The signatures
+are compatible, so it is harmless today. But a top-level `const` or `let`
+with the same name in two scripts would throw a SyntaxError and break the
+whole page. Before adding a top-level name, check it does not already
+exist.
+
+3.3 Read data flow (visitor opens menu.html)
+--------------------------------------------
+1. The inline head script applies the stored theme and mode.
+2. On DOMContentLoaded, script.js runs (scripts/script.js:6272):
+   ensureContentCacheVersion -> warm images -> load the chat widget ->
+   trackCurrentPageView (logs a "page_view" event, plus "menu_view" on the
+   menu page) -> refreshCartCount -> create WebsiteAutoUpdater ->
+   initMobileMenu, initMenuInteractions, initProductCardOrderInteractions,
+   initOrderFunctionality, initPwaInstallUi, initRipple ->
+   loadDynamicContent().
+3. loadDynamicContent (script.js:1988) chooses the loader from the URL:
+   index -> loadFeaturedItems, menu -> loadMenuItems,
+   specials -> loadSpecialItems.
+4. Each loader first renders the localStorage cache if it is under 60 s old,
+   then fetches fresh data:
+   GET {URL}/rest/v1/menu_items?select=*&order=display_order.asc,created_at.desc
+   with headers apikey and "Authorization: Bearer <anon key>".
+   Row Level Security filters to is_available = true (or is_active = true).
+5. The rows are normalised (normalizeMenuItem and similar), filtered,
+   rendered as <article class="product-card"> using DOM APIs (textContent,
+   never innerHTML for content), and cached in localStorage.
+6. Menu items also need the option groups and values
+   (getMenuOptionMap, script.js:1235), fetched in parallel.
+
+3.4 Write and propagation flow (admin edits a menu item)
+--------------------------------------------------------
+1. The admin submits the form. saveMenuItem (admin.js:5033) validates,
+   compresses the image in a canvas, uploads it to Storage, and calls
+   saveItem (admin.js:4597), which PATCHes or POSTs to
+   /rest/v1/menu_items with the admin's JWT.
+2. Database: the RLS policy menu_items_admin_all allows the write because
+   is_admin() is true. Triggers fire:
+     - set_updated_at_menu_items (updates updated_at)
+     - normalize_display_order_menu_items (renumbers display_order 0..n-1)
+     - trg_menu_items_update_signal -> touch_update_signal('menu') ->
+       bump_update_signal: site_metadata.version += 1,
+       last_change_type = 'menu'
+3. The admin side calls ensureContentVersionAfterWrite (admin.js:1036). If
+   the version did not move, it calls the bump RPC itself. It then
+   broadcasts a local update (BroadcastChannel / storage event) so other tabs
+   in the same browser refresh at once.
+4. Other devices: each open tab's TokeUpdateSync "leader" (one tab per
+   browser, elected through a localStorage lock) calls
+   POST /rest/v1/rpc/get_update_signal every 35 s (clamped to 30-45 s), and
+   also on focus, on visibilitychange and when coming back online.
+5. If the server version is higher than the locally applied version, the bus
+   runs the registered refresh handlers in priority order:
+     ThemeManager (50, theme/all), admin (65), WebsiteAutoUpdater (20).
+   WebsiteAutoUpdater.refreshAffectedContent clears the relevant caches,
+   tells the service worker to clear its dynamic caches
+   (CLEAR_DYNAMIC_CACHES), and reloads only the affected section. It shows
+   the toast "New updates are now live." if the tab is visible.
+
+3.5 Order flow (no backend)
+---------------------------
+Cart (localStorage) -> "Proceed to Order" -> bottom sheet with a summary ->
+"Order via WhatsApp" -> window.open("https://wa.me/2347063466822?text=...") ->
+log the "order_submitted" analytics event. Nothing about the order is stored
+on the server, apart from that analytics event (amount, channel and item
+count only).
+
+3.6 Important architectural decisions (as found)
+------------------------------------------------
+- No backend server: all business rules for access are enforced in Postgres
+  by RLS policies and SECURITY DEFINER functions. The browser is trusted
+  only for reads of public data.
+- A cache-heavy client: 60 s in-memory and localStorage caches, an
+  image-warming cache, and service worker caches. Freshness is governed by
+  content_version. Many "flash prevention" hacks exist (loading masks,
+  render signatures, skip-if-already-rendered checks).
+- Polling instead of realtime, because supabase-js is not loaded.
+- Separate HTML pages that are progressively enhanced into a SPA by
+  spa-manager.js. Every page must still work as a standalone full page load.
+
+
+================================================================================
+4. FILE AND FOLDER STRUCTURE
+================================================================================
+
+Tracked files (as of c2439ce). Line counts are approximate.
+
+/ (repository root, also the web root)
+  index.html            718  Home. Inline head scripts (theme preload,
+                             loader, hero warm). Hero carousel container
+                             (.hero-carousel with .carousel-track/-overlay/
+                             -dots/-nav). Static hero copy and "about"
+                             sections. #featured-container. Footer.
+                             JSON-LD "Bakery" schema with phone and email.
+                             Has the #loader splash. The only page that
+                             loads carousel.js directly.
+  menu.html             341  #menu-container. Cards open the configurator.
+  specials.html         356  #specials-container. "Order Now" opens the
+                             order sheet directly.
+  order.html            352  #cart-container, #clear-cart, #proceed-order.
+  privacy.html          311  Static privacy policy ("Last updated: November
+                             2025").
+  terms-of-use.html     353  Static terms ("Last updated: November 2025").
+  admin-panel.html    2,047  Admin UI. Login screen (#login-form), dashboard
+                             (#admin-dashboard) with tabs: featured, menu,
+                             specials, carousel, themes, stats, settings.
+                             Option-groups modal (#menu-options-modal).
+                             Hidden #import-file input.
+                             <meta robots noindex>. Also blocked in
+                             robots.txt.
+  service-worker.js     777  PWA caching (see 5.8). SW_VERSION = "v23".
+  manifest.json          28  PWA manifest. Icons icon-192-v3.png and
+                             icon-512-v3.png. theme_color #e67a00.
+  robots.txt              6  Allows everything except /admin-panel.html.
+                             Relative "Sitemap: /sitemap.xml".
+  sitemap.xml            39  The 6 public pages on tokebakes-ten.vercel.app.
+                             lastmod 2026-08-16.
+  supabase-reset-reborn.sql 1,304  THE database definition. DESTRUCTIVE:
+                             drops and recreates all project tables. Run
+                             manually in the Supabase SQL editor. See 6.
+  README.md              31  Short description and local server commands.
+  test.txt                1  Contains "test". Leftover, no purpose.
+
+scripts/
+  config.js              19  SUPABASE_CONFIG {URL, ANON_KEY} and
+                             API_ENDPOINTS {SPECIALS, FEATURED, MENU,
+                             MENU_OPTION_GROUPS, MENU_OPTION_VALUES, THEMES,
+                             CAROUSEL}. Exposed on window. The single source
+                             of backend configuration.
+  update-sync.js      1,167  UpdateSyncBus -> window.TokeUpdateSync. Cross-
+                             tab and cross-device change propagation.
+  theme-manager.js    1,441  window.ThemeManager. Light/dark mode, seasonal
+                             theme application, DB sync of the active theme,
+                             admin theme activation.
+  carousel.js         1,690  class HeroCarousel. Hero slideshow loaded from
+                             hero_carousel.
+  spa-manager.js        767  class SPAManager. Link interception, fetch and
+                             swap of header/main/footer, re-initialisation.
+  script.js           6,350  Public-site core: data loading, rendering,
+                             cart, configurator, order sheet, analytics,
+                             loader, mobile menu, PWA install UI, visual
+                             effects.
+  chat-widget.js        456  Floating WhatsApp chat bubble (window.
+                             TBChatWidget). Injected dynamically by script.js
+                             and admin.js.
+  sw-register.js        152  Registers service-worker.js on secure origins.
+                             Checks for updates every 5 minutes.
+  admin-auth-core.js    469  window.TBAdminAuthCore. Session storage, token
+                             refresh, secureRequest() (authenticated
+                             PostgREST calls with retries).
+  admin.js            7,904  The whole admin application.
+
+styles/
+  style.css           8,483  All styling (public and admin). It has
+                             accumulated "override" layers at the end:
+                             "DESIGN SYSTEM OVERRIDES" (~5466), "UI Refresh
+                             Overrides" (~7285), "Cinematic Glass Product
+                             Cards" (~7881). Later rules override earlier
+                             ones, so check the end of the file first.
+  theme-christmas.css      74  \
+  theme-halloween.css      87   |  Each starts with @import url("style.css")
+  theme-independenceday.css 77  |  and overrides :root variables (light) and
+  theme-ramadan.css        75   |  dark-mode variables.
+  theme-valentine.css      76  /
+  featured-menu-specials-cards.css 950  [ORPHAN] Added in the 2026-12-07
+                             restore commit. NOT referenced by any HTML
+                             page, by the service worker or by any script.
+                             It currently has NO effect. Its header says it
+                             styles .product-card for featured, menu and
+                             specials. It looks like a planned extraction of
+                             the card styles that was never wired in. Do not
+                             assume it is live.
+
+images/ (20 files)
+  logos/     logo.webp and 5 seasonal logos (note the spelling
+             "valantine-logo.webp", used consistently in the code).
+  icons/     favicon.webp, icon-192/512 in three versions (only v3 is used
+             by the manifest).
+  previews/  Theme preview thumbnails used by the admin Themes tab.
+  new-banner.webp  [UNVERIFIED usage: no reference found in the HTML/JS
+             reviewed.]
+
+Product images are NOT in the repository. They live in Supabase Storage
+buckets and are referenced by full URL in the database rows.
+
+Entry points:
+  - Public: index.html (and any other page, since each is standalone).
+  - Admin: admin-panel.html.
+  - Database: supabase-reset-reborn.sql.
+  - Configuration: scripts/config.js.
+
+
+================================================================================
+5. CODEBASE EXPLANATION, MODULE BY MODULE
+================================================================================
+
+5.1 scripts/config.js
+---------------------
+Hardcodes the Supabase project URL and the anon public JWT (role "anon",
+expires in 2100). The anon key is designed to be public; security relies on
+RLS. API_ENDPOINTS maps logical names to PostgREST paths. Every other script
+reads window.SUPABASE_CONFIG and window.API_ENDPOINTS. Changing the Supabase
+project means editing only this file, plus the preconnect and dns-prefetch
+<link> tags that hardcode the host in the HTML heads.
+
+5.2 scripts/update-sync.js (window.TokeUpdateSync)
+--------------------------------------------------
+Purpose: decide WHEN content must be refreshed, and tell the consumers.
+Key constants (update-sync.js:6-18):
+  channel "toke_bakes_data_updates", event "toke:data-updated",
+  poll every 35 s (clamped to 30-45 s), minimum gap 9 s, leader lock lease
+  25 s.
+Mechanisms:
+  - BroadcastChannel and the localStorage "storage" event: same-browser,
+    cross-tab notifications.
+  - A leader election through the localStorage key
+    "toke_bakes_sync_server_lock". Only the leader polls on its interval.
+    Any tab forces a check on focus, visibilitychange and online.
+  - fetchServerUpdateSignal (around line 982): POST rpc/get_update_signal.
+    If that fails, it falls back to rpc/get_content_version.
+  - setupRealtimeSubscription (around line 896): needs window.supabase
+    .createClient. NO page loads supabase-js, so this always returns false
+    and realtime is never active. [VERIFIED by grep: no supabase-js script
+    tag anywhere.]
+  - Version gating: appliedVersion is persisted in "toke_bakes_content_
+    version". Payloads with version <= applied are ignored. Concurrent
+    payloads are queued (only the highest pending version is kept).
+  - runRefreshHandlers: handlers registered with registerRefreshHandler(fn,
+    {id, priority, changeTypes}) run in descending priority order.
+  - Emits the window events tb:update-syncing, tb:update-applied and
+    tb:update-failed, and shows #sync-status-indicator for handlers that ask
+    for it.
+Public API: publish, publishDataUpdate(operation, itemType, extra),
+subscribe, registerRefreshHandler / registerUpdateHandler,
+requestServerCheck(reason, force), getStatus, setServerSyncEnabled,
+setServerPollInterval, close.
+Change types (normalised): all | menu | featured | specials | carousel |
+theme. "options" maps to "menu", "site"/"settings" map to "all".
+
+5.3 scripts/theme-manager.js (window.ThemeManager)
+--------------------------------------------------
+Two independent concepts:
+  - MODE: light/dark, chosen by the visitor. Stored in localStorage
+    "toke_bakes_theme_mode". Follows the system preference until the visitor
+    chooses. Applied as html[data-theme="dark"|"light"]. toggleMode()
+    (around line 1281) is bound to #themeToggle.
+  - THEME: a seasonal CSS file, chosen globally by the admin. Stored in the
+    database (website_themes.is_active) and mirrored in localStorage
+    ("toke_bakes_global_theme_css", "..._logo", "..._updated_at", plus
+    legacy keys).
+Theme mapping (theme-manager.js:708 and :869):
+  styles/style.css                 Default           images/logos/logo.webp
+  styles/theme-valentine.css       Valentine         valantine-logo.webp
+  styles/theme-ramadan.css         Ramadan           ramadan-logo.webp
+  styles/theme-halloween.css       Halloween         halloween-logo.webp
+  styles/theme-independenceday.css Independence Day  independence-day-logo.webp
+  styles/theme-christmas.css       Christmas         christmas-logo.webp
+To add a theme you must update: these two maps, getThemeName, the PALETTES
+table in EVERY page's inline initLoaderThemePreload script, the
+fixLegacyThemePath maps (inline and in theme-manager), PRECACHE_URLS in the
+service worker, a card in admin-panel.html (#themes-grid, data-theme-file /
+data-theme-logo) and a preview image.
+Startup (init, line 39): apply the stored theme -> fetch the active theme
+from the DB (GET /rest/v1/website_themes?is_active=eq.true...) -> apply it
+if it is newer.
+Ongoing: registers an update-sync handler (theme/all). ALSO polls the DB
+itself every 45 s, on focus and on visibilitychange (setupThemeAutoUpdate,
+line 123). This means two polling loops run on every page (this one and
+update-sync).
+Admin activation (activateThemeGlobally, line 638 -> persistThemeToDatabase,
+line 926):
+  1. PATCH website_themes?is_active=eq.true -> is_active=false (deactivate
+     all).
+  2. PATCH by theme_name, then by css_file. If neither matched a row, POST
+     an upsert with on_conflict=theme_name.
+  3. Re-read the active row and verify the CSS file and logo match.
+  4. Bump the signal (rpc bump_update_signal('theme')) if the trigger did not.
+  5. Publish to update-sync.
+  [RISK] Steps 1-2 are separate HTTP requests, not a transaction. If step 2
+  fails, the site has NO active theme (visitors fall back to the stored or
+  default theme).
+getAdminAccessToken (line 881) reads the token from window.AdminSession,
+otherwise from localStorage "sb-*-auth-token", otherwise from sessionStorage
+"secure_session" (base64 JSON).
+
+5.4 scripts/carousel.js (class HeroCarousel)
+--------------------------------------------
+Loads GET /rest/v1/hero_carousel?select=*&order=display_order.asc,
+created_at.desc (retries with a simpler order on failure). Caches in
+localStorage "hero_carousel_data" (60 s TTL, stale cache allowed for the
+first paint). Autoplay every 2.5 s (at least 5 s in conservative mode),
+transition 1.1 s, swipe, dots and prev/next, pause on hover and
+interaction, IntersectionObserver pause when off-screen, neighbour image
+preloading. Dispatches "carousel:ready", which the home loader waits for.
+Refreshes through TokeUpdateSync.subscribe on "carousel" and "all" payloads
+(refreshCarouselFromSync, line 1574). WebsiteAutoUpdater ALSO refreshes the
+carousel, so it may refresh twice per change (harmless).
+[BUG / unfinished] Per-slide title, subtitle and CTA from the database are
+shown only when the container has data-sync-hero-content="true"
+(carousel.js around lines 251-252). index.html's .hero-carousel does NOT
+have that attribute. So the admin's carousel Title, Subtitle, CTA Text and
+CTA Link fields are saved but never displayed. The hero always shows the
+static copy in index.html.
+
+5.5 scripts/spa-manager.js (class SPAManager)
+---------------------------------------------
+Intercepts same-origin <a> clicks. It skips links containing "admin",
+"#...", "mailto:", "tel:", target=_blank and download links. It fetches the
+target HTML (prefetched on hover, focus or touch; cached for 2 minutes),
+parses it with DOMParser, and replaces the innerHTML of ONLY #site-header,
+#main-content and #site-footer, plus document.title. Meta tags, inline head
+scripts and <script> tags of the new page are NOT executed. It then
+pushState, dispatches "spa:navigated", and calls reinitializePage()
+(line 433): carousel (loads carousel.js on demand when arriving at home),
+mobile menu, cart count, loadDynamicContent, menu interactions, order
+handlers, theme toggle, nav highlight, and the cart render on the order
+page. It dispatches "spa:reinitialized". On any error it falls back to a
+full page load.
+Consequence: any new per-page behaviour must be (a) in a global script that
+every page loads, and (b) safe to re-run after "spa:navigated". Do not rely
+on page-specific <script> tags.
+
+5.6 scripts/script.js (public core). Main areas, with line numbers:
+---------------------------------------------------------------------
+  1-41     "EMERGENCY PATCH": stubs for initFooterTheme / updateFooterTheme /
+           initThemeToggle, and syncAutoYearBadges (fills [data-auto-year]).
+  46-286   class WebsiteAutoUpdater: an update-sync consumer (priority 20).
+           refreshAffectedContent(changeType) clears caches, asks the SW to
+           clear dynamic caches, reloads the relevant loader, refreshes the
+           theme, the carousel and the cart.
+  290-431  Performance profile: network tier (fast/standard/slow from
+           navigator.connection), low-end device detection, reduced motion
+           -> "conservativeMode". Adaptive fetch timeouts (base 12 s,
+           multiplied up to 2.1x) and image loading hints.
+  433-660  Caches and constants (see Appendix A), image warming, render
+           signatures (skip re-rendering identical data), fetchWithTimeout.
+  671-797  Asset path rules. normalizeAssetPath. looksLikeImageSrc accepts
+           data:, blob:, http(s), // and only a whitelist of local
+           images/... filenames (KNOWN_PUBLIC_IMAGE_FILES).
+           appendContentAssetVersion adds ?cv=<timestamp-version> to image
+           URLs for cache busting. resolveImageForDisplay falls back to an
+           inline SVG placeholder.
+  799-827  Money helpers: toMoney (2 decimals), cent-based addMoney and
+           multiplyMoney, to avoid floating-point drift.
+  829-914  Analytics: trackSiteEvent(name, {amount, metadata}) -> POST
+           rpc/log_site_event with keepalive. The session id is in
+           localStorage "toke_bakes_stats_session_id" (persists across
+           visits, so it is really a device id). trackCurrentPageView logs
+           page_view (+ menu_view on the menu page).
+  916-1100 Normalisers for featured, menu and specials rows (tolerant of
+           alternative column names such as name/title or
+           image/image_url/src).
+  1101-1310 Product options: buildMenuOptionMap(groups, values) ->
+           Map<productId, [{group..., values:[...]}]>. Sorted by created_at.
+           getMenuOptionMap (60 s cache with a localStorage fallback).
+  1359-1440 loadFromSupabase(endpoint, query, {forceRefresh}): GET with the
+           anon key, a 60 s in-memory cache, de-duplication of in-flight
+           requests, no-store.
+  1442-1496 getMenuItems.
+  1499-1985 loadFeaturedItems / loadMenuItems / loadSpecialItems. They share
+           one pattern: skip if already rendered -> render the fresh
+           localStorage cache -> show a spinner (or an empty state after
+           5 s) -> fetch -> cache -> render or empty state -> on error, keep
+           the cache or show an error. Featured items are also filtered
+           client-side by start_date/end_date (isFeaturedActive, line 1335).
+  1988-2053 loadDynamicContent: the page router for the content loaders.
+  2110-2239 Cache clearing (full and per change type). ensureContentCache
+           Version: bumping CONTENT_CACHE_VERSION ("5") wipes every visitor's
+           content caches.
+  2256-2497 Card rendering. renderProductCard(item, context): one card
+           builder for 3 contexts:
+             featured: view-only. No price. No CTA.
+             menu:     whole card is a button (role=button, Enter/Space),
+                       data-menu-item="true". Opens the configurator. Shows
+                       the price. No CTA button.
+             specials: data-order-item="true", a CTA button ("Order Now"
+                       by default). Ordering skips the cart.
+           Discount chip "-X% OFF" when original_price > price. Otherwise a
+           "SPECIAL" fire badge when is_special is true.
+           Prices are formatted as "NGN 12,500" (formatNairaValue /
+           formatPrice with the en-NG locale).
+           NOT displayed anywhere publicly: menu category, tags, calories,
+           and featured_items.menu_item_id.
+  2516-2530 Business constants: CART_KEY "toke_bakes_cart_v1",
+           BUSINESS_PHONE_WAME "2347063466822", BUSINESS_EMAIL
+           "tokebakes@gmail.com".
+  2532     ensureChatWidgetScriptLoaded (injects chat-widget.js).
+  2595-2800 Cart model. normalizeCartEntry gives each entry:
+           {id, name, image, quantity, base_price, option_adjustment,
+           unit_price, price (= unit_price), selected_options:[{group_id,
+           group_name, type, values:[{id, name, price_adjustment}]}],
+           custom_message, configuration_key, unavailable?}.
+           configuration_key = productId::JSON(options)::message. Identical
+           configurations merge into one line.
+           saveCart() writes to localStorage, updates the badge, and
+           dispatches "cart:updated".
+  2803-2957 validateCartItems / updateCartWithValidation: on the order page,
+           each cart line is matched against the CURRENT menu (by id, then
+           by normalised name). Possible outcomes: removed or unavailable
+           (flagged, controls disabled) or price_changed (the base price is
+           updated and option adjustments are kept). Option price changes
+           are NOT re-validated (see 9.3).
+  3004-3150 Toasts (showNotification, also used by sw-register.js).
+  3152-3451 Home loader: hides #loader when the document is complete AND
+           the initial content is ready AND the carousel is ready AND the
+           theme is loaded. Minimum display 1.8 s, maximum 12 s (plus a
+           separate 20 s inline fail-safe in index.html).
+  3453-3690 Nav highlight, cart count badge, mobile menu. On mobile the home
+           menu auto-opens until dismissed (sessionStorage
+           "toke_home_menu_dismissed").
+  3692-4550 Product configurator (modal "pc-*", DOM and styles injected by
+           JS). Single groups are radio buttons and can be un-selected by
+           clicking again. A required single group pre-selects its first
+           value. Multiple groups are checkboxes, with max_selections
+           enforced (line 4137). Custom message <textarea maxlength=160>.
+           Quantity stepper. Actions "Add to cart" (merges by
+           configuration_key, tracks add_to_cart) or "Order now" (single
+           item order sheet, tracks order_now).
+  4579-4642 Specials ordering: a click on a specials card or its CTA calls
+           orderProductCardDirectly -> order sheet with qty 1.
+  4711-5201 The order sheet. buildPreparedOrderPayload builds the summary
+           rows and the WhatsApp text:
+             "Hello Toke Bakes, ... - Product: X / Preferences: ... /
+              Quantity | Unit Price | Total ... Order total: NGN ...
+              Name: / Phone: / Delivery address: ..."
+           It returns {waUrl: "https://wa.me/2347063466822?text=...",
+           instagramUrl: ""}. The bottom sheet (#order-bottom-sheet) has two
+           buttons. On click it opens a popup tab, navigates it to the URL,
+           tracks "order_submitted" with the order total, then closes the
+           sheet.
+  5204-5323 renderCartOnOrderPage: renders immediately, then validates in
+           the background and re-renders if anything changed.
+  5326-5988 Visual effects: ripple, 3D tilt on cards, home scroll reveal,
+           cursor glow (desktop only), scroll effects. Many of them inject
+           their own <style> tags.
+  5990-6188 PWA install UI (the beforeinstallprompt button, an iOS
+           instructions panel).
+  6191-6269 Cart page events (quantity buttons, remove) and "cart:updated"
+           re-rendering.
+  6272-6350 The DOMContentLoaded boot sequence (described in 3.3).
+
+5.7 scripts/chat-widget.js (window.TBChatWidget)
+------------------------------------------------
+A self-contained IIFE. It injects its own styles and a floating button. The
+panel has a text input. "Send" opens https://wa.me/2347063466822?text=<typed
+text or default template>. Config defaults are at lines 6-14 and can be
+overridden with window.TB_CHAT_WIDGET_CONFIG. No network calls. It is loaded
+on public pages AND on the admin panel (admin.js:4172).
+
+5.8 service-worker.js and scripts/sw-register.js
+-------------------------------------------------
+SW_VERSION "v23". Caches named toke-bakes-{precache|pages|assets|images|api|
+meta}-v23. On install it precaches the pages, the CSS/JS (including
+admin.js but NOT admin-auth-core.js or featured-menu-specials-cards.css),
+the logos and the icons. skipWaiting and clients.claim make new versions
+take over quickly.
+Routing (routeRequest, line 663). GET requests only:
+  Supabase (/rest/v1, /auth/v1, /storage/v1, or *supabase.co):
+      network-first, 28 s timeout, cached in "api" (60 entries, 5 min).
+      Offline fallback: [] for website_themes, otherwise a 503 JSON.
+  Navigations: network-first, fallback index.html.
+  Theme stylesheets: network-first.
+  Other JS/CSS: stale-while-revalidate (so a deploy reaches visitors on the
+      SECOND load).
+  Fonts, .json, .xml: stale-while-revalidate.
+  Same-origin or versioned (?cv= / ?v=) images: cache-first
+      (30 days / 280 entries).
+  Cross-origin images: stale-while-revalidate.
+Messages: SKIP_WAITING, PRUNE_CACHES, CLEAR_DYNAMIC_CACHES (sent by
+WebsiteAutoUpdater and the admin after changes), CLEAR_THEME_CACHE,
+GET_SW_STATUS.
+sw-register.js registers only on https or localhost, checks for updates
+every 5 minutes and on visibility/online, and shows the toast "Update
+available — refresh..." on controllerchange. It never forces a reload.
+RULE: after changing any precached file, bump SW_VERSION, otherwise clients
+can keep old copies (stale-while-revalidate).
+
+5.9 scripts/admin-auth-core.js (window.TBAdminAuthCore)
+-------------------------------------------------------
+- Session storage: sessionStorage "secure_session" = base64(JSON(session)).
+  This is encoding, NOT encryption. The session is cleared when the tab
+  closes.
+- isSessionTokenUsable: the JWT payload's sub must look like a UUID.
+- refreshSessionIfNeeded: refreshes through /auth/v1/token?grant_type=
+  refresh_token within 60 s of expiry.
+- secureRequest(endpoint, method, data, {retries=3, timeout, authRequired,
+  headers, suppressNotifications}): calls the Supabase API with
+  Bearer <user token or anon key> and Prefer: return=representation.
+  Retries with backoff on 408/425/429/5xx and on network errors. 401 clears
+  the session and calls the onUnauthorized hook. 403, 413 and other errors
+  produce notifications through hooks set by admin.js.
+  [RISK] Non-idempotent POSTs are retried on timeouts and 5xx errors.
+  saveItem works around this by passing retries: 1 for creates
+  (admin.js:4652), but other POSTs use the default of 3 (for example
+  add-admin and the option groups). [UNVERIFIED which ones exactly]
+
+5.10 scripts/admin.js (the admin application). Key areas:
+---------------------------------------------------------
+  6-103    class DataSyncManager: an update-sync consumer (priority 65) and a
+           publisher (notifyDataChanged).
+  216      SESSION_TIMEOUT_MINUTES = 30 (inactivity logout, with activity
+           monitoring).
+  261-300  STORAGE_BUCKETS {featured:"featured-items", menu:"menu-items",
+           specials:"specials", carousel:"hero-carousel"}. STORAGE_LIMITS_KB
+           (2000/2000/5000/5000 after compression). STORAGE_CAPACITY_MB 500
+           (shown in the UI; this is the Supabase free-tier figure, not
+           measured). Stats RPC endpoints.
+  474-800  Diagnostics logs, busy and progress UI, runAdminAction (a wrapper
+           that prevents duplicate submits and shows a progress bar).
+  802-1062 SW messaging, cache clearing, fetchServerUpdateSignal,
+           bumpServerUpdateSignal, ensureContentVersionAfterWrite (guarantees
+           the version moved after a write).
+  1147-1550 Lazy tab loading and the Stats panel: rpc get_site_stats_counts
+           and get_site_stats_daily (7/30/90 days etc. from #stats-days).
+           "Global refresh" button.
+  1555-1965 Debug panel: SW status, cache health, content version, active
+           theme, mismatch flags, force check / refetch / soft reload.
+  1969     ModernConfirmationDialog. 3037 showPopup (a queued modal system,
+           which can also prompt for text input).
+  2207-2590 Admin card builders, display-order badges, in-place UI upsert.
+  2590-2694 normalizeDisplayOrderConflicts: if another row already has the
+           chosen display_order, rewrite the orders so the edited row is
+           inserted at that index. (The database trigger then compacts
+           everything to 0..n-1, see 6.4.)
+  2737-2846 deleteItemByType: DELETE the row, then delete its image from
+           Storage (line 2778).
+  2859     sanitizeInput: strips < and >, "javascript:" and "on\w+=" from all
+           text before saving. It is NOT a real security boundary; public
+           rendering uses textContent, which is the real protection.
+  3365-3600 compressImage: canvas resize and re-encode (WebP/JPEG) down to
+           the size limit. Returns dimensions.
+  3608-3800 Storage helpers. Path "<timestamp>-<random>-<slug>.<ext>",
+           POST with x-upsert:true to /storage/v1/object/<bucket>/<path>,
+           public URL .../object/public/<bucket>/<path>. Rollback of the new
+           upload if the DB save fails. Deletion of the previous image after
+           a successful replacement.
+  3686     getNextDisplayOrder = max(display_order) + 1.
+  4077     loadDataFromSupabase (admin): authenticated GET (sees inactive
+           rows too), 60 s cache.
+  4205-4535 Login: client-side rate limit of 5 attempts per 15 minutes,
+           stored in sessionStorage (trivially bypassed; the real limit is
+           Supabase's). requestAuthSession -> POST /auth/v1/token?grant_type
+           =password. Then checkIsAdmin -> POST rpc/is_admin. A non-admin is
+           signed out with "Access denied". logoutAdmin.
+  4536     changePassword: re-authenticates with the current password,
+           PUT /auth/v1/user {password}, signs in again. (JS requires 8+
+           characters; the HTML minlength is 6.)
+  4597     saveItem(itemType, formData, {itemId}): the generic insert/update
+           with required-field checks per type, version bump and cache
+           invalidation.
+  4696-4946 Featured: fields title, description, image, linked menu item
+           (menu_item_id, optional), active, start/end date, display order.
+  4947-5241 Menu items: title, description, price, category, tags (comma-
+           separated -> text[]), available, display order, calories, image.
+  5242-5808 Option manager modal (per menu item): groups (name, type
+           single/multiple, required, max_selections) with value rows (name,
+           price_adjustment). Saves to product_option_groups and
+           product_option_values.
+  5809-6108 Specials: title (also copied to alt), price, original_price
+           (discount preview), CTA label, active, display order, image
+           (written to BOTH image and image_url), width/height/file_size
+           metadata.
+  6111-6375 Carousel: alt, title, subtitle, CTA text/link, active, display
+           order, image (+ metadata).
+  6376-6717 Storage usage meter: lists bucket objects through the Storage
+           API, or estimates from image URLs.
+  6720-6904 Export / Import (see 9.3 for limitations).
+  6987-7210 handleAdminLogin, initAdminPanel (restores the session ->
+           is_admin -> shows the dashboard).
+  7210-7790 setupEventListeners: all forms and buttons, including the "Admin
+           Access Helper" (POST app_admins {user_id}) and "Reset to
+           Defaults" (deletes all rows of the 4 content tables after typing
+           "DELETE ALL").
+  7834     window.AdminSession {getSession, getAccessToken, secureRequest},
+           used by theme-manager. Edit and delete functions are exposed on
+           window for inline handlers.
+
+
+================================================================================
+6. DATABASE AND DATA MANAGEMENT  (source: supabase-reset-reborn.sql)
+================================================================================
+
+[UNVERIFIED] Everything below describes the SQL file. I could not inspect the
+LIVE database. It may differ if the script was not run in full or if it was
+edited in the Supabase dashboard afterwards. To check, run the verification
+queries at the end of the SQL file (lines 1204-1295). They are read-only.
+
+[RISK] The script begins with DROP TABLE ... CASCADE for every project table.
+Running it against production DELETES ALL CONTENT. Never run it to "apply a
+small change". Write a separate migration instead.
+
+6.1 Tables (schema public)
+--------------------------
+app_admins
+  user_id UUID PK -> auth.users(id) ON DELETE CASCADE
+  role TEXT 'admin'|'owner' (default 'admin'); created_at
+  Membership in this table = admin rights (see is_admin()).
+
+menu_items
+  id UUID PK (gen_random_uuid), title TEXT 1-100 chars, description TEXT
+  default '', price NUMERIC(10,2) >= 0, image TEXT NOT NULL (URL),
+  category TEXT <= 50 chars default 'pastries', tags TEXT[] default '{}',
+  is_available BOOL default true, display_order INT >= 0,
+  calories INT NULL >= 0, created_at, updated_at.
+
+featured_items
+  id, title 1-100, description, image NOT NULL,
+  menu_item_id UUID NULL -> menu_items(id) ON DELETE SET NULL,
+  display_order, is_active, start_date DATE NULL, end_date DATE NULL
+  (CHECK end >= start), created_at, updated_at.
+
+specials
+  id, title (trimmed) 1-120, alt 1-255, image_url NOT NULL non-empty,
+  image NOT NULL non-empty (both hold the same URL), price NUMERIC(12,2)
+  >= 0, original_price NULL >= 0, is_special BOOL,
+  badge_right_text TEXT NOT NULL default 'SPECIAL' CHECK trimmed length
+  1-40, badge_right_icon default the fire emoji (1-8 chars),
+  cta_label default 'Order Now' (1-40), is_active, width, height,
+  file_size, display_order, timestamps.
+  NOTE: there is no description column, although the public normaliser
+  tolerates one.
+
+hero_carousel
+  id, alt 1-255 NOT NULL, title <= 100 NULL, subtitle NULL,
+  cta_text <= 50 NULL, cta_link <= 255 NULL, image NOT NULL, width,
+  height, file_size, display_order, is_active, timestamps.
+
+website_themes
+  id, theme_name UNIQUE, css_file UNIQUE, logo_file NULL, is_active,
+  timestamps. A partial UNIQUE index ux_website_themes_single_active means
+  at most ONE row can have is_active = true.
+  NOTE: the reset script inserts NO theme rows (the bootstrap insert is
+  commented out, line 1302). Rows are created by the admin's upsert the
+  first time each theme is activated.
+
+product_option_groups
+  id, product_id -> menu_items(id) ON DELETE CASCADE, name 1-120,
+  type 'single'|'multiple', required BOOL, max_selections INT NULL > 0,
+  timestamps.
+
+product_option_values
+  id, group_id -> product_option_groups(id) ON DELETE CASCADE, name 1-120,
+  price_adjustment NUMERIC(10,2) (may be negative), timestamps.
+
+site_metadata
+  key TEXT PK, value TEXT, version BIGINT >= 0, last_change_type TEXT,
+  updated_at. Holds a single row, key='content_version' (seeded at 0).
+  This is the update signal.
+
+site_events (analytics)
+  id BIGINT identity, event_name matching ^[a-z0-9_:-]{2,64}$, page_path,
+  session_id, user_id -> auth.users (SET NULL), source
+  web|admin|pwa|api|worker, amount NUMERIC >= 0, metadata JSONB,
+  created_at.
+
+contact_messages
+  id, name, email, phone, message, is_read, is_archived, timestamps.
+  [VERIFIED] NOTHING in the frontend writes to this table, and anon users
+  have no INSERT permission on it. It is unused. The "unread messages" stat
+  will always be 0 unless rows are inserted manually.
+
+Relationships:
+  menu_items 1-* product_option_groups 1-* product_option_values (cascade)
+  menu_items 1-* featured_items.menu_item_id (set null, unused publicly)
+  auth.users 1-1 app_admins; auth.users 1-* site_events.user_id
+
+6.2 Indexes
+-----------
+On display order (display_order ASC, created_at DESC) for each content
+table; active-flag indexes; options by parent; site_events by created_at,
+event_name, session_id and user_id; the single-active-theme partial unique
+index.
+
+6.3 Functions (all SECURITY DEFINER with search_path=public, unless noted)
+---------------------------------------------------------------------------
+normalize_change_type(text)    IMMUTABLE SQL. Maps aliases to
+                               menu/featured/specials/carousel/theme/all.
+is_admin()                     true for postgres or supabase_admin, the
+                               service_role, or auth.uid() in app_admins.
+                               Used by EVERY write policy.
+handle_updated_at()            trigger: NEW.updated_at = now().
+set_display_order_default()    BEFORE INSERT. Sets max+1 only if
+                               display_order is NULL or < 0. Because the
+                               column is NOT NULL DEFAULT 0, an omitted
+                               value arrives as 0, so this trigger
+                               effectively never changes anything unless -1
+                               is sent explicitly.
+normalize_display_order_conflicts()  AFTER INSERT/UPDATE/DELETE, FOR EACH
+                               STATEMENT. Renumbers the whole table to
+                               0..n-1 ordered by (display_order, created_at,
+                               id). Guarded by pg_trigger_depth() > 1 to
+                               avoid recursion.
+bump_update_signal(type)       upserts site_metadata['content_version'],
+                               version+1, last_change_type. Returns the new
+                               version.
+bump_content_version()         = bump_update_signal('all').
+get_update_signal()            -> (content_version, last_change_type,
+                               updated_at). Granted to anon. Polled by
+                               every page.
+get_content_version()          legacy scalar version. Granted to anon.
+site_last_updated()            max(updated_at) across content tables.
+                               Granted to anon.
+touch_update_signal()          trigger wrapper: bump_update_signal(TG_ARGV[0]).
+get_active_theme_public()      the active theme row. Granted to anon. (The
+                               frontend uses the table endpoint instead.)
+can_access_admin_stats()       = is_admin().
+log_site_event(...)            validates the name, clamps fields, inserts
+                               the event with user_id = auth.uid(). Granted
+                               to anon. This is how analytics are written
+                               (there is no direct INSERT grant on
+                               site_events).
+get_site_stats(days)           JSONB summary: core counts, event totals,
+                               top 10 events. Admin only (raises 42501
+                               otherwise).
+get_site_stats_daily(days)     per-day rows. Admin only.
+get_site_stats_counts(days)    the flattened row version of get_site_stats.
+                               Admin only. Used by the Stats tab.
+purge_site_events(keep_days)   deletes old events. Admin only. [UNVERIFIED
+                               whether the admin UI calls it; no call was
+                               found in the parts reviewed.]
+get_site_state_snapshot()      a diagnostic snapshot. Admin only (debug
+                               panel).
+
+6.4 Triggers
+------------
+For every content table plus options, site_metadata and contact_messages:
+  BEFORE UPDATE -> handle_updated_at
+For menu_items, featured_items, specials, hero_carousel:
+  BEFORE INSERT -> set_display_order_default
+  AFTER statement -> normalize_display_order_conflicts
+For menu_items, featured_items, specials, hero_carousel, website_themes,
+product_option_groups, product_option_values:
+  AFTER statement -> touch_update_signal('<type>')
+  (options -> 'menu', website_themes -> 'theme')
+Consequences:
+  - ANY write to those tables, including from the SQL editor, bumps the
+    content version, and all open sites refresh that section.
+  - display_order values are always compacted to 0..n-1. Admin-entered
+    numbers are positions, not stable IDs.
+  - A single admin save can bump the version several times (the content
+    write, the renumbering UPDATE, and possibly an explicit bump RPC). That
+    is fine because consumers only care that it is higher.
+
+6.5 Row Level Security (RLS is enabled on all 11 tables)
+---------------------------------------------------------
+Table                      anon/authenticated SELECT     admin (is_admin)
+-------------------------  ----------------------------  ----------------
+app_admins                 own row only (authenticated)  ALL
+menu_items                 is_available = true           ALL
+featured_items             is_active = true              ALL
+specials                   is_active = true              ALL
+hero_carousel              is_active = true              ALL
+website_themes             is_active = true              ALL
+product_option_groups      parent menu item available    ALL
+product_option_values      parent item available         ALL
+site_metadata              key = 'content_version'       ALL
+site_events                none                          SELECT, DELETE
+contact_messages           none                          ALL
+Featured date windows (start_date/end_date) are NOT enforced by RLS, only
+client-side in isFeaturedActive.
+Grants: anon has SELECT on the public tables plus EXECUTE on the public
+RPCs. authenticated has CRUD grants, but RLS restricts it to admins.
+
+6.6 Storage
+-----------
+Public buckets: featured-items, menu-items, specials, hero-carousel.
+Policies on storage.objects:
+  tb_storage_public_read  (anon and authenticated SELECT on those buckets)
+  tb_storage_admin_write  (ALL for is_admin() on those buckets)
+The script skips the policy setup if it lacks privilege (it raises a
+NOTICE). [UNVERIFIED] whether the policies exist live.
+
+6.7 Data lifecycle (CRUD)
+-------------------------
+Create/Update: admin form -> compress the image -> upload to Storage ->
+  POST/PATCH the row -> triggers -> version bump -> sync. If the DB save
+  fails, the uploaded image is deleted (rollback). On success, the old
+  image is deleted if it was replaced.
+Read: public pages use anon GET with RLS filtering. The admin uses a JWT GET
+  and sees everything.
+Delete: admin DELETE row -> delete the Storage object. Deleting a menu item
+  cascades to its option groups and values, and sets the menu_item_id of
+  linked featured items to null.
+Consistency: there are no multi-statement transactions from the client.
+  Partial failures are possible (for example the theme activation steps,
+  import = delete-all then insert, reset). Errors surface as toasts.
+  Version gating prevents applying stale updates twice.
+
+6.8 First-time database bootstrap
+---------------------------------
+1. Run supabase-reset-reborn.sql in the Supabase SQL editor (DESTRUCTIVE).
+2. Create the admin user in Supabase Auth (dashboard), then copy its UUID.
+3. INSERT INTO public.app_admins (user_id, role) VALUES ('<uuid>','owner');
+4. Optional: insert the Default theme row (commented example at
+   line 1302), or simply activate a theme from the admin Themes tab.
+5. Further admins can be added from Admin -> Settings -> "Admin Access
+   Helper" (paste their auth UUID).
+
+
+================================================================================
+7. APPLICATION FEATURES, END TO END
+================================================================================
+
+7.1 First visit to the home page
+--------------------------------
+1. HTML loads. The inline scripts pick the theme and mode from localStorage
+   (or the system mode and the default theme), colour the loader and hide
+   the page body behind #loader.
+2. The theme <link> loads -> "theme:ready".
+3. The deferred scripts run. The carousel loads slides (cache, then
+   network) -> "carousel:ready". script.js loads the featured items ->
+   "tb:initial-content-ready".
+4. The loader fades out (between 1.8 s and 12 s; a 20 s inline
+   fail-safe).
+5. The service worker registers after window.load (production only).
+6. The ThemeManager fetches the DB active theme. If it differs, it swaps the
+   stylesheet and the logos.
+7. The chat widget button appears (bottom corner).
+
+7.2 Browsing the menu and customising a product
+-----------------------------------------------
+Click or press Enter on a menu card -> openProductConfigurator(item) ->
+load the option groups for item.id -> modal with the image, description,
+base price, option groups (radio/checkbox, "Required", "Max N"), quantity
+and custom message (160 chars). The total updates live
+((base + adjustments) x qty).
+"Add to cart": required groups are checked ("Select required option(s):
+...") -> merged into the cart by configuration_key -> toast
+"Item added to cart" -> analytics add_to_cart.
+"Order now": the order sheet opens for this one item (no cart) ->
+analytics order_now.
+
+7.3 Specials
+------------
+Specials cards show the discount (was/now) when original_price > price.
+Clicking the card or "Order Now" opens the order sheet with 1 unit. There
+are no options and no cart.
+
+7.4 Cart and order page
+-----------------------
+order.html renders the cart (quantity +/-, minimum 1; Remove; Clear Cart).
+In the background it validates against the live menu. Items that are
+removed or unavailable get a red notice and their controls are disabled;
+price changes are applied. "Proceed to Order" opens the bottom sheet with
+the itemised summary and total. "Order via WhatsApp" opens wa.me with the
+full message (items, preferences, quantities, totals, and blank Name/Phone/
+Delivery address lines for the customer to fill in). The cart is NOT
+cleared after ordering.
+
+7.5 Live updates while browsing
+-------------------------------
+The admin saves -> within about 30-45 s (or immediately on tab focus) the
+visitor's page silently re-renders the affected section and shows "New
+updates are now live." The same works across tabs in one browser instantly
+(BroadcastChannel).
+
+7.6 Light/dark mode
+-------------------
+The sun/moon toggle in the header. Stored per device. Independent of the
+seasonal theme.
+
+7.7 Admin: login and session
+----------------------------
+Email + password -> Supabase Auth -> is_admin RPC -> dashboard. The session
+is kept in sessionStorage (it ends when the tab closes) and refreshed
+automatically. It logs out after 30 minutes of inactivity. A 401 forces
+logout.
+
+7.8 Admin: content tabs
+-----------------------
+Featured / Menu / Specials / Carousel: each has an "Add" button -> form ->
+save; cards with Edit/Delete; display-order badges. Menu cards also have an
+"Options" button that opens the option manager modal.
+Themes tab: 6 theme cards -> "Activate" -> global activation (5.3).
+Stats tab: KPI tiles and a daily table for the selected window; "Refresh";
+"Global refresh"; debug panel (SW, cache, versions, force sync, clear logs,
+soft reload).
+Settings tab: change password; Export (JSON download); Import (replace
+everything); Reset to Defaults (delete everything, requires typing
+"DELETE ALL"); Admin Access Helper; system info (storage meter, counts).
+
+7.9 Analytics events (what is logged)
+-------------------------------------
+page_view (every page, including SPA navigations), menu_view, add_to_cart
+(amount = line total), order_now (amount), order_submitted (amount = order
+total, metadata.channel). "submitted_revenue" in Stats is the sum of
+order_submitted amounts. It measures how many people OPENED WhatsApp with an
+order, NOT confirmed sales. Bots and repeat clicks inflate it.
+
+
+================================================================================
+8. ENVIRONMENT, CONFIGURATION AND RUNNING LOCALLY
+================================================================================
+
+8.1 Requirements
+----------------
+Any static file server and a modern browser. No Node or npm is needed to run
+the site. Optional: Node (for `node --check` syntax checks), Python 3.
+
+8.2 Run locally (from the README)
+---------------------------------
+  python3 -m http.server 8000      then open http://localhost:8000/
+  or: npx http-server -c-1
+Notes:
+- Serve from the repository root. All asset paths are relative.
+- localhost counts as a secure context, so the service worker WILL register.
+  It caches aggressively. While developing, use DevTools > Application >
+  "Update on reload" or "Bypass for network", or unregister the worker,
+  otherwise you will see stale JS/CSS.
+- The local site talks to the PRODUCTION Supabase project (config.js is
+  hardcoded). There is no separate dev or staging backend. Admin actions
+  done locally change the live site.
+
+8.3 Configuration
+-----------------
+scripts/config.js is the only runtime configuration (Supabase URL and anon
+key, endpoint paths). There are no environment variables and no .env file.
+Business constants are hardcoded in:
+  script.js:2521-2523 (phone, WhatsApp number, email)
+  chat-widget.js:6-14 (WhatsApp number, texts)
+  index.html JSON-LD, footers (tel: link), privacy and terms text.
+The production domain is hardcoded in the canonical, og:url and twitter tags
+of each page and in sitemap.xml.
+
+8.4 Environments
+----------------
+Development: local static server + PRODUCTION Supabase (no isolation).
+Testing:     none exists.
+Production:  Vercel static hosting + the same Supabase project.
+[RISK] To get a safe dev environment, create a second Supabase project, run
+the SQL there, and switch config.js (and the preconnect hosts) locally. Do
+not commit that switch.
+
+
+================================================================================
+9. CURRENT DEVELOPMENT STATUS
+================================================================================
+
+Context: the owner tried to extend the site with another AI tool (Codex). The
+result was unsatisfactory, so on 2026-12-07 the files were restored to an
+earlier "reasonably workable" snapshot (commit d8ef8bc) and pushed (c2439ce).
+Files from the abandoned attempt (product.html, products.html, tests/,
+package.json, playwright.config.js, .env.example, PROJECT_HANDOFF_SUMMARY.txt)
+are NOT in the repository. The restored snapshot also re-added the header
+.brand logo/title block that commit bc21dba had removed. The owner described
+this state as "reasonably workable", not as finished.
+
+Nothing below was tested in a browser for this document. "Implemented" means
+the code path exists and looks coherent when read.
+
+9.1 Implemented (code complete; behaviour not browser-tested)
+--------------------------------------------------------------
+- Public pages, content loading from Supabase, caching and empty/error
+  states.
+- Menu with the product configurator and option groups; the cart; the order
+  page with validation.
+- WhatsApp ordering and the WhatsApp chat widget.
+- Hero carousel (images, autoplay, swipe, dots).
+- Seasonal themes with global activation, plus light/dark mode.
+- Live update propagation by polling.
+- SPA navigation with prefetch.
+- PWA: manifest, service worker, install UI.
+- Admin: login, session, CRUD for 4 content types plus options, image upload
+  with compression, themes, stats, debug panel, export/import/reset, change
+  password, add admin.
+- Analytics logging and stats RPCs.
+
+9.2 Partially implemented / unfinished
+--------------------------------------
+- Instagram ordering: the button exists, but instagramUrl is "" in
+  buildPreparedOrderPayload (script.js:4930). [BUG] Clicking it opens a
+  blank tab. The footer Instagram/TikTok links are href="#". Either
+  implement them (for example https://ig.me/m/<handle> plus copying the
+  order text to the clipboard) or remove the button. The owner's Instagram
+  handle is not in the code [UNVERIFIED: ask the owner].
+- Carousel per-slide text: the admin can edit title/subtitle/CTA, but they
+  are not shown (missing data-sync-hero-content="true", see 5.4).
+- featured_items.menu_item_id: settable in the admin, unused on the public
+  site (featured cards are view-only and do not link to the product).
+- Menu category, tags and calories: stored but never displayed. There is no
+  category filter.
+- styles/featured-menu-specials-cards.css: exists but is not linked
+  (orphan).
+- contact_messages table plus the "unread messages" stat: there is no
+  contact form.
+- Supabase Realtime: the code is present, but it can never activate
+  (supabase-js is not loaded).
+- purge_site_events: the RPC exists, no UI wiring found [UNVERIFIED].
+- images/new-banner.webp: no reference found [UNVERIFIED].
+
+9.3 Known bugs and likely bugs
+------------------------------
+[BUG, high confidence] Creating or editing a special WITHOUT a discount
+  sends badge_right_text: "" (admin.js:5970). The DB CHECK requires a
+  trimmed length of 1-40, so the INSERT/PATCH should fail with a
+  constraint error (HTTP 400). Specials can then only be saved with an
+  original_price greater than the price. [UNVERIFIED against the live DB.
+  Fix: send "SPECIAL" (or omit the field) when there is no discount.]
+[BUG] "Order via Instagram" is broken (see 9.2).
+[BUG, minor] The change-password form has HTML minlength=6, while JS
+  requires 8 characters.
+[BUG, data loss] Import deletes ALL menu_items before re-inserting.
+  Because of ON DELETE CASCADE this also deletes ALL product option groups
+  and values, and Export does not include options or themes. Import or
+  Reset permanently loses the product options. Images are exported only as
+  URLs; if the Storage objects are deleted, the backup cannot restore them.
+[BUG, minor] Cart validation re-checks only the base price and
+  availability. If an option value's price_adjustment changes, or an option
+  is deleted, the cart keeps the old adjustment.
+[BUG, minor] The order sheet's "Order via ..." button opens about:blank
+  first and then navigates it. Some popup blockers or in-app browsers may
+  leave a blank tab [UNVERIFIED].
+[RISK] Theme activation is not atomic (5.3).
+[RISK] The cart is not cleared after ordering. This may be intended so the
+  customer can retry; confirm with the owner.
+
+9.4 Technical debt
+------------------
+- Huge files (script.js 6.3k lines, admin.js 7.9k, style.css 8.5k) with
+  layered "FIXED VERSION", "EMERGENCY PATCH" and override sections. There is
+  dead code (for example the empty stub functions in the home loader,
+  script.js:3335-3357).
+- Duplicated logic across files: normalizeChangeType (in 4 places),
+  fixLegacyThemePath and normalizeAssetPath (inline in every page head, in
+  theme-manager, in script.js and in carousel.js), KNOWN_PUBLIC_IMAGE_FILES
+  (script.js, carousel.js, admin.js), escapeHtml and toMoney (script.js and
+  admin.js).
+- Every page's <head> is copy-pasted, with small drifts.
+- Two polling loops per page (update-sync every 35 s and ThemeManager every
+  45 s), plus SW update checks every 5 minutes.
+- style.css contains admin styles, so the public site downloads them.
+- Classic global scripts: there is a risk of name collisions (3.2).
+- Many localStorage keys, including legacy duplicates (Appendix A).
+
+9.5 Blocked or needing the owner's input
+----------------------------------------
+- Instagram ordering: needs the Instagram handle or URL from the owner.
+- Real order records or online payment: would need a backend or payment
+  provider decision (none exists).
+- Verifying the live database matches the SQL file: needs Supabase dashboard
+  access (run the verification queries in the SQL file).
+- Deployment settings: need Vercel access.
+
+
+================================================================================
+10. TESTING AND DEPLOYMENT
+================================================================================
+
+10.1 Tests
+----------
+[VERIFIED] There are no automated tests, no test runner, no linter config
+and no CI workflow in the repository. (A Playwright setup was created during
+the abandoned Codex attempt but is not part of the restored repository.)
+Checks done while writing this document:
+  - `node --check` on all 11 JS files: all parse.
+  - manifest.json is valid JSON.
+  - Cross-script global name collision check: one benign duplicate
+    (fetchWithTimeout).
+Recommended manual smoke test after any change (use a non-production
+Supabase project if possible):
+  1. Home: loader exits, carousel shows, featured cards render, no console
+     errors.
+  2. Menu: open the configurator, required options enforced, add to cart,
+     badge updates.
+  3. Order: quantity +/-, remove, clear, Proceed -> WhatsApp link with the
+     correct text.
+  4. Specials: Order Now -> sheet.
+  5. SPA: navigate Home -> Menu -> Order -> Home with the links, everything
+     still works.
+  6. Toggle dark mode, reload, the mode persists.
+  7. Admin: login, edit an item, the public tab updates within about 45 s;
+     activate a theme, the public tab switches.
+  8. Hard-refresh with the SW active, check the new code is served (bump
+     SW_VERSION).
+
+10.2 Build and deploy
+---------------------
+There is no build step. The repository root is served as-is.
+[UNVERIFIED] Deployment is assumed to be Vercel's GitHub integration (push
+to main -> auto-deploy to tokebakes-ten.vercel.app), inferred from the
+domain. There is no vercel.json, so Vercel defaults apply (static files,
+clean URLs not configured; pages are linked with .html).
+Deploy checklist:
+  - Bump SW_VERSION in service-worker.js when JS/CSS/HTML change.
+  - Bump CONTENT_CACHE_VERSION in script.js only if the cached content
+    format changes.
+  - Update sitemap.xml lastmod and URLs if pages are added.
+  - Database changes are NOT deployed automatically. Run migrations manually
+    in the Supabase SQL editor (never rerun the reset script on production).
+
+
+================================================================================
+11. SECURITY
+================================================================================
+
+11.1 Verified protections (from the code and SQL)
+-------------------------------------------------
+- Authorisation is in the database: RLS is enabled on all tables. Writes
+  require is_admin() (membership in app_admins). The public anon key can only
+  read active content and call the whitelisted RPCs.
+- Admin stats and diagnostic RPCs check is_admin and raise 42501
+  otherwise.
+- log_site_event validates and clamps its input. Anon users cannot read
+  site_events.
+- Public rendering uses textContent and DOM APIs for database content; cart,
+  summary and configurator HTML strings go through escapeHtml. Low XSS risk
+  in the reviewed paths.
+- External windows open with noopener,noreferrer and opener = null.
+- The admin page has noindex meta tags and a robots.txt disallow.
+- Admin login re-checks is_admin. Sessions expire with the tab or after 30
+  minutes idle.
+
+11.2 Weaknesses and risks
+-------------------------
+- The anon key is public by design. That is fine ONLY while RLS stays
+  correct. Never disable RLS or add broad grants. NEVER put a service_role
+  key in any frontend file.
+- The admin session is base64 in sessionStorage ("secure_" prefix is
+  misleading). Any XSS on the admin origin could steal it.
+- The client-side login rate limit can be bypassed by clearing
+  sessionStorage. Rely on Supabase Auth's own rate limits.
+- sanitizeInput is a blacklist, not a security control. Keep output
+  encoding.
+- The service worker caches ALL Supabase GET responses (including admin
+  requests made with a JWT, for example contact_messages, app_admins and
+  unpublished items) in the "api" cache, keyed by URL only. On a shared
+  device this admin data stays in Cache Storage (5 minute max age is
+  enforced only on pruning). An offline anon request with the same URL could
+  be served the admin's cached response. Consider bypassing the cache for
+  requests that carry a non-anon Authorization header.
+- Analytics endpoints can be spammed by anyone (anon EXECUTE on
+  log_site_event). Stats are not trustworthy against abuse.
+- The "Admin Access Helper" lets any admin grant admin to any auth UUID.
+  The role column ('admin'/'owner') is not used for any permission
+  difference.
+- The reset SQL script is destructive (6).
+- Business phone, email and Supabase project ref are public (normal for this
+  kind of site).
+
+11.3 Precautions for the next AI
+--------------------------------
+- Do not run supabase-reset-reborn.sql against production.
+- Do not loosen RLS policies or grants. Add new tables with RLS enabled and
+  explicit policies, mirroring the existing *_public_read / *_admin_all
+  pattern.
+- Do not commit secrets. config.js must only ever hold the anon key.
+- Remember that the local dev site writes to production data.
+- Do not delete or rename localStorage keys without migration code, because
+  visitors' existing caches and carts depend on them (Appendix A).
+
+
+================================================================================
+12. INSTRUCTIONS FOR THE NEXT AI
+================================================================================
+
+12.1 How to approach this codebase
+----------------------------------
+1. Read, in order: scripts/config.js -> supabase-reset-reborn.sql (tables and
+   policies) -> scripts/update-sync.js (concepts only) -> script.js sections
+   listed in 5.6 -> spa-manager.js reinitializePage -> admin.js saveItem and
+   one save* function.
+2. Before changing UI behaviour, find where it is (re)initialised. Anything
+   on public pages must survive SPA navigation: it must be bound by
+   delegation on document, or re-run from SPAManager.reinitializePage /
+   "spa:navigated".
+3. For styling, search style.css from the BOTTOM up. Later override blocks
+   win. Theme files only change variables. Use variables (var(--primary),
+   etc.) so that all 6 themes and dark mode keep working.
+4. Search all files before renaming anything. Names are global and many
+   strings (keys, ids, classes) are used across files.
+
+12.2 Conventions to follow
+--------------------------
+- Vanilla JS, no frameworks, no build step. Keep it that way unless the
+  owner agrees to change it.
+- Classic scripts with defer. New code goes into an existing file or a new
+  IIFE file that exposes a single window.X namespace. Avoid new top-level
+  const/let names that might collide.
+- Rendering: build the DOM with createElement/textContent, or escapeHtml
+  for template strings.
+- Money: use the toMoney / addMoney / multiplyMoney helpers. Display with
+  formatPrice and the "NGN " prefix.
+- Data access: public pages use loadFromSupabase (anon). The admin uses
+  secureRequest (JWT). After any admin write, make sure the content version
+  is bumped (ensureContentVersionAfterWrite) and dataSync.notifyDataChanged
+  is called, otherwise other clients will not refresh.
+- New content tables: add the updated_at, display-order (if ordered) and
+  touch_update_signal('<type>') triggers. Add the type to
+  normalize_change_type and to the 4 JS normalizeChangeType copies, and
+  handle it in WebsiteAutoUpdater.refreshAffectedContent.
+- New public pages: copy an existing page completely (head inline scripts,
+  #site-header, #main-content, #site-footer, script tags). Add them to
+  PRECACHE_URLS and sitemap.xml. If they have dynamic content, add a matcher
+  in loadDynamicContent.
+- Bump SW_VERSION with every deploy that changes static files.
+
+12.3 Do not change without careful investigation
+------------------------------------------------
+- localStorage key names and the cart entry shape (customers' carts break).
+- The content_version mechanism (site_metadata, the triggers, the RPC names
+  get_update_signal and bump_update_signal). Cross-device updates depend on
+  them.
+- The is_admin() function and the RLS policies.
+- The inline head scripts and the loader gating classes
+  (theme-loading, home-shell-gated, app-ready, data-app-ready). Mistakes
+  here leave the page invisible until the 3.2 s, 12 s or 20 s fail-safes
+  fire.
+- Element ids used by JS: #site-header, #main-content, #site-footer,
+  #featured-container, #menu-container, #specials-container,
+  #cart-container, #proceed-order, #clear-cart, #cart-count, #themeToggle,
+  #navbarToggle, #loader, .hero-carousel and its children, and every
+  admin form id (section 4 / admin-panel.html).
+- Storage bucket names (they must match the SQL and STORAGE_BUCKETS).
+- The theme file paths and logo filenames (stored in DB rows and visitors'
+  localStorage).
+
+12.4 Suggested next steps (in priority order)
+---------------------------------------------
+1. Fix the specials badge_right_text constraint bug (admin.js:5970). Then
+   test saving a special with and without a discount.
+2. Decide on Instagram ordering with the owner: implement it or remove the
+   button. Fill in or remove the footer social links.
+3. Either add data-sync-hero-content="true" to .hero-carousel (and verify
+   that .hero-content h2, .lead and .btn are the intended targets; note
+   index.html currently has no .lead element in .hero-content), or hide the
+   carousel text fields in the admin.
+4. Make Export/Import include product_option_groups/values (and themes), or
+   stop Import from deleting menu_items wholesale. Warn about the cascade.
+5. Decide whether to link styles/featured-menu-specials-cards.css (after
+   checking it does not conflict with the end of style.css) or delete it.
+6. Stop the service worker from caching authenticated Supabase responses.
+7. Set up a separate Supabase project for development or testing.
+8. Optional clean-ups: remove test.txt; deduplicate helpers; split
+   style.css into public and admin parts; drop the redundant ThemeManager
+   polling (update-sync already covers "theme").
+9. Optional features the schema already supports: a category filter or tags
+   on the menu, linking featured items to their menu product, a contact
+   form writing to contact_messages (needs a new anon INSERT policy with
+   rate limiting).
+
+Owner preferences observed in this repository's history: frequent small
+visual tweaks to the header and navbar (transparent navbar over the hero,
+header background on scroll). The owner reverted a large AI-made change set.
+Prefer small, reviewable, incremental changes, and explain them in plain
+language.
+
+
+================================================================================
+APPENDIX A. localStorage / sessionStorage KEYS
+================================================================================
+localStorage
+  toke_bakes_cart_v1                 cart (array of cart entries, 5.6)
+  toke_bakes_theme_mode              "light" | "dark"
+  toke_bakes_global_theme_css        active theme CSS path
+  toke_bakes_global_theme_logo       active theme logo path
+  toke_bakes_global_theme_updated_at theme timestamp (used as ?v= on the CSS)
+  toke_bakes_css_theme, toke_bakes_theme_logo, toke_bakes_theme_last_update
+                                     legacy mirrors of the three above
+  my_theme_check                     offline theme fallback marker
+  toke_bakes_content_version         last applied content version
+  toke_bakes_last_change_type        last applied change type
+  toke_bakes_last_update             legacy update timestamp
+  toke_bakes_last_update_payload     last sync payload (JSON)
+  toke_bakes_db_last_updated         DB timestamp, part of the image ?cv=
+  toke_bakes_sync_server_lock        poll-leader lock {sourceId, expiresAt}
+  toke_bakes_content_cache_version   content cache schema version ("5")
+  toke_bakes_menu_cache_v2           menu rows cache
+  toke_bakes_menu_options_cache_v1   option groups/values cache
+  toke_bakes_specials_cache_v1       specials cache (fallback key)
+  /rest/v1/featured_items_data       featured cache (key = endpoint + "_data")
+  /rest/v1/specials_data             specials cache
+  hero_carousel_data                 carousel slides cache
+  hero_carousel_cache_version        carousel cache schema version
+  toke_bakes_stats_session_id        analytics id (persistent)
+  toke_bakes_sw_last_update_detected_at  SW update time
+  toke_bakes_last_sync_check_at      admin diagnostics
+sessionStorage
+  secure_session                     admin session (base64 JSON)
+  login_attempts                     admin login rate-limit counter
+  toke_bakes_force_reload_version    WebsiteAutoUpdater hard-reload guard
+  toke_home_menu_dismissed           mobile home menu dismissed flag
+
+================================================================================
+APPENDIX B. CUSTOM DOM EVENTS (window)
+================================================================================
+  theme:ready               theme stylesheet loaded (inline head script)
+  carousel:ready            first slide ready (carousel.js)
+  tb:initial-content-ready  first content load finished (script.js)
+  spa:navigated             after an SPA page swap (detail.path)
+  spa:reinitialized         after the components re-initialised
+  cart:updated              after saveCart (detail.cart)
+  toke:data-updated         update-sync local event
+  tb:update-syncing / tb:update-applied / tb:update-failed   update-sync
+  tb:sw-status              service worker status (sw-register.js)
+  tb:perf-profile-changed   network/perf profile changed (script.js)
+
+================================================================================
+APPENDIX C. RECENT REPOSITORY HISTORY
+================================================================================
+  c2439ce 2026-12-07 Merge origin/main (kept the restored files)
+  d8ef8bc 2026-12-07 Restore site to last workable version
+  0754961 2026-12-07 "Change" (had added a stray Windows registry command to
+                     README.md; the restore removed it)
+  4be7070 2026-08-26 header background on scroll, consistent height
+  944014a 2026-08-26 header height = nav-height variable
+  bc21dba 2026-08-26 removed the brand div (re-added by the restore)
+  e4812e0 / ce7ae76  transparent navbar over the hero carousel
+  56305e0 2026-08-20 navbar alignment on the main page
+  b086915 2026-08-18 "changes" (images to WebP etc.)
+  56d01d6 2026-08-16 tidy images; README/robots/sitemap/manifest
+  ... back to 32c99ef 2026-03-30 "Full Linux migration - clean rebuild"
+
+=============================== END OF DOCUMENT ===============================

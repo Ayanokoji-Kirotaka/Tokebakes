@@ -208,6 +208,10 @@ class WebsiteAutoUpdater {
       }
       if (target === "menu" && typeof loadMenuItems === "function") {
         await loadMenuItems(true, true);
+        // Featured cards show their linked menu item's price.
+        if (document.getElementById("featured-container")) {
+          await loadFeaturedItems(true, true);
+        }
         return;
       }
       if (target === "specials" && typeof loadSpecialItems === "function") {
@@ -621,7 +625,8 @@ function buildItemsRenderSignature(items = []) {
       const active = parseBoolean(item?.is_active ?? item?.is_available, true)
         ? 1
         : 0;
-      return `${id}|${updated}|${image}|${title}|${price}|${active}`;
+      const linked = normalizeItemId(item?.linked_menu_item_id);
+      return `${id}|${updated}|${image}|${title}|${price}|${active}|${linked}`;
     })
     .join("||");
 }
@@ -986,6 +991,7 @@ function normalizeFeaturedItem(rawItem = {}, index = 0) {
     badge_right_text: toSafeString(rawItem.badge_right_text, "SPECIAL"),
     badge_right_icon: normalizeBadgeIcon(rawItem.badge_right_icon, "fire"),
     cta_label: toSafeString(rawItem.cta_label, "Order Now"),
+    menu_item_id: normalizeItemId(rawItem.menu_item_id ?? rawItem.menuItemId) || null,
     display_order: parseNumber(rawItem.display_order, index),
     is_active: parseBoolean(rawItem.is_active ?? rawItem.active, true),
     start_date: normalizeDateOnly(rawItem.start_date || rawItem.startDate),
@@ -1575,12 +1581,27 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
   }
 
   try {
-    // Try to load fresh data
-    const freshItems = normalizeFeaturedItems(
-      await loadFromSupabase(API_ENDPOINTS.FEATURED, buildFeaturedQuery(), {
+    // Featured cards take their price (and later their product link) from the
+    // linked menu item, so fetch the menu in parallel. A failed menu fetch must
+    // not block featured cards: they just render without a price.
+    const [featuredResult, menuResult] = await Promise.allSettled([
+      loadFromSupabase(API_ENDPOINTS.FEATURED, buildFeaturedQuery(), {
         forceRefresh: forceReload,
       }),
-    );
+      getMenuItems(forceReload),
+    ]);
+    if (featuredResult.status === "rejected") throw featuredResult.reason;
+    const freshItems = normalizeFeaturedItems(featuredResult.value);
+    const menuItems =
+      menuResult.status === "fulfilled" ? menuResult.value : undefined;
+    if (menuItems) {
+      try {
+        localStorage.setItem(
+          MENU_CACHE_KEY,
+          JSON.stringify({ data: menuItems, timestamp: Date.now() }),
+        );
+      } catch {}
+    }
 
     // Clear loading timeout since data arrived
     if (loadingTimeout) clearTimeout(loadingTimeout);
@@ -1607,7 +1628,7 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
       return;
     }
 
-    renderFeaturedItems(container, items);
+    renderFeaturedItems(container, items, menuItems);
     setContainerLoading(container, false);
   } catch (error) {
     // Clear loading timeout on error
@@ -2272,18 +2293,84 @@ function getComputedDiscount(originalPrice, price) {
   };
 }
 
-function resolveCardCtaLabel(item, context) {
-  if (context === "menu") {
-    return toSafeString(item?.cta_label, "Customize");
-  }
-  return toSafeString(item?.cta_label, "Order Now");
+// Product detail page. Cards only link there once product.html exists (Phase 3);
+// until then every card keeps its current click behaviour.
+const TB_PDP_ENABLED = false;
+const PRODUCT_PAGE_PATH = "product.html";
+
+function getProductPageHref(menuItemId) {
+  const id = normalizeItemId(menuItemId);
+  if (!TB_PDP_ENABLED || !id) return "";
+  return `${PRODUCT_PAGE_PATH}?id=${encodeURIComponent(id)}`;
 }
 
+// Best menu list available right now, without a network request.
+function readMenuItemsSnapshot() {
+  if (Array.isArray(cachedMenuItems) && cachedMenuItems.length > 0) {
+    return cachedMenuItems;
+  }
+  try {
+    const parsed = JSON.parse(localStorage.getItem(MENU_CACHE_KEY) || "null");
+    if (parsed && Array.isArray(parsed.data)) {
+      return normalizeMenuItems(parsed.data);
+    }
+  } catch {}
+  return [];
+}
+
+// Featured rows have no price of their own: take price and product link from
+// the menu item they point at (menu_item_id), else from an exact title match.
+// Unmatched featured items stay view-only, with no price and no link.
+function resolveFeaturedMenuLinks(featuredItems, menuItems) {
+  const menuList = Array.isArray(menuItems) ? menuItems : readMenuItemsSnapshot();
+  const byId = new Map();
+  const byName = new Map();
+  menuList.filter(isMenuItemAvailable).forEach((menuItem) => {
+    const id = normalizeItemId(menuItem.id);
+    if (id) byId.set(id, menuItem);
+    const name = normalizeItemName(menuItem.title);
+    if (name && !byName.has(name)) byName.set(name, menuItem);
+  });
+
+  return toArray(featuredItems).map((item) => {
+    const linked =
+      byId.get(normalizeItemId(item.menu_item_id)) ||
+      byName.get(normalizeItemName(item.title)) ||
+      null;
+    if (!linked) {
+      return { ...item, linked_menu_item_id: null };
+    }
+    return {
+      ...item,
+      linked_menu_item_id: normalizeItemId(linked.id),
+      price: toMoney(linked.price, 0),
+    };
+  });
+}
+
+const PRODUCT_CARD_MODIFIERS = {
+  menu: "product-card--menu",
+  featured: "product-card--featured",
+  specials: "product-card--special",
+};
+
+// One card for every list. What varies by context:
+//   menu      price; whole card opens the configurator (until the PDP exists)
+//   featured  price + link only when linked to a menu item; otherwise view-only
+//   specials  price, discount chip / SPECIAL badge, "Order now" button
 function renderProductCard(item, context = "specials", index = 0) {
-  const contextKey = toSafeString(context, "specials").toLowerCase();
+  const contextKey = PRODUCT_CARD_MODIFIERS[toSafeString(context).toLowerCase()]
+    ? toSafeString(context).toLowerCase()
+    : "specials";
   const isMenuCard = contextKey === "menu";
-  const showActionCta = contextKey === "specials";
-  const showPricing = contextKey !== "featured";
+  const isSpecialCard = contextKey === "specials";
+  const linkedMenuId =
+    contextKey === "featured" ? item?.linked_menu_item_id : item?.id;
+  const href =
+    contextKey === "specials" ? "" : getProductPageHref(linkedMenuId);
+  const showActionCta = isSpecialCard;
+  const showPricing =
+    contextKey !== "featured" || Boolean(normalizeItemId(linkedMenuId));
   const imageHints = getAdaptiveImageHints(index);
   const placeholder =
     PUBLIC_IMAGE_PLACEHOLDERS[contextKey] || PUBLIC_IMAGE_PLACEHOLDERS.specials;
@@ -2293,7 +2380,7 @@ function renderProductCard(item, context = "specials", index = 0) {
     item?.badge_right_text,
     "SPECIAL",
   ).toUpperCase();
-  const ctaLabel = resolveCardCtaLabel(item, contextKey);
+  const ctaLabel = toSafeString(item?.cta_label, "Order Now");
   const titleText = toSafeString(item?.title, "Product");
   const descriptionText = toSafeString(item?.description, "");
   const priceValue = Math.max(0, toMoney(item?.price, 0));
@@ -2302,13 +2389,7 @@ function renderProductCard(item, context = "specials", index = 0) {
   const height = Number(item?.height) > 0 ? Number(item.height) : 600;
 
   const card = document.createElement("article");
-  const contextClass =
-    contextKey === "menu"
-      ? "menu-item"
-      : contextKey === "featured"
-        ? "featured-card"
-        : "specials-card";
-  card.className = `product-card ${contextClass}`;
+  card.className = `product-card ${PRODUCT_CARD_MODIFIERS[contextKey]}`;
   card.style.setProperty("--tb-stagger-index", String(index % 8));
   card.dataset.ripple = "true";
   card.dataset.context = contextKey;
@@ -2318,14 +2399,16 @@ function renderProductCard(item, context = "specials", index = 0) {
   card.dataset.price = String(priceValue);
   card.dataset.hasCta = showActionCta ? "true" : "false";
   card.dataset.hasPricing = showPricing ? "true" : "false";
+  if (href) card.dataset.href = href;
 
-  if (isMenuCard) {
+  if (isMenuCard && !href) {
+    // Whole card opens the configurator modal (initMenuInteractions).
     card.dataset.menuItem = "true";
     card.setAttribute("role", "button");
     card.setAttribute("tabindex", "0");
     card.setAttribute("aria-label", `Customize ${titleText}`);
-  } else if (contextKey === "specials") {
-    // Specials are orderable; featured are view-only
+  } else if (isSpecialCard) {
+    // Whole card and its button open the WhatsApp order sheet.
     card.dataset.orderItem = "true";
   }
 
@@ -2374,14 +2457,35 @@ function renderProductCard(item, context = "specials", index = 0) {
   }
 
   frame.appendChild(media);
-  card.appendChild(frame);
+  if (href) {
+    // Image link for mouse/touch (and SPA hover prefetch). Not focusable and
+    // hidden from screen readers: the title link below is the real link.
+    const mediaLink = document.createElement("a");
+    mediaLink.className = "product-card-media-link";
+    mediaLink.href = href;
+    mediaLink.tabIndex = -1;
+    mediaLink.setAttribute("aria-hidden", "true");
+    mediaLink.appendChild(frame);
+    card.appendChild(mediaLink);
+  } else {
+    card.appendChild(frame);
+  }
 
   const body = document.createElement("div");
   body.className = "product-card-body";
 
   const title = document.createElement("h3");
   title.className = "product-card-title";
-  title.textContent = titleText;
+  if (href) {
+    // Buttons stay siblings of the links (a button inside <a> is invalid).
+    const link = document.createElement("a");
+    link.className = "product-card-link";
+    link.href = href;
+    link.textContent = titleText;
+    title.appendChild(link);
+  } else {
+    title.textContent = titleText;
+  }
   body.appendChild(title);
 
   if (descriptionText) {
@@ -2421,16 +2525,9 @@ function renderProductCard(item, context = "specials", index = 0) {
     cta.type = "button";
     cta.className = "product-card-cta";
     cta.dataset.ripple = "true";
+    cta.dataset.orderDirect = "true";
     cta.textContent = ctaLabel;
-
-    if (isMenuCard) {
-      cta.dataset.openConfigurator = "true";
-      cta.setAttribute("aria-label", `Customize ${titleText}`);
-    } else {
-      cta.dataset.orderDirect = "true";
-      cta.setAttribute("aria-label", `Order ${titleText}`);
-    }
-
+    cta.setAttribute("aria-label", `Order ${titleText}`);
     actions.appendChild(cta);
     body.appendChild(actions);
   }
@@ -2449,8 +2546,11 @@ function renderProductCards(container, items, context) {
   schedulePostRenderEnhancements();
 }
 
-function renderFeaturedItems(container, items) {
-  const safeItems = normalizeFeaturedItems(items).filter(isFeaturedActive);
+function renderFeaturedItems(container, items, menuItems) {
+  const safeItems = resolveFeaturedMenuLinks(
+    normalizeFeaturedItems(items).filter(isFeaturedActive),
+    menuItems,
+  );
   const signature = buildItemsRenderSignature(safeItems);
   if (shouldSkipRenderForSignature(container, "featured", signature)) {
     return;
@@ -4641,6 +4741,31 @@ function initProductCardOrderInteractions() {
   window.productCardOrderClickHandler = clickHandler;
 }
 
+// A click anywhere on a linked card (not on its own links/buttons) follows
+// the title link, so the SPA intercepts it like any other link.
+// Registered once on document, so it survives SPA content swaps.
+function initProductCardLinkInteractions() {
+  if (window.productCardLinkClickHandler) return;
+
+  const clickHandler = (event) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const target =
+      event.target instanceof Element ? event.target : event.target?.parentElement;
+    if (!target) return;
+    const card = target.closest(".product-card[data-href]");
+    if (!card) return;
+    if (target.closest("a, button, input, textarea, select, label")) return;
+    const link = card.querySelector(".product-card-link");
+    if (!link) return;
+    event.preventDefault();
+    link.click();
+  };
+
+  document.addEventListener("click", clickHandler);
+  window.productCardLinkClickHandler = clickHandler;
+}
+
 function getMenuItemFromElement(menuItem) {
   if (!menuItem) return null;
   const itemId = normalizeItemId(menuItem.dataset.id);
@@ -4677,7 +4802,7 @@ function initMenuInteractions() {
   }
 
   const clickHandler = async (event) => {
-    const menuItem = event.target.closest(".menu-item[data-menu-item='true']");
+    const menuItem = event.target.closest(".product-card[data-menu-item='true']");
     if (!menuItem) return;
     event.preventDefault();
     const item = getMenuItemFromElement(menuItem);
@@ -4687,7 +4812,7 @@ function initMenuInteractions() {
 
   const keyHandler = async (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
-    const menuItem = event.target.closest(".menu-item[data-menu-item='true']");
+    const menuItem = event.target.closest(".product-card[data-menu-item='true']");
     if (!menuItem) return;
     event.preventDefault();
     const item = getMenuItemFromElement(menuItem);
@@ -5592,8 +5717,8 @@ function ensureHomeEnhancementStyles() {
     .item-card {
       height: 100%;
     }
-    #featured-container .featured-card,
-    #menu-container .menu-item,
+    #featured-container .product-card,
+    #menu-container .product-card,
     #specials-container .product-card {
       content-visibility: auto;
       contain-intrinsic-size: 360px 420px;
@@ -6316,6 +6441,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initMobileMenu();
   initMenuInteractions();
   initProductCardOrderInteractions();
+  initProductCardLinkInteractions();
   initOrderFunctionality();
   initPwaInstallUi();
 

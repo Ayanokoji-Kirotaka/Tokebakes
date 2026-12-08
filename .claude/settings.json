@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(*supabase-reset-reborn*)",
+      "Read(./.env)",
+      "Read(./.env.*)"
+    ]
+  }
+}

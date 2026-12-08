@@ -1,4 +1,4 @@
-const SW_VERSION = "v23";
+const SW_VERSION = "v24";
 const CACHE_PREFIX = "toke-bakes";
 const CACHE_NAMES = {
   precache: `${CACHE_PREFIX}-precache-${SW_VERSION}`,
@@ -32,6 +32,7 @@ const PRECACHE_URLS = [
   "manifest.json",
   "manifest.json?v=3",
   "styles/style.css",
+  "styles/product-card.css",
   "styles/theme-christmas.css",
   "styles/theme-halloween.css",
   "styles/theme-independenceday.css",
