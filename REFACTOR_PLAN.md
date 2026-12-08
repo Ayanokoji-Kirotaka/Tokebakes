@@ -10,7 +10,8 @@ Repo: github.com/ayanokoji-kirotaka/Tokebakes, branch main. Hosted on Vercel
 no build step, no framework, no package.json. Supabase (PostgREST, Auth,
 Storage) is called from the browser with the public anon key; security is RLS.
 Orders are pre-filled wa.me WhatsApp messages. There are no payments and no
-orders table, and that stays.
+orders table, and that stays for the whole refactor (see D6 for what comes
+after).
 
 Goal: turn three "portfolio" pages (index = featured, menu.html = menu,
 specials.html = specials) into a real storefront. index.html becomes the shop,
@@ -405,6 +406,20 @@ mini-bar driven by `cart:updated`. An availability label.
   redirects to `/product.html?id=`. The PDP's "Share on WhatsApp" and copy-link
   use it. Test on a Vercel preview deploy before merging to main. Known gap:
   product.html URLs copied from the address bar still get a generic preview.
+- **D6 Ordering channels (owner decision, Dec 2026).**
+  - WhatsApp ordering (the order sheet's "Order via WhatsApp" wa.me link) is
+    the **interim checkout**. A bank-transfer payment system will be built
+    as a **separate project after the refactor**, not as a refactor phase.
+    When it lands, it becomes the primary checkout and WhatsApp ordering
+    becomes a secondary "Order on WhatsApp instead" path.
+  - The WhatsApp chat widget (scripts/chat-widget.js) stays as customer
+    service regardless of checkout changes.
+  - **Instagram ordering is dropped permanently.** The order sheet has exactly
+    one action, and `buildPreparedOrderPayload` no longer returns
+    `instagramUrl`. Do not reintroduce an Instagram order button.
+  - The footer Instagram and TikTok icons are **intentionally inactive**
+    (`href="#"`) on every page until the owner supplies real profile URLs.
+    Leave them visible and unchanged. Don't remove them and don't guess URLs.
 
 ## 4. Deferred
 
@@ -426,7 +441,8 @@ inside Phase 6 ("if Supabase Storage allows it", see Phase 6).
 **Out of scope (flag, don't build):** merging specials into menu_items; any
 admin panel restructuring (it must keep working unchanged); `product_view` in
 the admin stats (needs admin.js + SQL); separate "unavailable" vs "deleted"
-PDP states (needs an RLS change); payments or an orders table; the missing
+PDP states (needs an RLS change); payments or an orders table (bank transfer
+is its own project after the refactor, see D6); the missing
 image files (section 7).
 
 ---

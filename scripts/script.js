@@ -6044,7 +6044,6 @@ function buildPreparedOrderPayload(orderData) {
     orderTotal,
     summaryRows,
     subjectRaw,
-    instagramUrl: "",
     waUrl: `https://wa.me/${BUSINESS_PHONE_WAME}?text=${waBody}`,
   };
 }
@@ -6218,15 +6217,14 @@ function initBottomSheet() {
   const html = `
     <div id="order-bottom-sheet" class="order-bottom-sheet" aria-hidden="true" hidden style="display:none;">
       <div class="sheet-backdrop"></div>
-      <div class="sheet-panel" role="dialog" aria-modal="true" aria-label="Choose order method">
+      <div class="sheet-panel" role="dialog" aria-modal="true" aria-label="Place your order">
         <button class="sheet-close" aria-label="Close">x</button>
         <h3>Place your order</h3>
         <div class="order-summary" aria-live="polite"></div>
         <div class="sheet-actions">
-          <button id="order-via-instagram" class="order-option-btn">Order via Instagram</button>
           <a id="order-via-whatsapp" class="order-option-btn" target="_blank" rel="noopener noreferrer">Order via WhatsApp</a>
         </div>
-        <small class="sheet-note">We will open your chosen app with the order pre-filled. Please complete your contact details before sending.</small>
+        <small class="sheet-note">We will open WhatsApp with your order pre-filled. Please complete your contact details before sending.</small>
       </div>
     </div>
   `;
@@ -6265,7 +6263,6 @@ function initBottomSheet() {
       closeBottomSheet(sheet);
     }
 
-    const instagramBtn = e.target.closest("#order-via-instagram");
     const waBtn = e.target.closest("#order-via-whatsapp");
 
     if (waBtn) {
@@ -6304,58 +6301,6 @@ function initBottomSheet() {
       setTimeout(() => {
         waBtn.classList.remove("is-opening");
         waBtn.removeAttribute("aria-busy");
-      }, 500);
-
-      closeBottomSheet(sheet);
-      return;
-    }
-
-    if (instagramBtn) {
-      const prepared =
-        sheet.__tbOrderPayload || latestOrderSheetPayload || null;
-      if (!prepared) {
-        showNotification(
-          "Unable to build the order message. Please try again.",
-          "error",
-        );
-        return;
-      }
-
-      const activeBtn = instagramBtn;
-      const channel = "instagram";
-      const targetUrl = prepared.instagramUrl;
-
-      activeBtn.disabled = true;
-      activeBtn.classList.add("is-opening");
-      activeBtn.setAttribute("aria-busy", "true");
-
-      const popup = window.open("about:blank", "_blank", "noopener,noreferrer");
-      if (popup) {
-        try {
-          popup.opener = null;
-          popup.location.replace(targetUrl);
-        } catch {
-          window.open(targetUrl, "_blank", "noopener,noreferrer");
-        }
-      } else {
-        window.open(targetUrl, "_blank", "noopener,noreferrer");
-      }
-
-      queueMicrotask(() => {
-        trackSiteEvent("order_submitted", {
-          amount: prepared.orderTotal,
-          metadata: {
-            channel,
-            order_type: prepared.type || "unknown",
-            item_count: prepared.itemCount || 0,
-          },
-        });
-      });
-
-      setTimeout(() => {
-        activeBtn.disabled = false;
-        activeBtn.classList.remove("is-opening");
-        activeBtn.removeAttribute("aria-busy");
       }, 500);
 
       closeBottomSheet(sheet);
