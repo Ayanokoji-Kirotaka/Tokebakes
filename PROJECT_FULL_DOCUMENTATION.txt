@@ -1,3 +1,8 @@
+NOTE (added 2026-12-08): HISTORICAL RECORD
+This document describes the codebase as of commit c2439ce (2026-12-07). The
+storefront refactor has changed much of it since. For anything that has
+changed, REFACTOR_PLAN.md is authoritative. The body below is kept unedited.
+
 ================================================================================
 TOKE BAKES - FULL TECHNICAL DOCUMENTATION AND HANDOVER
 ================================================================================

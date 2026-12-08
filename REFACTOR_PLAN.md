@@ -28,13 +28,17 @@ than pages.
 | 0 | Audit | Done (its findings are folded into sections 5 and 6) |
 | 1 | One shared product card | **Done**, commit 3463636 |
 | 2 | Storefront on index.html | **Done**, commit a26777d (remaining 2b items moved to Phases 4/5) |
-| 3 | Product detail page | **Built, NOT committed** (awaiting owner approval). See 3a |
+| 3 | Product detail page | **Done**, commit e5b2582. See 3a |
 | 4 | Search, categories, header, specials data | Not started (largest; may split into 4a/4b) |
 | 5 | Merchandising rows: related products + Specials row | Not started |
 | 6 | Efficiency and delivery | Not started |
 | 7 | Conversion details | Not started |
 
-### 2a. Phase 2: what is built (uncommitted working tree)
+Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
+home), fcdcdd7 (hotfix: WhatsApp ordering via real links, no popup
+blocking), 2b7abfa (hotfix: Instagram ordering removed, see D6).
+
+### 2a. Phase 2: what was built (commit a26777d)
 Files: index.html, scripts/script.js, scripts/carousel.js, styles/style.css,
 service-worker.js (SW_VERSION v24 → v25).
 - Compact hero: no min-height, smaller type. On phones (≤768px) the hero logo
@@ -87,7 +91,7 @@ service-worker.js (SW_VERSION v24 → v25).
      data + the Specials chip, the update-sync re-pointing, `menu_view`.
    - **Phase 5:** the Specials row.
 
-### 3a. Phase 3: what is built (uncommitted working tree)
+### 3a. Phase 3: what was built (commit e5b2582)
 Files: product.html (new), api/p.js (new), scripts/script.js,
 styles/style.css, service-worker.js (v26 → v27), menu.html (one sentence),
 this file. No admin files, no SQL, no storage keys added or removed.
