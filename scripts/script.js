@@ -1501,6 +1501,36 @@ async function getMenuItems(forceRefresh = false) {
   }
 }
 
+// ================== PUBLIC EMPTY STATES ==================
+// Customers see these. Never put admin or developer instructions here.
+
+// The featured row is merchandising: when there is nothing to feature, hide the
+// whole section instead of telling customers it is empty.
+function setFeaturedSectionVisible(container, visible) {
+  const section = container?.closest("section");
+  if (section) section.hidden = !visible;
+}
+
+function showFeaturedEmptyState(container) {
+  if (!container) return;
+  container.replaceChildren();
+  setFeaturedSectionVisible(container, false);
+}
+
+function showMenuEmptyState(container) {
+  if (!container) return;
+  container.innerHTML = `
+    <div class="empty-state">
+      <i class="fas fa-utensils"></i>
+      <p>Our menu is being prepared.</p>
+      <p class="small">Delicious items coming soon!</p>
+    </div>
+  `;
+  if (container.dataset.catalogue === "true" && window.TBStorefront) {
+    window.TBStorefront.clear(container);
+  }
+}
+
 // ================== LOAD FEATURED ITEMS - FIXED VERSION ==================
 async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
   const container = document.getElementById("featured-container");
@@ -1539,13 +1569,7 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
     if (cachedActive.length > 0) {
       renderFeaturedItems(container, cachedActive);
     } else {
-      container.innerHTML = `
-        <div class="empty-state">
-          <i class="fas fa-star"></i>
-          <p>No featured items yet. Check back soon!</p>
-          <p class="small">Admin can add items in the admin panel</p>
-        </div>
-      `;
+      showFeaturedEmptyState(container);
     }
     setContainerLoading(container, false);
     if (!forceReload) return;
@@ -1568,13 +1592,7 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
     // Show empty state after 5 seconds if data hasn't loaded
     loadingTimeout = setTimeout(() => {
       if (container.querySelector(".loading-message")) {
-        container.innerHTML = `
-          <div class="empty-state">
-            <i class="fas fa-star"></i>
-            <p>No featured items yet. Check back soon!</p>
-            <p class="small">Admin can add items in the admin panel</p>
-          </div>
-        `;
+        showFeaturedEmptyState(container);
         setContainerLoading(container, false);
       }
     }, 5000);
@@ -1617,13 +1635,7 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
     const items = freshItems.filter(isFeaturedActive);
 
     if (!items || items.length === 0) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <i class="fas fa-star"></i>
-          <p>No featured items yet. Check back soon!</p>
-          <p class="small">Admin can add items in the admin panel</p>
-        </div>
-      `;
+      showFeaturedEmptyState(container);
       setContainerLoading(container, false);
       return;
     }
@@ -1642,22 +1654,12 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
       if (cachedActive.length > 0) {
         renderFeaturedItems(container, cachedActive);
       } else {
-        container.innerHTML = `
-          <div class="empty-state">
-            <i class="fas fa-star"></i>
-            <p>No featured items yet. Check back soon!</p>
-            <p class="small">Admin can add items in the admin panel</p>
-          </div>
-        `;
+        showFeaturedEmptyState(container);
       }
     } else {
-      container.innerHTML = `
-        <div class="empty-state error">
-          <i class="fas fa-exclamation-triangle"></i>
-          <p>Unable to load featured items.</p>
-          <p class="small">Please check your connection</p>
-        </div>
-      `;
+      // The catalogue below shows its own error if the connection is down; a
+      // second error box above it adds nothing, so drop the optional row.
+      showFeaturedEmptyState(container);
     }
   } finally {
     if (shouldShowLoading) {
@@ -1718,13 +1720,7 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
       renderMenuItems(container, cachedAvailable);
       Promise.resolve(getMenuOptionMap(forceReload)).catch(() => {});
     } else {
-      container.innerHTML = `
-        <div class="empty-state">
-          <i class="fas fa-utensils"></i>
-          <p>Our menu is being prepared.</p>
-          <p class="small">Delicious items coming soon!</p>
-        </div>
-      `;
+      showMenuEmptyState(container);
     }
     setContainerLoading(container, false);
     if (!forceReload) return;
@@ -1747,13 +1743,7 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
     // Show empty state after 5 seconds if data hasn't loaded
     loadingTimeout = setTimeout(() => {
       if (container.querySelector(".loading-message")) {
-        container.innerHTML = `
-          <div class="empty-state">
-            <i class="fas fa-utensils"></i>
-            <p>Our menu is being prepared.</p>
-            <p class="small">Delicious items coming soon!</p>
-          </div>
-        `;
+        showMenuEmptyState(container);
         setContainerLoading(container, false);
       }
     }, 5000);
@@ -1785,13 +1775,7 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
     const items = allItems.filter(isMenuItemAvailable);
 
     if (!items || items.length === 0) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <i class="fas fa-utensils"></i>
-          <p>Our menu is being prepared.</p>
-          <p class="small">Delicious items coming soon!</p>
-        </div>
-      `;
+      showMenuEmptyState(container);
       setContainerLoading(container, false);
       return;
     }
@@ -1819,13 +1803,7 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
         renderMenuItems(container, fallbackAvailable);
         Promise.resolve(getMenuOptionMap(false)).catch(() => {});
       } else {
-        container.innerHTML = `
-          <div class="empty-state">
-            <i class="fas fa-utensils"></i>
-            <p>Our menu is being prepared.</p>
-            <p class="small">Delicious items coming soon!</p>
-          </div>
-        `;
+        showMenuEmptyState(container);
       }
     } else {
       container.innerHTML = `
@@ -1835,6 +1813,9 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
           <p class="small">Please try again later</p>
         </div>
       `;
+      if (container.dataset.catalogue === "true" && window.TBStorefront) {
+        window.TBStorefront.clear(container);
+      }
     }
   } finally {
     if (shouldShowLoading) {
@@ -1865,7 +1846,8 @@ async function loadSpecialItems(forceReload = false, silentRefresh = false) {
     container.innerHTML = `
       <div class="empty-state error">
         <i class="fas fa-exclamation-triangle"></i>
-        <p>Specials endpoint is not configured.</p>
+        <p>Specials are unavailable right now.</p>
+        <p class="small">Please try again later.</p>
       </div>
     `;
     return;
@@ -2005,6 +1987,15 @@ async function loadSpecialItems(forceReload = false, silentRefresh = false) {
   }
 }
 
+// Storefront: featured row and catalogue load independently, so a slow or
+// failed featured request never holds back the products (and vice versa).
+async function loadStorefrontContent(forceReload = false, silentRefresh = false) {
+  await Promise.allSettled([
+    loadFeaturedItems(forceReload, silentRefresh),
+    loadMenuItems(forceReload, silentRefresh),
+  ]);
+}
+
 // ================== LOAD DYNAMIC CONTENT - FIXED VERSION ==================
 async function loadDynamicContent(forceReload = false, silentRefresh = false) {
   await waitForThemeReady();
@@ -2039,8 +2030,8 @@ async function loadDynamicContent(forceReload = false, silentRefresh = false) {
           page === "" ||
           page === "/" ||
           page === "index.html",
-        label: "featured items for homepage",
-        handler: loadFeaturedItems,
+        label: "storefront (featured row + catalogue)",
+        handler: loadStorefrontContent,
       },
       {
         matches: (page) => page.includes("menu"),
@@ -2266,8 +2257,8 @@ function showConfigError() {
       container.innerHTML = `
         <div class="empty-state error">
           <i class="fas fa-exclamation-triangle"></i>
-          <p>Website configuration error.</p>
-          <p class="small">Please check config.js file.</p>
+          <p>We couldn't load this section.</p>
+          <p class="small">Please refresh the page or try again later.</p>
         </div>
       `;
     }
@@ -2551,6 +2542,11 @@ function renderFeaturedItems(container, items, menuItems) {
     normalizeFeaturedItems(items).filter(isFeaturedActive),
     menuItems,
   );
+  if (safeItems.length === 0) {
+    showFeaturedEmptyState(container);
+    return;
+  }
+  setFeaturedSectionVisible(container, true);
   const signature = buildItemsRenderSignature(safeItems);
   if (shouldSkipRenderForSignature(container, "featured", signature)) {
     return;
@@ -2567,7 +2563,14 @@ function renderFeaturedItems(container, items, menuItems) {
 function renderMenuItems(container, items) {
   const safeItems = normalizeMenuItems(items).filter(isMenuItemAvailable);
   const signature = buildItemsRenderSignature(safeItems);
-  if (shouldSkipRenderForSignature(container, "menu", signature)) {
+  // The storefront catalogue filters and pages the list itself, so it keeps
+  // its own signature check (a filtered view can legitimately hold no cards).
+  const isStorefrontCatalogue =
+    container?.dataset.catalogue === "true" && Boolean(window.TBStorefront);
+  if (
+    !isStorefrontCatalogue &&
+    shouldSkipRenderForSignature(container, "menu", signature)
+  ) {
     return;
   }
   renderedMenuItemLookup = new Map();
@@ -2577,6 +2580,11 @@ function renderMenuItems(container, items) {
       renderedMenuItemLookup.set(itemId, item);
     }
   });
+  if (isStorefrontCatalogue) {
+    window.TBStorefront.setItems(container, safeItems, signature);
+    warmImagesFromItems(safeItems, 6);
+    return;
+  }
   renderProductCards(container, safeItems, "menu");
   warmImagesFromItems(safeItems, 14);
 }
@@ -2595,6 +2603,325 @@ function renderSpecialItems(container, items) {
   renderProductCards(container, safeItems, "specials");
   warmImagesFromItems(safeItems, 12);
 }
+
+// ================== STOREFRONT CATALOGUE ==================
+// Category chips, search box and "Show more" for the catalogue grid on
+// index.html (#menu-container[data-catalogue]). Everything filters the menu
+// list already in memory: no request per keystroke.
+// Event handlers are delegated from document and bound once, so they survive
+// SPA navigation, which replaces #main-content.
+window.TBStorefront = (function createStorefront() {
+  const PAGE_SIZE = 12;
+  const SEARCH_DEBOUNCE_MS = 150;
+  const ALL = "all";
+
+  const state = {
+    container: null,
+    signature: "",
+    entries: [], // { item, haystack, categoryKey }
+    categories: [], // { key, label, count }
+    category: ALL,
+    query: "",
+    visibleCount: PAGE_SIZE,
+  };
+  let searchTimer = null;
+
+  // Lowercase and strip accents, so "creme" finds "Crème".
+  function fold(value) {
+    let text = toSafeString(value).toLowerCase();
+    try {
+      text = text.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    } catch {}
+    return text.replace(/\s+/g, " ").trim();
+  }
+
+  function labelForCategory(raw) {
+    return toSafeString(raw)
+      .trim()
+      .replace(/[-_]+/g, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(" ");
+  }
+
+  function buildEntries(items) {
+    return items.map((item) => {
+      const tags = Array.isArray(item.tags) ? item.tags.join(" ") : "";
+      return {
+        item,
+        haystack: fold(
+          `${item.title} ${item.description} ${item.category} ${tags}`,
+        ),
+        categoryKey: fold(item.category),
+      };
+    });
+  }
+
+  // Chip list comes from the data: the owner adds categories in the admin panel.
+  function buildCategories(entries) {
+    const byKey = new Map();
+    entries.forEach(({ item, categoryKey }) => {
+      if (!categoryKey) return;
+      const existing = byKey.get(categoryKey);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        byKey.set(categoryKey, {
+          key: categoryKey,
+          label: labelForCategory(item.category),
+          count: 1,
+        });
+      }
+    });
+    return Array.from(byKey.values()).sort((a, b) =>
+      a.label.localeCompare(b.label),
+    );
+  }
+
+  function getFiltered() {
+    const tokens = fold(state.query).split(" ").filter(Boolean);
+    return state.entries
+      .filter(
+        (entry) =>
+          (state.category === ALL || entry.categoryKey === state.category) &&
+          tokens.every((token) => entry.haystack.includes(token)),
+      )
+      .map((entry) => entry.item);
+  }
+
+  function getSection() {
+    return state.container?.closest(".storefront-catalogue") || null;
+  }
+
+  function renderChips() {
+    const section = getSection();
+    const chipBox = section?.querySelector("[data-storefront-chips]");
+    if (!chipBox) return;
+    // One category (or none) means the chips cannot filter anything.
+    if (state.categories.length < 2) {
+      chipBox.replaceChildren();
+      chipBox.hidden = true;
+      return;
+    }
+    const makeChip = (key, label) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "storefront-chip";
+      chip.dataset.storefrontCategory = key;
+      chip.textContent = label;
+      chip.setAttribute("aria-pressed", String(state.category === key));
+      return chip;
+    };
+    const fragment = document.createDocumentFragment();
+    fragment.appendChild(makeChip(ALL, "All"));
+    state.categories.forEach(({ key, label }) => {
+      fragment.appendChild(makeChip(key, label));
+    });
+    chipBox.replaceChildren(fragment);
+    chipBox.hidden = false;
+  }
+
+  function syncChipPressedState() {
+    getSection()
+      ?.querySelectorAll("[data-storefront-category]")
+      .forEach((chip) => {
+        chip.setAttribute(
+          "aria-pressed",
+          String(chip.dataset.storefrontCategory === state.category),
+        );
+      });
+  }
+
+  function buildNoResults() {
+    const box = document.createElement("div");
+    box.className = "empty-state storefront-empty";
+    const icon = document.createElement("i");
+    icon.className = "fas fa-search";
+    icon.setAttribute("aria-hidden", "true");
+    const message = document.createElement("p");
+    const query = state.query.trim();
+    message.textContent = query
+      ? `No products match "${query}".`
+      : "No products in this category right now.";
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "btn btn-secondary storefront-clear";
+    clear.dataset.storefrontClear = "true";
+    clear.textContent = "Show all products";
+    box.append(icon, message, clear);
+    return box;
+  }
+
+  function updateFooter(filteredCount) {
+    const section = getSection();
+    if (!section) return;
+    const more = section.querySelector("[data-storefront-more]");
+    if (more) {
+      const remaining = filteredCount - state.visibleCount;
+      more.hidden = remaining <= 0;
+      more.textContent =
+        remaining > 0 ? `Show more (${remaining} more)` : "Show more";
+    }
+    const status = section.querySelector("[data-storefront-status]");
+    if (status) {
+      const query = state.query.trim();
+      const noun = filteredCount === 1 ? "product" : "products";
+      status.textContent = query
+        ? `${filteredCount} ${noun} found for "${query}"`
+        : `${filteredCount} ${noun}`;
+    }
+  }
+
+  function render() {
+    const container = state.container;
+    if (!container || !container.isConnected) return;
+    const filtered = getFiltered();
+    if (filtered.length === 0) {
+      container.replaceChildren(buildNoResults());
+    } else {
+      renderProductCards(
+        container,
+        filtered.slice(0, state.visibleCount),
+        "menu",
+      );
+    }
+    updateFooter(filtered.length);
+  }
+
+  function showMore() {
+    const container = state.container;
+    if (!container || !container.isConnected) return;
+    const filtered = getFiltered();
+    const start = state.visibleCount;
+    state.visibleCount += PAGE_SIZE;
+    const fragment = document.createDocumentFragment();
+    filtered.slice(start, state.visibleCount).forEach((item, offset) => {
+      fragment.appendChild(renderProductCard(item, "menu", start + offset));
+    });
+    const firstNew = fragment.firstElementChild;
+    container.appendChild(fragment);
+    schedulePostRenderEnhancements();
+    updateFooter(filtered.length);
+    // Keep keyboard users in place: the button may have just been hidden.
+    if (firstNew && typeof firstNew.focus === "function") {
+      firstNew.focus({ preventScroll: true });
+    }
+  }
+
+  function resetFilters() {
+    state.category = ALL;
+    state.query = "";
+    state.visibleCount = PAGE_SIZE;
+  }
+
+  function setTools(visible) {
+    const tools = getSection()?.querySelector("[data-storefront-tools]");
+    if (tools) tools.hidden = !visible;
+  }
+
+  function setItems(container, items, signature) {
+    const isNewContainer = container !== state.container;
+    if (!isNewContainer && signature === state.signature) {
+      // Same data (e.g. a silent refresh). Keep the shopper's filters and
+      // scroll position untouched unless the grid was replaced meanwhile.
+      if (
+        container.querySelector(".product-card, .storefront-empty") !== null
+      ) {
+        return;
+      }
+    }
+    if (isNewContainer) {
+      // Fresh page (cold load or SPA navigation back to the storefront).
+      resetFilters();
+      const input = container
+        .closest(".storefront-catalogue")
+        ?.querySelector("[data-storefront-search]");
+      if (input) input.value = "";
+    }
+    state.container = container;
+    state.signature = signature;
+    state.entries = buildEntries(items);
+    state.categories = buildCategories(state.entries);
+    // The chosen category may have been removed by the owner meanwhile.
+    if (
+      state.category !== ALL &&
+      !state.categories.some(({ key }) => key === state.category)
+    ) {
+      state.category = ALL;
+    }
+    setTools(state.entries.length > 0);
+    renderChips();
+    render();
+  }
+
+  // Called when the loader replaces the grid with an empty or error state.
+  function clear(container) {
+    if (container && container !== state.container) {
+      state.container = container;
+    }
+    state.signature = "";
+    state.entries = [];
+    state.categories = [];
+    setTools(false);
+    const more = getSection()?.querySelector("[data-storefront-more]");
+    if (more) more.hidden = true;
+    const status = getSection()?.querySelector("[data-storefront-status]");
+    if (status) status.textContent = "";
+  }
+
+  function isLive() {
+    return Boolean(state.container && state.container.isConnected);
+  }
+
+  document.addEventListener("input", (event) => {
+    const input = event.target.closest?.("[data-storefront-search]");
+    if (!input || !isLive()) return;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      state.query = input.value;
+      state.visibleCount = PAGE_SIZE;
+      render();
+    }, SEARCH_DEBOUNCE_MS);
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!isLive()) return;
+    const chip = event.target.closest?.("[data-storefront-category]");
+    if (chip) {
+      state.category = chip.dataset.storefrontCategory || ALL;
+      state.visibleCount = PAGE_SIZE;
+      syncChipPressedState();
+      render();
+      return;
+    }
+    if (event.target.closest?.("[data-storefront-more]")) {
+      showMore();
+      return;
+    }
+    if (event.target.closest?.("[data-storefront-clear]")) {
+      clearTimeout(searchTimer);
+      resetFilters();
+      const input = getSection()?.querySelector("[data-storefront-search]");
+      if (input) input.value = "";
+      syncChipPressedState();
+      render();
+    }
+  });
+
+  // Enter in the search box should not submit anything; just drop the
+  // on-screen keyboard so the results are visible.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    const input = event.target.closest?.("[data-storefront-search]");
+    if (input) {
+      event.preventDefault();
+      input.blur();
+    }
+  });
+
+  return { setItems, clear };
+})();
 
 // ================== ORIGINAL TOKE BAKES CODE ==================
 

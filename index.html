@@ -554,7 +554,7 @@
             <span class="eyebrow">ARTISAN BAKERY • MADE FOR LIFE'S SWEETEST MOMENTS</span>
             <h2>The cake everyone photographs, the flavour everyone remembers.</h2>
             <div class="hero-actions">
-              <a class="btn" href="menu.html">Explore the menu</a>
+              <a class="btn" href="#catalogue">Shop now</a>
               <a class="btn btn-secondary" href="specials.html">Seasonal specials</a>
             </div>
           </div>
@@ -580,6 +580,56 @@
               </p>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section class="featured storefront-featured" aria-labelledby="featured-heading">
+        <h3 id="featured-heading">Featured Creations</h3>
+        <p class="section-copy">
+          Our editorial selection of cakes, pastries and favorites curated for special moments,
+          everyday indulgence, and gift-worthy treats.
+        </p>
+        <div id="featured-container" class="featured-grid">
+          <!-- Content will be loaded dynamically by JavaScript -->
+          <div class="loading-message">Loading featured items...</div>
+        </div>
+      </section>
+
+      <section
+        class="menu-section storefront-catalogue"
+        id="catalogue"
+        aria-labelledby="catalogue-heading"
+      >
+        <h2 id="catalogue-heading">Shop all</h2>
+        <div class="storefront-tools" data-storefront-tools hidden>
+          <label class="storefront-search">
+            <span class="storefront-sr-only">Search products</span>
+            <i class="fas fa-search" aria-hidden="true"></i>
+            <input
+              type="search"
+              data-storefront-search
+              placeholder="Search cakes, cupcakes, pastries..."
+              autocomplete="off"
+              enterkeyhint="search"
+            />
+          </label>
+          <div
+            class="storefront-chips"
+            data-storefront-chips
+            role="group"
+            aria-label="Filter by category"
+            hidden
+          ></div>
+        </div>
+        <p class="storefront-status" data-storefront-status aria-live="polite"></p>
+        <div id="menu-container" class="menu-grid" data-catalogue="true">
+          <!-- Content will be loaded dynamically by JavaScript -->
+          <div class="loading-message">Loading products...</div>
+        </div>
+        <div class="storefront-more-row">
+          <button type="button" class="btn btn-secondary" data-storefront-more hidden>
+            Show more
+          </button>
         </div>
       </section>
 
@@ -630,17 +680,6 @@
         </div>
       </section>
 
-      <section class="featured">
-        <h3>Featured Creations</h3>
-        <p class="section-copy">
-          Our editorial selection of cakes, pastries and favorites curated for special moments,
-          everyday indulgence, and gift-worthy treats.
-        </p>
-        <div id="featured-container" class="featured-grid">
-          <!-- Content will be loaded dynamically by JavaScript -->
-          <div class="loading-message">Loading featured items...</div>
-        </div>
-      </section>
     </main>
 
     <footer id="site-footer" class="bakes-footer">

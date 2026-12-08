@@ -6440,3 +6440,320 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 }
 
 /* ================== Cinematic Glass Product Cards ================== */
+
+/* ================== Storefront (index.html) ==================
+   Compact hero, featured row and catalogue (search, category chips, grid,
+   "Show more"). Kept last so it wins over the older hero/featured rules.
+   Theme tokens only: the seasonal themes redefine them. */
+
+/* ---------- Compact hero: products must show on a phone without scrolling ---------- */
+.hero {
+  min-height: 0;
+  height: auto;
+}
+
+.hero-inner,
+.hero-content {
+  padding: clamp(2rem, 4vw, 3rem) 0;
+}
+
+.hero-copy {
+  gap: 0.9rem;
+}
+
+.hero .hero-logo,
+.hero img.hero-logo {
+  width: 96px;
+  height: 96px;
+}
+
+.hero h2 {
+  font-size: clamp(2rem, 3.6vw, 2.8rem);
+  line-height: 1.08;
+}
+
+.hero-panel {
+  padding: 1.35rem;
+}
+
+.hero-panel--signature,
+.hero-panel--mini {
+  min-height: 0;
+}
+
+.hero-panel h3 {
+  margin: 0.6rem 0 0.5rem;
+}
+
+.hero-panel p {
+  line-height: 1.6;
+}
+
+@media (max-width: 980px) {
+  .hero-panels {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .hero {
+    min-height: 0;
+    padding: 0;
+  }
+
+  .hero-inner,
+  .hero-content {
+    padding: 1.4rem 1rem 2rem;
+    gap: 0;
+  }
+
+  .hero-copy {
+    gap: 0.6rem;
+  }
+
+  /* The header already shows the logo. */
+  .hero img.hero-logo {
+    display: none;
+  }
+
+  .hero .eyebrow {
+    font-size: 0.68rem;
+    letter-spacing: 0.14em;
+    line-height: 1.5;
+  }
+
+  .hero h2 {
+    font-size: clamp(1.45rem, 6.4vw, 1.85rem);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+  }
+
+  .hero-actions {
+    justify-content: center;
+    gap: 0.6rem;
+    margin-top: 0.25rem;
+  }
+
+  .hero-actions .btn {
+    padding: 0.7rem 1.2rem;
+    font-size: 0.92rem;
+  }
+
+  .hero .carousel-dots {
+    bottom: 8px;
+    gap: 10px;
+  }
+}
+
+/* ---------- Featured row ---------- */
+.storefront-featured {
+  margin: clamp(1rem, 2.5vw, 2rem) 0 0;
+  padding: clamp(1.4rem, 3vw, 2.5rem) clamp(1rem, 2.2vw, 1.6rem);
+}
+
+.storefront-featured h3 {
+  font-size: clamp(1.5rem, 3vw, 2.2rem);
+  margin-bottom: 0.35rem;
+}
+
+.storefront-featured .section-copy {
+  margin: 0.25rem auto 0;
+}
+
+.storefront-featured #featured-container {
+  margin-top: clamp(1rem, 2vw, 1.5rem);
+}
+
+/* On phones the featured row scrolls sideways (the next card peeks in), so it
+   costs one card of height instead of a full column. */
+@media (max-width: 768px) {
+  .storefront-featured {
+    padding: 1.25rem 1rem 0.5rem;
+  }
+
+  .storefront-featured .section-copy {
+    display: none;
+  }
+
+  .storefront-featured #featured-container {
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    grid-auto-columns: minmax(220px, 78%);
+    gap: 0.9rem;
+    margin: 0.75rem -1rem 0;
+    padding: 0.6rem 1rem 1.25rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 1rem;
+    perspective: none;
+  }
+
+  .storefront-featured #featured-container > * {
+    scroll-snap-align: start;
+  }
+}
+
+/* ---------- Catalogue ---------- */
+.storefront-catalogue {
+  max-width: 1240px;
+  margin: 0 auto;
+  scroll-margin-top: calc(var(--nav-height) + 0.5rem);
+}
+
+.storefront-catalogue h2 {
+  font-size: clamp(1.5rem, 3vw, 2.2rem);
+  margin: 0 0 1rem;
+}
+
+.storefront-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.storefront-search {
+  position: relative;
+  display: block;
+}
+
+.storefront-search i {
+  position: absolute;
+  left: 1.1rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-light);
+  pointer-events: none;
+}
+
+.storefront-search input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0.75rem 1.1rem 0.75rem 2.8rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem; /* 16px+ stops iOS zooming into the field */
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--motion-fast) ease;
+}
+
+.storefront-search input::placeholder {
+  color: var(--text-light);
+  opacity: 0.85;
+}
+
+.storefront-search input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-color: var(--primary);
+}
+
+.storefront-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.storefront-chip {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0.45rem 1rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) ease,
+    border-color var(--motion-fast) ease;
+}
+
+.storefront-chip:hover {
+  border-color: var(--primary);
+}
+
+.storefront-chip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.storefront-chip[aria-pressed="true"] {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.storefront-status {
+  min-height: 1.4em;
+  margin: 0.75rem 0 0;
+  color: var(--text-light);
+  font-size: 0.9rem;
+}
+
+.storefront-catalogue #menu-container {
+  margin-top: 0.75rem;
+}
+
+.storefront-catalogue .storefront-empty {
+  grid-column: 1 / -1;
+}
+
+.storefront-clear {
+  margin-top: 0.75rem;
+}
+
+.storefront-more-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 1.75rem;
+}
+
+/* Several of these elements get a display value elsewhere; [hidden] must win. */
+.storefront-featured[hidden],
+.storefront-tools[hidden],
+.storefront-chips[hidden],
+.storefront-more-row [hidden] {
+  display: none !important;
+}
+
+.storefront-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 768px) {
+  .storefront-catalogue {
+    padding-top: 1.75rem;
+  }
+
+  /* Chips scroll sideways in one line instead of wrapping into a tall block. */
+  .storefront-chips {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    margin: 0 -1rem;
+    padding: 0.1rem 1rem 0.3rem;
+    scrollbar-width: none;
+  }
+
+  .storefront-chips::-webkit-scrollbar {
+    display: none;
+  }
+}

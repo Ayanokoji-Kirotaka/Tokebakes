@@ -1,0 +1,599 @@
+# Toke Bakes: storefront refactor plan
+
+Written so a fresh session can continue without re-reading the repo. Work one
+phase at a time and stop at the end of each phase for the owner's approval.
+Line numbers are hints (as of the Phase 2 working tree). Search by function name.
+
+Project: an artisan bakery storefront in Nigeria, with prices in NGN.
+Repo: github.com/ayanokoji-kirotaka/Tokebakes, branch main. Hosted on Vercel
+(static, auto-deploys from main, no vercel.json). Static HTML/CSS/vanilla JS:
+no build step, no framework, no package.json. Supabase (PostgREST, Auth,
+Storage) is called from the browser with the public anon key; security is RLS.
+Orders are pre-filled wa.me WhatsApp messages. There are no payments and no
+orders table, and that stays.
+
+Goal: turn three "portfolio" pages (index = featured, menu.html = menu,
+specials.html = specials) into a real storefront. index.html becomes the shop,
+with a new product page (product.html?id=<uuid>), search and categories.
+Featured and specials become merchandising (a row, a filter, a badge) rather
+than pages.
+
+---
+
+## 1. Phase status
+
+| # | Phase | Status |
+|---|---|---|
+| 0 | Audit | Done (its findings are folded into sections 5 and 6) |
+| 1 | One shared product card | **Done**, commit 3463636 |
+| 2 | Storefront on index.html | **Partly done, NOT committed.** See 2a and 2b |
+| 3 | Product detail page | Not started |
+| 4 | Search, categories, header, specials data | Not started (largest; may split into 4a/4b) |
+| 5 | Merchandising rows: related products + Specials row | Not started |
+| 6 | Efficiency and delivery | Not started |
+| 7 | Conversion details | Not started |
+
+### 2a. Phase 2: what is built (uncommitted working tree)
+Files: index.html, scripts/script.js, scripts/carousel.js, styles/style.css,
+service-worker.js (SW_VERSION v24 → v25).
+- Compact hero: no min-height, smaller type. On phones (≤768px) the hero logo
+  and the two side panels are hidden. At 390×844 the hero is about 243px tall
+  and the first product card is on the first screen.
+- index.html section order: hero → featured row → "Shop all" catalogue
+  (search box, category chips, product count, grid, "Show more") → about block.
+  The hero CTA "Shop now" jumps to `#catalogue`.
+- On phones the featured row scrolls sideways.
+- The catalogue reuses `#menu-container` with `data-catalogue="true"`.
+  `renderMenuItems` hands it to `window.TBStorefront` (an IIFE in script.js),
+  which filters the in-memory menu list. Matching ignores case and accents and
+  covers title, description, category and tags. Chips are built from the data.
+  "Show more" adds `PAGE_SIZE` cards at a time. Handlers are delegated from
+  document and bound once.
+- `loadStorefrontContent()` loads the featured row and the catalogue in
+  parallel (`Promise.allSettled`).
+- Customer-facing text cleaned up. The featured row now hides itself when it
+  is empty or fails with no cache, instead of saying "Admin can add items…".
+  The carousel's "Add a hero slide in the Admin panel" message is removed. The
+  config/specials errors no longer mention config.js or endpoints. Rule: no
+  admin or developer wording in any public empty or error state.
+- Verified headless against mock data, without touching production (see
+  section 8): 12 cards, then "Show more", search, chips, no-results, clear,
+  empty featured row, no "admin" text.
+
+### 2b. Phase 2: gaps against the approved plan (fix or re-approve first)
+1. **`PAGE_SIZE` is 12, but the approved decision (D4) is 24.** It is one
+   constant in `window.TBStorefront`. Set it to 24 unless the owner says
+   otherwise.
+2. The code lives in script.js as `window.TBStorefront` (and Phase 1's
+   `TB_PDP_ENABLED`), not in the planned `scripts/storefront.js` /
+   `window.TBStore`. Both work. Pick one home for Phase 3+ code and say which.
+3. Not built yet, though it was in the approved Phase 2:
+   - a specials row on the storefront, plus a "Specials" chip at
+     `index.html?view=specials` (D2);
+   - menu.html and specials.html as thin redirects. Today both are still
+     full working pages. A redirect page also needs an SPAManager
+     `LEGACY_ROUTES` map, because SPA swaps don't run inline scripts;
+   - the nav change. Superseded: Phase 4 now removes the nav links and the
+     hamburger altogether (header = logo, search, cart);
+   - `WebsiteAutoUpdater.refreshAffectedContent` re-pointed for the
+     multi-section storefront. Today "menu" already refreshes the catalogue
+     and the featured row, but "specials" does nothing on index;
+   - sitemap.xml: drop menu.html and specials.html (product.html is added in
+     Phase 3);
+   - firing `menu_view` when the catalogue renders, so the admin "Menu views"
+     stat survives the redirect (needed only once menu.html redirects).
+   All of these now have a confirmed phase:
+   - **Phase 4:** the redirects, the nav change, sitemap/precache, specials
+     data + the Specials chip, the update-sync re-pointing, `menu_view`.
+   - **Phase 5:** the Specials row.
+
+---
+
+## 2. Remaining phases
+
+**Phase 3: product.html?id=<uuid>**
+- Copy menu.html's full page structure. `#main-content` holds `#pdp-root`.
+  Add it to PRECACHE_URLS and sitemap.xml.
+- Read `id` from `location.search` when called, so it works on a cold load
+  and after `spa:navigated`. Validate the UUID format before any request.
+  Look in the cached catalogue first; fetch `menu_items?id=eq.<id>` only if
+  the item is missing.
+- States: missing or invalid id → "Product not found" plus popular items.
+  No row returned → "This item is no longer available" plus suggestions (RLS
+  hides unavailable rows, so "unavailable" and "deleted" can't be told apart).
+  No option groups → add to cart directly. Fetch error → retry.
+- **Reuse the configurator; don't copy it.** Split `ensureProductConfiguratorDom`
+  (≈4402) into markup + `bindConfiguratorSurface(root, {mode:"modal"|"inline"})`
+  so `productConfiguratorDom` points at the active surface.
+  `submitConfiguredProduct` (≈4888) must not close or tear down the inline
+  panel. Lift its merge-into-cart block into `addEntryToCart(entry)`.
+- Breadcrumb (Shop › Category › Item), document.title,
+  `trackSiteEvent("product_view", {metadata:{item_id,item_name,category}})`.
+  Keep the existing analytics events.
+- `product.html?special=<id>` variant for specials-table rows: was/now price
+  and "Order now" only (D2).
+- Share endpoint `api/p.js` (D5). Turn `TB_PDP_ENABLED` on (script.js ≈2289).
+  SW: for `/product.html?*`, fall back to the precached product.html, not
+  index.html.
+
+**Phase 4: search, categories and header**
+
+Scope rule (owner): Phase 4 is routing, filtering and data. Phase 5 is
+merchandising rows.
+
+> **Phase 4 is now the largest remaining phase.** If it becomes unwieldy,
+> split it and stop for approval after each half:
+> - **4a:** redirects, header search, URL state;
+> - **4b:** chips, specials, analytics.
+
+*Header (owner decision)*
+- Remove the mobile hamburger nav entirely, not just change it. The header
+  becomes: logo (links to the storefront), search, and cart with count.
+  Menu and Specials stop being nav links: Specials becomes a category chip,
+  and Menu is the storefront itself. Privacy and Terms stay in the footer.
+- Delete the now-dead mobile menu code (`initMobileMenu`, SPAManager's
+  `reinitMobileMenu`, the home-page auto-open) and the
+  `toke_home_menu_dismissed` sessionStorage key (`HOME_MENU_DISMISSED_KEY`,
+  script.js ≈3987). This is an **owner-approved exception** to the
+  "never remove a storage key" rule in section 5. Remove only this key.
+- When rebuilding the header, `#cart-count` and `#themeToggle` keep their
+  ids, because JS depends on them. The header is part of every page's
+  `#site-header`, so it is swapped on SPA navigation. Edit all 6 public pages
+  identically.
+- menu.html and specials.html become thin redirects into the storefront
+  (menu.html → index.html; specials.html → index.html?view=specials).
+  Update sitemap.xml and PRECACHE_URLS. Old shared links must not 404. A
+  redirect page needs an SPAManager `LEGACY_ROUTES` map as well, because
+  inline scripts don't run on SPA swaps.
+- **Search lives in the header only (owner decision).** Remove the
+  in-catalogue search box that Phase 2 put on index.html. On the home page
+  the header search filters the grid live. Two conditions:
+  - **On mobile the header search stays a visible field**, never collapsed
+    behind an icon. Give it its own row under the logo if needed.
+  - **Typing in it on the home page scrolls the catalogue grid into view**,
+    so results aren't filtered off-screen behind the hero. Scroll once,
+    when the user starts typing, not on every keystroke, so typing isn't
+    jumpy. Respect the sticky header (`scroll-margin-top`, already on
+    `#catalogue`) and use smooth scrolling only without reduced motion.
+
+*Specials data and analytics (owner decision)*
+- **Load specials on the storefront**, plus the **Specials chip** at
+  `?view=specials`, which relies on the URL state this phase builds.
+  Specials-table rows render with the shared card in the catalogue grid while
+  the chip is active (D2: "Order now", no add-to-cart). The Specials *row*
+  itself is Phase 5.
+- **Live updates must refresh specials on the home page**, in the same change
+  that first puts specials data there. Otherwise an admin edit silently fails
+  to show. Re-point `WebsiteAutoUpdater.refreshAffectedContent` /
+  `runContentRefresh` (script.js ≈204) so "specials" refreshes the
+  storefront's specials data (today it calls `loadSpecialItems`, which does
+  nothing on index).
+- **Fix the `menu_view` analytics** together with the redirect. Once
+  menu.html redirects, `menu_view` stops firing and the admin "Menu views"
+  stat (admin.js ≈1252) drops to zero. The storefront is the menu now, so
+  log `menu_view` there: once per storefront page view (cold load or SPA
+  navigation), when the catalogue first renders. Not on silent refreshes or
+  re-renders, or the count inflates. `trackCurrentPageView` (≈903) is where
+  it fires today.
+
+*Search: matching*
+- Normalise both the query and the fields the same way: lowercase, NFD
+  accent fold, collapse whitespace. "crème" and "creme" are the same.
+- Split the query on spaces. **Every token must match (AND, not OR)**, so
+  "vanilla cake" doesn't return every cake.
+- A token matches as a **word prefix first** and as a **substring second**.
+  "cake" still finds "cheesecake", just ranked lower.
+- Fields searched: title, category, tags, description. Specials (D2) have
+  only title and description, so only those are searched for them.
+
+*Search: ranking (highest first)*
+1. title word-prefix
+2. title substring
+3. tag or category
+4. description. This is the lowest, and **only description matches show a
+   snippet**: an excerpt around the match, built with createElement +
+   textContent (a `<mark>` element for the hit, never innerHTML).
+Ties keep display_order.
+
+*Search: behaviour*
+- Filter the catalogue grid live as the user types, **on every keystroke**.
+  Only the `replaceState` URL update is debounced. No suggestions dropdown.
+- The form still submits without JS:
+  `<form role="search" action="index.html" method="get">` with an input
+  `name="q"`. With JS, submitting on another page goes through
+  `spaManager.navigateTo("index.html?q=…")`.
+- An empty query shows the full catalogue. Search is a filter, not a mode.
+- Search and category chips combine. Show the active filters (query and
+  category), each one removable on its own.
+- Show a count: "3 products" with no query, "2 results for 'cake'" with one.
+- A clear (×) button appears inside the field once there is text. Build it
+  ourselves: native `type=search` clear buttons are missing in Firefox and
+  inconsistent elsewhere.
+- **Do NOT autofocus the search box**, especially on mobile. It opens the
+  keyboard on load and hides the products.
+
+*Search: no results*
+- "No products match 'xyz'", then the category chips, then a few products to
+  fall back to (featured items first; from the active category if there is
+  one; otherwise the first catalogue items).
+- Then a WhatsApp link to ask for a custom order. A failed search at a
+  bakery is usually a custom-order lead. Use `BUSINESS_PHONE_WAME`
+  (script.js ≈2949) and pre-fill the text with the query
+  (`encodeURIComponent`).
+
+*URL, SPA, categories*
+- URL state `?q=&category=&view=`. Typing uses replaceState (debounced);
+  chip clicks use pushState. SPAManager needs a same-route hook, because
+  `navigateTo` returns early when the key (path + query) is unchanged, and
+  popstate would otherwise re-swap the whole page and scroll to the top.
+  Restore state on a cold load and after `spa:navigated`.
+- Normalise chip keys (trim, lowercase, collapse spaces), because the admin
+  category is a free-text field. Sort chips by count.
+- Client-side is fine up to about 2,000 rows. The fallback would be PostgREST
+  `or=(title.ilike.*q*,…)` (not needed).
+
+*Where the Phase 2 code differs from this spec (change in Phase 4)*
+- `TBStorefront` matches substrings only, with no word-prefix ranking, and
+  no snippets.
+- It debounces the filtering (150ms). It should filter on every keystroke and
+  debounce only the URL.
+- Its count says `N products found for "q"`. It should say
+  "N results for 'q'".
+- It has no × clear button and no removable active-filter chips.
+- Its no-results state has only a "Show all products" button. It needs the
+  chips, fallback products and the WhatsApp link.
+- The in-catalogue search box (`[data-storefront-search]` in index.html, and
+  its handlers in `TBStorefront`) is removed; the header search drives the
+  same filtering instead.
+
+**Phase 5: merchandising rows (related products + Specials row)**
+Both are horizontal product rows using the shared card: same code shape,
+same testing. Build them as one row helper.
+- **Related products** on the PDP: same category, excluding the current
+  item, capped at 4. Top up by shared tags, then by newest. Hide the block
+  when there are none.
+- **Specials row** on the storefront (D2). It uses the specials data that
+  Phase 4 loads and the live-update refresh Phase 4 wires up. Hide the row
+  when there are no active specials, with no customer-facing empty message.
+
+**Phase 6: efficiency**
+- Gates (section 6.4). Keep the class names `theme-loading`,
+  `home-shell-gated` and `app-ready`. Make the theme finalize step set
+  `app-ready`. Delete #loader, #loader-critical, the splash code and
+  `MIN_VISIBLE_MS` (≈3608). Shorten the inline failsafe from 20s to about 4s.
+  Remove the `waitForThemeReady` await in `loadDynamicContent`.
+- Skeletons per section: same box as `.product-card`, theme variables,
+  `aria-hidden`, no shimmer under reduced motion. Cached data skips them. A
+  15s failsafe falls back to the error state plus Retry. Remove the fake 5s
+  "empty" timers in the three loaders.
+- Admin CSS: move it into `styles/admin.css` (D3).
+- Polling: remove only ThemeManager's 45s interval (theme-manager.js ≈175).
+  update-sync (35s, leader tab) already handles the "theme" change type.
+- Drop `scripts/admin.js` from PRECACHE_URLS (deferred item 2, section 4).
+  Do it together with the admin CSS split.
+- Images: width/height on every image; eager + high priority only for the
+  first visible row (`getAdaptiveImageHints`).
+- **Responsive sizes: only if Supabase Storage allows it.** That means image
+  transforms (`/storage/v1/render/image/…`, a paid-plan feature) and the
+  images actually living on Storage. Today their paths point at missing
+  `/images/menu` and `/images/specials` folders (section 7). Check both
+  conditions in Phase 6; if either fails, skip srcset and say why.
+- Font Awesome → an inline SVG sprite on public pages, placed outside
+  header/main/footer so SPA swaps keep it. The admin keeps FA.
+- In `shouldUseConservativePerfMode()`, skip tilt, cursor glow, scroll
+  reveal and the hero scroll effect.
+- Report requests, bytes and time to first card, before and after.
+
+**Phase 7: conversion**
+Quick add-to-cart from a card when the item has no *required* option groups
+(through `addEntryToCart` + `normalizeCartEntry`, with the same
+configuration_key). Otherwise the card goes to the PDP. A sticky mobile cart
+mini-bar driven by `cart:updated`. An availability label.
+
+---
+
+## 3. Decisions made
+
+- **D1 Card colour: keep the default, theme it.**
+  - The default palette got a card-accent token that holds the exact orange
+    the cards already used, so **the default theme looks unchanged**. In
+    code that token is `--tb-card-accent-base: #f0a04b` (strong variant
+    `#d6601e`, plus `-featured`, `-menu` and `-special` variants), in the
+    "Product Card Palette" block of style.css (≈5770). Before Phase 1 the
+    same value was hardcoded as `--tb-card-accent` inside the card rules.
+  - Each seasonal theme file maps the token to its own `--primary`, for
+    light and dark mode. It's one block at the end of the theme's `:root`;
+    `var()` resolves per mode. The other card tokens (`--tb-card-shell-*`,
+    `--tb-card-ink`, `--tb-product-*`) map to the theme's `--surface`,
+    `--surface-2`, `--text`, `--text-light`, `--primary-strong` and
+    `--accent`.
+  - Rejected: (a) following `--primary` directly. That would have shifted
+    default-theme cards to the site's brown-orange `#b76c33`. (b) Keeping the
+    orange hardcoded everywhere, which breaks the seasonal themes.
+  - So: never point default-theme card colours at `--primary`, and never
+    hardcode the orange. Change the token. The only literals allowed in
+    product-card.css are neutral white highlights and near-black shadows.
+- **D2 Specials.** Keep the separate `specials` table and its admin tab.
+  Show specials with the shared card in a storefront "Specials" row and behind
+  a "Specials" chip (`index.html?view=specials`, the target of the
+  specials.html redirect). They keep "Order now" via WhatsApp. Simple PDP at
+  `product.html?special=<id>`. No options, no add-to-cart, and no change to
+  `validateCartItems`.
+- **D3 Admin CSS.** Approved: add exactly one
+  `<link rel="stylesheet" href="styles/admin.css">` to admin-panel.html, after
+  style.css, in Phase 6. Move the admin rules as they are (about 20 scattered
+  ranges, some inside media queries). No other admin change. Check every
+  admin tab visually afterwards, without saving anything.
+- **D4 Catalogue.** Show everything, in batches of **24** with a "Show more"
+  button. Search and filters always run over the full in-memory list.
+  Reasons: there are only 4 items today and a few hundred at most; infinite
+  scroll hides the footer and breaks Back; numbered pages are overkill. (The
+  build currently uses 12. See 2b.)
+- **D5 Link preview.** A share endpoint, `api/p.js`: a Vercel Node function
+  with no dependencies and no vercel.json. `GET /api/p?id=<uuid>` validates the
+  id, fetches the item with the anon key, and returns HTML with escaped
+  og:title, og:description, og:image (absolute URL) and og:url, then
+  redirects to `/product.html?id=`. The PDP's "Share on WhatsApp" and copy-link
+  use it. Test on a Vercel preview deploy before merging to main. Known gap:
+  product.html URLs copied from the address bar still get a generic preview.
+
+## 4. Deferred
+
+1. **Specials in the cart: its own phase, after the refactor ships.** Let
+   specials be added to the cart by teaching `validateCartItems` (≈3230) to
+   also check the specials table by id. The cart entry shape stays
+   unchanged. It's kept separate because it touches live customer carts and
+   the owner wants that change isolated. Until then specials are "Order now"
+   only.
+2. **Drop `scripts/admin.js` from PRECACHE_URLS** so visitors stop
+   precaching the admin bundle. This is **not** postponed beyond the
+   refactor: it's scheduled in **Phase 6**, together with the admin CSS
+   split (D3). The admin page keeps working: the service worker's normal
+   runtime route caches admin.js on the first admin visit.
+
+Responsive image sizes are **not** a deferred item. They are a conditional
+inside Phase 6 ("if Supabase Storage allows it", see Phase 6).
+
+**Out of scope (flag, don't build):** merging specials into menu_items; any
+admin panel restructuring (it must keep working unchanged); `product_view` in
+the admin stats (needs admin.js + SQL); separate "unavailable" vs "deleted"
+PDP states (needs an RLS change); payments or an orders table; the missing
+image files (section 7).
+
+---
+
+## 5. Hard constraints
+
+- Never run `supabase-reset-reborn.sql`: it DROPs every table. A needed
+  migration goes in a separate additive SQL file for the owner to run.
+- Local dev talks to **production** Supabase (config.js is hardcoded and there
+  is no staging). No destructive writes. Don't test by editing live content
+  in the admin panel. Even a plain page load writes analytics events.
+- Don't rename or remove any localStorage/sessionStorage key (single
+  owner-approved exception: `toke_home_menu_dismissed`, removed in Phase 4),
+  the cart entry shape, `configuration_key`, the content_version sync (`site_metadata`,
+  `get_update_signal`, `bump_update_signal`), `is_admin()` or any RLS policy.
+  Never put a service_role key in frontend code.
+- Database values go in through createElement + textContent, or
+  `escapeHtml` (script.js ≈3222). Never innerHTML.
+- Money goes through `toMoney` / `addMoney` / `multiplyMoney`
+  (script.js ≈809-828) and displays as "NGN 12,500" (`formatNairaValue`).
+- Colours, radii and shadows only through CSS custom properties. The 6 themes
+  work by redefining them, and light/dark comes from `html[data-theme]`.
+- Classic deferred scripts share one global scope. **Grep before declaring
+  any top-level name**: a duplicate top-level const/let is a SyntaxError that
+  blanks the page. Also avoid syntax older browsers can't parse (the
+  previous session removed a `\p{L}` regex for this reason).
+- After changing any JS file, run `node --check` on it. There is no test suite.
+- Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
+  Scripts and styles are stale-while-revalidate, so without a bump visitors
+  keep the old ones. **v25 is already bumped for Phase 2**; bump again only
+  in the next phase's commit.
+- A new page copies an existing page's full structure (the inline `<head>`
+  theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
+  deferred scripts) and is added to PRECACHE_URLS and sitemap.xml.
+- Clean URLs aren't configured. Link pages with `.html`.
+- Don't commit unless asked.
+
+---
+
+## 6. Codebase facts (things we had to discover)
+
+### 6.1 Card builder (script.js)
+- `renderProductCard(item, context, index)` (≈2352) is the only card builder.
+  Contexts are `menu`, `featured` and `specials`. It produces
+  `article.product-card.product-card--{menu|featured|special}`.
+  - menu: whole card `data-menu-item`, `role=button`; it opens the
+    configurator modal (`initMenuInteractions` ≈5120).
+  - specials: `data-order-item` plus an "Order now" button; it opens the
+    WhatsApp sheet.
+  - featured: priced and linked only when matched to a menu item.
+- `renderProductCards`, `renderFeaturedItems`, `renderMenuItems` and
+  `renderSpecialItems` (≈2530-2610) fill the containers. Each keeps a lookup
+  map (`renderedMenuItemLookup` and so on) that click handlers use, through
+  `getMenuItemFromElement` (≈5096).
+- `resolveFeaturedMenuLinks` (≈2315): a featured row takes its price and link
+  from `menu_item_id`, else from an exact normalised title match, else it
+  stays view-only.
+- `getProductPageHref` returns "" while `TB_PDP_ENABLED = false` (≈2289).
+  Phase 3 flips it. Links are a stretched `.product-card-link` on the title
+  plus an aria-hidden image link. Buttons stay siblings of the links.
+- Card CSS is entirely in `styles/product-card.css`. It is linked on every
+  public page after the theme stylesheet.
+
+### 6.2 Loaders and router (script.js)
+- `loadFeaturedItems` / `loadMenuItems` / `loadSpecialItems` (≈1535 / 1672 /
+  1828) are near-copies of each other. The flow is:
+  1. Skip if the container is already rendered.
+  2. Read the localStorage cache (60s TTL). If there is one, render it and
+     return.
+  3. Otherwise show a spinner and start a **fake 5s "empty" timer**.
+  4. Fetch, write the cache, and render the data, an empty state or an error.
+- Empty states go through `showFeaturedEmptyState` / `showMenuEmptyState`
+  (≈1514-1530).
+- `loadDynamicContent` (≈2000) first awaits `waitForThemeReady` (up to 1.2s).
+  It then picks **one** loader by a substring of the page name. On index that
+  loader is `loadStorefrontContent`. A new page (product.html) needs its own
+  entry.
+- `getMenuItems` keeps the in-memory `cachedMenuItems` plus
+  `MENU_CACHE_KEY` in localStorage. `loadFromSupabase` dedupes in-flight
+  requests.
+- `CONTENT_CONTAINER_IDS` (≈453) and SPAManager `primeCmsLoadingState`
+  (spa-manager.js ≈166) hardcode the container ids `featured-container`,
+  `menu-container` and `specials-container`. Reusing `#menu-container` on
+  index is why the update-sync refresh and the configurator work there for
+  free.
+- `WebsiteAutoUpdater.refreshAffectedContent` / `runContentRefresh` (≈204)
+  maps update-sync change types (featured, menu, specials, carousel, all) onto
+  the loaders.
+
+### 6.3 Cart and configurator (script.js)
+- `CART_KEY = "toke_bakes_cart_v1"` (≈2944). The entry is built by
+  `normalizeCartEntry` (≈3131). `buildCartConfigurationKey` (≈3081) gives
+  `` `${id||name}::${JSON(sorted options)}::${message.toLowerCase()}` ``.
+  Same-key adds merge inside `submitConfiguredProduct`.
+- `validateCartItems` (≈3230) checks the cart **only against menu_items**, so
+  a specials entry would be flagged as removed.
+- Configurator: its state is the singleton `productConfiguratorState`. Pure
+  logic, reusable as-is: selections, the price maths, `getMenuOptionMap`.
+  Tied to the modal DOM: `ensureProductConfiguratorDom` builds `#pc-*` and is
+  called by the render, totals and error helpers; `submitConfiguredProduct`
+  always closes the modal. Its injected styles carry one hardcoded backdrop
+  rgba. Replace it with a variable when touching that code.
+
+### 6.4 Page gates (index.html + script.js)
+- `theme-loading` is removed when the theme stylesheet loads (3.2s failsafe).
+  Outside the home page it hides nothing, because those pages set
+  `data-loader-seen=1` right away.
+- `home-shell-gated` hides the whole body on index until `html.app-ready`.
+  **Only the #loader splash sets `app-ready`.** It waits for document
+  complete, `__tbInitialContentReady` (which `loadDynamicContent` sets once it
+  finishes, so it waits for featured *and* catalogue), the carousel, the
+  theme, and a 1.8s minimum. There is a 12s cap and a 20s inline failsafe.
+  Deleting the splash without moving `app-ready` leaves the home page blank.
+- In headless tests the gate can still be up, so elements report
+  `visibility:hidden`. Layout measurements are still valid.
+
+### 6.5 SPA (scripts/spa-manager.js)
+- Swaps **only** the innerHTML of `#site-header`, `#main-content` and
+  `#site-footer`. The `<head>`, inline scripts and page-level `<script>` tags
+  of the incoming page are not applied. So every stylesheet must be linked on
+  every page, and new behaviour must be global and safe to re-run.
+- After a swap it dispatches `spa:navigated`, then `reinitializePage()`
+  (≈433) runs:
+  1. carousel
+  2. mobile menu (removed in Phase 4)
+  3. `refreshCartCount`
+  4. `loadDynamicContent`
+  5. `initMenuInteractions`
+  6. `initOrderFunctionality`
+  7. theme toggle
+  8. nav highlight
+  9. cart page render
+  Finally it fires `spa:reinitialized`.
+- The robust pattern: document-level delegated handlers bound once, plus
+  state reset when the container element changes. `TBStorefront` resets its
+  filters when it sees a new `#menu-container`.
+- `shouldHandleLink` (≈184) skips `#…`, mailto/tel, `_blank`, download and
+  any href containing "admin". Hash links scroll natively. It intercepts link
+  clicks only, not form submits.
+- `navigateTo` (≈291) returns early when the key (path + **query**) equals
+  the current page. popstate calls `navigateTo(…, {updateHistory:false})`
+  (≈750).
+
+### 6.6 style.css cascade
+- About 6,760 lines. The base rules come first. Then come appended override
+  layers that re-declare the same selectors, and the later one wins:
+  - "DESIGN SYSTEM OVERRIDES" (≈4823), including a second `:root` (≈4824)
+  - "HOME SCROLL REVEAL" (≈5494)
+  - "Featured Card Surface" (≈5718)
+  - "Product Card Palette" (≈5770)
+  - "UI Refresh Overrides" (≈5968, with another `:root` ≈5969)
+  - an empty "Cinematic Glass" header (≈6442), whose rules moved to
+    product-card.css in Phase 1
+  - "Storefront (index.html)" (≈6444, Phase 2, last on purpose)
+- The same selector shows up in several places, often inside different
+  media queries. `.hero`, for example, appears at ≈473, at max-width 980 and
+  640 (≈782/806), at max-width 768 (≈4740) and again at ≈5684. Before
+  changing a rule, grep every occurrence, then override at the end or edit
+  the winning one.
+- Old card rules had to be **deleted**, not overridden. For the default
+  theme, `#theme-stylesheet` loads `styles/style.css` a **second** time (and
+  theme-manager may re-append it), so an override in an earlier-loaded file
+  can lose.
+- An inline `<style id="logo-critical">` in each page uses `img.hero-logo`
+  (higher specificity than `.hero-logo`). Beat it with `.hero img.hero-logo`.
+- style.css still contains the admin panel styles (D3, Phase 6) and many
+  pre-existing hardcoded colours in old hero/featured rules. Don't add more.
+- A script-injected style block (≈6050) sets `content-visibility:auto` on
+  cards. `setupHomeScrollReveal` (≈6098) fades in `.menu-section`, `.featured`
+  and cards when they scroll into view.
+- Useful tokens: `--primary`, `--primary-strong`, `--primary-soft`,
+  `--secondary`, `--text`, `--text-light`, `--background`, `--surface`,
+  `--surface-2`, `--surface-secondary`, `--border`, `--shadow-sm|md|lg`,
+  `--radius-xl`, `--nav-height` (76px; the header is sticky),
+  `--motion-fast|medium|slow`, `--ease-soft|smooth`. There is no
+  "on-primary" text colour: for selected states use `--primary-soft`
+  background with `--text`.
+
+### 6.7 Service worker and polling
+- `SW_VERSION` is on line 1 of service-worker.js. PRECACHE_URLS covers the
+  public pages, admin-panel.html, the scripts (including admin.js) and the
+  styles. Navigation is network-first (16s), with index.html as the offline
+  fallback. Supabase is network-first.
+- Two polling loops: update-sync's `get_update_signal` poll (35s, leader tab,
+  with a cross-tab lock) and ThemeManager's (45s, in every tab). Phase 6
+  removes the latter.
+
+### 6.8 Analytics
+`trackSiteEvent(name, options)` (≈866) and `trackCurrentPageView` (≈903) fire
+on every load. `menu_view` fires only on menu.html, and the admin "Menu views"
+stat (admin.js ≈1252) reads it.
+
+---
+
+## 7. Live data (Phase 0, read-only counts)
+- menu_items: 4. Categories: cakes 2, desserts 1, cupcakes 1. All have tags.
+- featured_items: 3, all with `menu_item_id` set.
+- specials: 3, all discounted.
+- option groups / values: 0 / 0. "No options" is the normal case.
+- hero_carousel: 3.
+- Schema: `menu_items.category TEXT DEFAULT 'pastries'` and `tags TEXT[]`
+  exist. `featured_items.menu_item_id` is a nullable FK, so no schema change
+  is needed for categories or featured links.
+- `featured_items` has no price column. `menu_items` has no
+  original_price / is_special columns, so discount chips only appear on
+  specials.
+- RLS `menu_items_public_read USING (is_available = true)`.
+- Every image path points at `/images/menu/*` or `/images/specials/*`.
+  **Those folders don't exist in the repo**, so cards show placeholders. That
+  is not a refactor bug.
+
+## 8. How to verify without touching production
+1. Run `node --check` on every changed JS file.
+2. Serve the repo locally with a small static server. To run a test script,
+   make the server inject `<script src="/__test.js" defer></script>` before
+   `</body>` for a test URL.
+3. Run a mock Supabase over HTTPS on 127.0.0.1:8443 with a self-signed cert.
+   It answers GET `/rest/v1/menu_items` and `/rest/v1/featured_items` with
+   fake rows, everything else with `[]`, POST with `[]`, and OPTIONS with CORS
+   headers.
+4. Run chrome-headless-shell (in `~/.cache/ms-playwright/`; there is no
+   playwright module, no jsdom, no websocket library, and Node is 20) with:
+   `--host-resolver-rules="MAP pxegqpnugoygqccpvdqf.supabase.co:443 127.0.0.1:8443"
+   --ignore-certificate-errors --window-size=390,844 --virtual-time-budget=15000`,
+   and either `--dump-dom` (the test writes JSON into a `<pre>`) or
+   `--screenshot`. Allow a budget of 25-30s for screenshots, because the
+   scroll reveal fades content in late.
+5. Gotcha: `pkill -f <script name>` also matches its own shell and kills the
+   command. Kill by PID instead.
+6. Manual checklist for the owner each phase:
+   - light and dark mode, and at least 2 seasonal themes (set
+     `toke_bakes_global_theme_css` in localStorage; never activate a theme in
+     the live admin);
+   - about 360-390px width;
+   - a cold load and an SPA navigation into each touched page, plus
+     Back/Forward;
+   - the new SW version active;
+   - the admin panel opens on every tab, with no saves;
+   - `git diff --stat` shows no admin files, apart from approved changes.

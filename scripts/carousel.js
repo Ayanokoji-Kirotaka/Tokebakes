@@ -880,11 +880,8 @@ class HeroCarousel {
     if (this.dotsContainer) this.dotsContainer.innerHTML = "";
     if (this.navContainer) this.navContainer.innerHTML = "";
 
-    const empty = document.createElement("div");
-    empty.className = "carousel-empty-state";
-    empty.innerHTML = `<i class="fas fa-image"></i><span>Add a hero slide in the Admin panel to display here.</span>`;
-    this.emptyStateEl = empty;
-    this.container.appendChild(empty);
+    // Customers see this page: no message, the hero keeps its plain background.
+    // (Never show admin instructions here.)
   }
 
   clearEmptyState() {
