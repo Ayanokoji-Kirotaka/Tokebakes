@@ -212,10 +212,12 @@ class WebsiteAutoUpdater {
         if (document.getElementById("featured-container")) {
           await loadFeaturedItems(true, true);
         }
+        if (window.TBProductPage) await window.TBProductPage.refresh("menu");
         return;
       }
       if (target === "specials" && typeof loadSpecialItems === "function") {
         await loadSpecialItems(true, true);
+        if (window.TBProductPage) await window.TBProductPage.refresh("special");
         return;
       }
       if (typeof loadDynamicContent === "function") {
@@ -684,7 +686,7 @@ const PUBLIC_IMAGE_PLACEHOLDERS = {
     "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkZlYXR1cmVkPC90ZXh0Pjwvc3ZnPg==",
   menu: "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPk1lbnUgSXRlbTwvdGV4dD48L3N2Zz4=",
   specials:
-    "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPlNwZWNpYWw8L3RleHQ+PC9zdmc+=",
+    "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPlNwZWNpYWw8L3RleHQ+PC9zdmc+",
 };
 
 const KNOWN_PUBLIC_IMAGE_FILES = new Set([
@@ -2025,6 +2027,14 @@ async function loadDynamicContent(forceReload = false, silentRefresh = false) {
 
     const pageLoaders = [
       {
+        matches: (page) => page.includes("product"),
+        label: "product page",
+        handler: (force, silent) =>
+          window.TBProductPage
+            ? window.TBProductPage.load(force, silent)
+            : undefined,
+      },
+      {
         matches: (page) =>
           page.includes("index") ||
           page === "" ||
@@ -2284,15 +2294,30 @@ function getComputedDiscount(originalPrice, price) {
   };
 }
 
-// Product detail page. Cards only link there once product.html exists (Phase 3);
-// until then every card keeps its current click behaviour.
-const TB_PDP_ENABLED = false;
+// Product detail page (product.html). Cards link there while this is on.
+// Turning it off is the kill switch: menu cards go back to opening the
+// configurator modal and specials cards go back to ordering on tap.
+const TB_PDP_ENABLED = true;
 const PRODUCT_PAGE_PATH = "product.html";
+const PDP_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuidValue(value) {
+  return PDP_UUID_PATTERN.test(toSafeString(value).trim());
+}
 
 function getProductPageHref(menuItemId) {
   const id = normalizeItemId(menuItemId);
   if (!TB_PDP_ENABLED || !id) return "";
   return `${PRODUCT_PAGE_PATH}?id=${encodeURIComponent(id)}`;
+}
+
+// Specials-table rows have their own simple page (D2). Normalised specials
+// without a real id get "special-<n>", which fails the UUID check: no link.
+function getSpecialPageHref(specialId) {
+  const id = normalizeItemId(specialId);
+  if (!TB_PDP_ENABLED || !isUuidValue(id)) return "";
+  return `${PRODUCT_PAGE_PATH}?special=${encodeURIComponent(id)}`;
 }
 
 // Best menu list available right now, without a network request.
@@ -2358,7 +2383,9 @@ function renderProductCard(item, context = "specials", index = 0) {
   const linkedMenuId =
     contextKey === "featured" ? item?.linked_menu_item_id : item?.id;
   const href =
-    contextKey === "specials" ? "" : getProductPageHref(linkedMenuId);
+    contextKey === "specials"
+      ? getSpecialPageHref(item?.id)
+      : getProductPageHref(linkedMenuId);
   const showActionCta = isSpecialCard;
   const showPricing =
     contextKey !== "featured" || Boolean(normalizeItemId(linkedMenuId));
@@ -2399,7 +2426,8 @@ function renderProductCard(item, context = "specials", index = 0) {
     card.setAttribute("tabindex", "0");
     card.setAttribute("aria-label", `Customize ${titleText}`);
   } else if (isSpecialCard) {
-    // Whole card and its button open the WhatsApp order sheet.
+    // The "Order now" button opens the WhatsApp order sheet. Without a
+    // product page link the whole card does too.
     card.dataset.orderItem = "true";
   }
 
@@ -2611,7 +2639,7 @@ function renderSpecialItems(container, items) {
 // Event handlers are delegated from document and bound once, so they survive
 // SPA navigation, which replaces #main-content.
 window.TBStorefront = (function createStorefront() {
-  const PAGE_SIZE = 12;
+  const PAGE_SIZE = 24;
   const SEARCH_DEBOUNCE_MS = 150;
   const ALL = "all";
 
@@ -2920,7 +2948,580 @@ window.TBStorefront = (function createStorefront() {
     }
   });
 
-  return { setItems, clear };
+  return { setItems, clear, labelForCategory };
+})();
+
+// ================== PRODUCT PAGE (product.html) ==================
+// product.html?id=<menu item uuid>     full page with the inline configurator
+// product.html?special=<special uuid>  simple page: was/now price, "Order now"
+// The id is read from location.search on every load(), so this works on a
+// cold load and after SPA navigation. All database text goes in through
+// textContent. Handlers are delegated from document and bound once.
+window.TBProductPage = (function createProductPage() {
+  const SUGGESTION_LIMIT = 4;
+  let renderToken = 0;
+  let renderedSignature = "";
+  let trackedViewKey = null;
+
+  function getRoot() {
+    return document.getElementById("pdp-root");
+  }
+
+  function readParams() {
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("id");
+    if (id !== null) return { kind: "menu", id: id.trim() };
+    const special = params.get("special");
+    if (special !== null) return { kind: "special", id: special.trim() };
+    return { kind: "menu", id: "" };
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function setPageTitle(text) {
+    document.title = text ? `${text} | Toke Bakes` : "Toke Bakes";
+  }
+
+  function getShareUrl(kind, id) {
+    const param = kind === "special" ? "special" : "id";
+    return `${window.location.origin}/api/p?${param}=${encodeURIComponent(id)}`;
+  }
+
+  // ---------- data ----------
+  function findCachedMenuItem(id) {
+    const now = Date.now();
+    const pick = (list) =>
+      toArray(list).find(
+        (item) => normalizeItemId(item.id) === id && isMenuItemAvailable(item),
+      ) || null;
+
+    if (Array.isArray(cachedMenuItems)) {
+      const item = pick(cachedMenuItems);
+      if (item) {
+        return {
+          item,
+          fresh: Boolean(cacheTimestamp) && now - cacheTimestamp < CACHE_DURATION,
+        };
+      }
+    }
+    try {
+      const parsed = JSON.parse(localStorage.getItem(MENU_CACHE_KEY) || "null");
+      if (parsed && Array.isArray(parsed.data)) {
+        const item = pick(normalizeMenuItems(parsed.data));
+        if (item) {
+          return {
+            item,
+            fresh: now - Number(parsed.timestamp || 0) < CACHE_DURATION_GENERAL,
+          };
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  function getSpecialsEndpoint() {
+    return window.API_ENDPOINTS?.SPECIALS || "/rest/v1/specials";
+  }
+
+  function findCachedSpecial(id) {
+    try {
+      const parsed = JSON.parse(
+        localStorage.getItem(`${getSpecialsEndpoint()}_data`) || "null",
+      );
+      if (!parsed || !Array.isArray(parsed.data)) return null;
+      const item =
+        normalizeSpecialItems(parsed.data)
+          .filter(isSpecialItemActive)
+          .find((special) => normalizeItemId(special.id) === id) || null;
+      if (!item) return null;
+      return {
+        item,
+        fresh: Date.now() - Number(parsed.timestamp || 0) < CACHE_DURATION_GENERAL,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function buildRowQuery(id) {
+    return `?select=*&id=eq.${encodeURIComponent(id)}&limit=1`;
+  }
+
+  async function fetchMenuRow(id, forceRefresh) {
+    const rows = await loadFromSupabase(API_ENDPOINTS.MENU, buildRowQuery(id), {
+      forceRefresh,
+    });
+    return normalizeMenuItems(rows).filter(isMenuItemAvailable)[0] || null;
+  }
+
+  async function fetchSpecialRow(id, forceRefresh) {
+    const rows = await loadFromSupabase(getSpecialsEndpoint(), buildRowQuery(id), {
+      forceRefresh,
+    });
+    return normalizeSpecialItems(rows).filter(isSpecialItemActive)[0] || null;
+  }
+
+  async function loadMenuGroups(id, forceRefresh) {
+    await getMenuOptionMap(forceRefresh);
+    return getOptionsForMenuItem(id);
+  }
+
+  function readFeaturedMenuIds() {
+    try {
+      const parsed = JSON.parse(
+        localStorage.getItem(`${API_ENDPOINTS.FEATURED}_data`) || "null",
+      );
+      if (!parsed || !Array.isArray(parsed.data)) return [];
+      return normalizeFeaturedItems(parsed.data)
+        .filter(isFeaturedActive)
+        .map((item) => normalizeItemId(item.menu_item_id))
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  // Featured items first, then the owner's display order. Capped at 4.
+  async function getPopularItems(excludeId) {
+    let items = readMenuItemsSnapshot();
+    if (!items.length) {
+      try {
+        items = await getMenuItems(false);
+      } catch {
+        items = readMenuItemsSnapshot();
+      }
+    }
+    const available = normalizeMenuItems(items).filter(
+      (item) =>
+        isMenuItemAvailable(item) && normalizeItemId(item.id) !== excludeId,
+    );
+    const byId = new Map(available.map((item) => [normalizeItemId(item.id), item]));
+    const picked = [];
+    const seen = new Set();
+    const add = (id) => {
+      const item = byId.get(id);
+      if (!item || seen.has(id)) return;
+      seen.add(id);
+      picked.push(item);
+    };
+    readFeaturedMenuIds().forEach(add);
+    available.forEach((item) => add(normalizeItemId(item.id)));
+    return picked.slice(0, SUGGESTION_LIMIT);
+  }
+
+  // ---------- shared pieces ----------
+  function buildBreadcrumb(trail) {
+    const nav = el("nav", "pdp-breadcrumb");
+    nav.setAttribute("aria-label", "Breadcrumb");
+    const list = el("ol");
+    trail.forEach((step, index) => {
+      const li = el("li");
+      const isLast = index === trail.length - 1;
+      if (step.href && !isLast) {
+        const link = el("a", "", step.label);
+        link.href = step.href;
+        li.appendChild(link);
+      } else {
+        const span = el("span", "", step.label);
+        if (isLast) span.setAttribute("aria-current", "page");
+        li.appendChild(span);
+      }
+      list.appendChild(li);
+    });
+    nav.appendChild(list);
+    return nav;
+  }
+
+  function buildMedia(item, placeholder) {
+    const media = el("div", "pdp-media");
+    const img = document.createElement("img");
+    img.alt = toSafeString(item.title, "Product");
+    img.loading = "eager";
+    img.decoding = "async";
+    img.setAttribute("fetchpriority", "high");
+    img.width = 800;
+    img.height = 800;
+    let usedPlaceholder = false;
+    img.addEventListener("error", () => {
+      if (usedPlaceholder) return;
+      usedPlaceholder = true;
+      img.src = placeholder;
+    });
+    img.src = item.image || placeholder;
+    media.appendChild(img);
+    prepareManagedImageElement(img, { parent: media, timeoutMs: 2200 });
+    return media;
+  }
+
+  function buildShareRow(kind, id, title) {
+    const shareUrl = getShareUrl(kind, id);
+    const row = el("div", "pdp-share");
+
+    const whatsapp = el("a", "pdp-share-btn");
+    whatsapp.href = `https://wa.me/?text=${encodeURIComponent(
+      `${title} - ${shareUrl}`,
+    )}`;
+    whatsapp.target = "_blank";
+    whatsapp.rel = "noopener noreferrer";
+    const waIcon = el("i", "fab fa-whatsapp");
+    waIcon.setAttribute("aria-hidden", "true");
+    whatsapp.appendChild(waIcon);
+    whatsapp.appendChild(el("span", "", "Share on WhatsApp"));
+
+    const copy = el("button", "pdp-share-btn");
+    copy.type = "button";
+    copy.dataset.pdpCopy = "true";
+    copy.dataset.shareUrl = shareUrl;
+    const copyIcon = el("i", "fas fa-link");
+    copyIcon.setAttribute("aria-hidden", "true");
+    copy.appendChild(copyIcon);
+    copy.appendChild(el("span", "", "Copy link"));
+
+    row.appendChild(whatsapp);
+    row.appendChild(copy);
+    return row;
+  }
+
+  function trackView(metadata) {
+    const key = `${window.location.pathname}${window.location.search}`;
+    if (trackedViewKey === key) return;
+    trackedViewKey = key;
+    trackSiteEvent("product_view", { metadata });
+  }
+
+  // ---------- states ----------
+  function showLoading(root) {
+    renderedSignature = "";
+    root.replaceChildren();
+    const box = el("div", "loading-message");
+    box.appendChild(el("div", "loading-spinner"));
+    box.appendChild(el("p", "", "Loading product..."));
+    root.appendChild(box);
+    root.setAttribute("aria-busy", "true");
+  }
+
+  function renderMessage(root, token, options) {
+    renderedSignature = "";
+    root.removeAttribute("aria-busy");
+    root.replaceChildren();
+    root.appendChild(
+      buildBreadcrumb([{ label: "Shop", href: "index.html" }, { label: options.title }]),
+    );
+
+    const box = el("div", `pdp-message${options.isError ? " is-error" : ""}`);
+    box.appendChild(el("h1", "pdp-message-title", options.title));
+    box.appendChild(el("p", "pdp-message-text", options.text));
+    const actions = el("div", "pdp-message-actions");
+    if (options.retry) {
+      const retry = el("button", "pdp-retry", "Try again");
+      retry.type = "button";
+      retry.dataset.pdpRetry = "true";
+      actions.appendChild(retry);
+    }
+    const back = el("a", "pdp-back-link", "Back to the shop");
+    back.href = "index.html";
+    actions.appendChild(back);
+    box.appendChild(actions);
+    root.appendChild(box);
+    setPageTitle(options.title);
+
+    if (!options.suggestionsTitle) return;
+    const section = el("section", "pdp-suggestions");
+    section.hidden = true;
+    section.appendChild(el("h2", "pdp-suggestions-title", options.suggestionsTitle));
+    const grid = el("div", "menu-grid pdp-suggestions-grid");
+    grid.dataset.catalogue = "true"; // compact card on phones (product-card.css)
+    section.appendChild(grid);
+    root.appendChild(section);
+
+    getPopularItems(options.excludeId || "")
+      .then((items) => {
+        if (token !== renderToken || !section.isConnected || !items.length) return;
+        renderProductCards(grid, items, "menu");
+        section.hidden = false;
+      })
+      .catch(() => {});
+  }
+
+  function renderNotFound(root, token) {
+    renderMessage(root, token, {
+      title: "Product not found",
+      text: "We couldn't find that product. The link may be incomplete.",
+      suggestionsTitle: "Popular right now",
+    });
+  }
+
+  function renderUnavailable(root, token, excludeId) {
+    // RLS hides unavailable rows, so "unavailable" and "deleted" look the same.
+    renderMessage(root, token, {
+      title: "This item is no longer available",
+      text: "It may be sold out or off the menu for now.",
+      suggestionsTitle: "You might like",
+      excludeId,
+    });
+  }
+
+  function renderLoadError(root, token) {
+    renderMessage(root, token, {
+      title: "We couldn't load this product",
+      text: "Please check your connection and try again.",
+      retry: true,
+      isError: true,
+    });
+  }
+
+  // ---------- product views ----------
+  function renderMenuProduct(root, item, groups) {
+    const signature = JSON.stringify({ kind: "menu", item, groups });
+    if (signature === renderedSignature && root.querySelector(".pdp")) return;
+    renderedSignature = signature;
+
+    ensureProductConfiguratorStyles();
+    root.removeAttribute("aria-busy");
+    root.replaceChildren();
+
+    const itemId = normalizeItemId(item.id);
+    const categoryLabel = item.category
+      ? window.TBStorefront?.labelForCategory?.(item.category) || item.category
+      : "";
+    const trail = [{ label: "Shop", href: "index.html" }];
+    if (categoryLabel) trail.push({ label: categoryLabel });
+    trail.push({ label: item.title });
+    root.appendChild(buildBreadcrumb(trail));
+
+    const article = el("article", "pdp");
+    article.appendChild(buildMedia(item, PUBLIC_IMAGE_PLACEHOLDERS.menu));
+
+    const info = el("div", "pdp-info");
+    info.appendChild(el("h1", "pdp-title", item.title));
+    info.appendChild(el("p", "pdp-price", formatNairaValue(item.price)));
+    if (item.description) {
+      info.appendChild(el("p", "pdp-description", item.description));
+    }
+
+    const panel = el("div", "pdp-configurator pc-inline");
+    panel.innerHTML = buildConfiguratorMarkup("inline"); // static template
+    info.appendChild(panel);
+
+    const added = el("p", "pdp-added");
+    added.setAttribute("role", "status");
+    added.hidden = true;
+    added.appendChild(el("span", "", "Added to cart. "));
+    const cartLink = el("a", "", "View cart");
+    cartLink.href = "order.html";
+    added.appendChild(cartLink);
+    info.appendChild(added);
+
+    info.appendChild(buildShareRow("menu", itemId, item.title));
+    article.appendChild(info);
+    root.appendChild(article);
+
+    const dom = bindConfiguratorSurface(panel, {
+      mode: "inline",
+      onAdded: () => {
+        added.hidden = false;
+      },
+    });
+    activateConfigurator(dom, item, groups);
+    setPageTitle(item.title);
+    trackView({
+      item_id: itemId || null,
+      item_name: item.title || null,
+      category: item.category || null,
+    });
+  }
+
+  function renderSpecialProduct(root, item) {
+    const signature = JSON.stringify({ kind: "special", item });
+    if (signature === renderedSignature && root.querySelector(".pdp")) return;
+    renderedSignature = signature;
+
+    root.removeAttribute("aria-busy");
+    root.replaceChildren();
+    const itemId = normalizeItemId(item.id);
+    root.appendChild(
+      buildBreadcrumb([
+        { label: "Shop", href: "index.html" },
+        { label: "Specials", href: "specials.html" },
+        { label: item.title },
+      ]),
+    );
+
+    const article = el("article", "pdp pdp--special");
+    article.appendChild(buildMedia(item, PUBLIC_IMAGE_PLACEHOLDERS.specials));
+
+    const info = el("div", "pdp-info");
+    info.appendChild(el("h1", "pdp-title", item.title));
+    const discount = getComputedDiscount(item.original_price, item.price);
+    if (discount) {
+      const pricing = el("div", "pdp-pricing");
+      pricing.appendChild(
+        el("p", "pdp-price-was", `Was ${formatNairaValue(discount.originalPrice)}`),
+      );
+      const now = el("p", "pdp-price", `Now ${formatNairaValue(discount.currentPrice)}`);
+      now.appendChild(el("span", "pdp-discount", `-${discount.percent}% OFF`));
+      pricing.appendChild(now);
+      info.appendChild(pricing);
+    } else {
+      info.appendChild(el("p", "pdp-price", formatNairaValue(item.price)));
+    }
+    if (item.description) {
+      info.appendChild(el("p", "pdp-description", item.description));
+    }
+
+    const order = el(
+      "button",
+      "pc-action-btn order pdp-order-now",
+      toSafeString(item.cta_label, "Order Now"),
+    );
+    order.type = "button";
+    order.addEventListener("click", () => {
+      orderProductCardDirectly(item, "product_page");
+    });
+    info.appendChild(order);
+
+    info.appendChild(buildShareRow("special", itemId, item.title));
+    article.appendChild(info);
+    root.appendChild(article);
+
+    setPageTitle(item.title);
+    trackView({
+      item_id: itemId || null,
+      item_name: item.title || null,
+      category: "specials",
+      item_type: "special",
+    });
+  }
+
+  // ---------- loader ----------
+  async function load(forceReload = false, silent = false) {
+    const root = getRoot();
+    if (!root) return;
+    const token = ++renderToken;
+    const isCurrent = () => token === renderToken && root.isConnected;
+    const { kind, id } = readParams();
+
+    if (!isUuidValue(id)) {
+      renderNotFound(root, token);
+      return;
+    }
+
+    const isSpecial = kind === "special";
+    const cached = forceReload
+      ? null
+      : isSpecial
+        ? findCachedSpecial(id)
+        : findCachedMenuItem(id);
+
+    if (cached) {
+      if (isSpecial) {
+        renderSpecialProduct(root, cached.item);
+      } else {
+        const groups = await loadMenuGroups(id, false);
+        if (!isCurrent()) return;
+        renderMenuProduct(root, cached.item, groups);
+      }
+      if (cached.fresh) return;
+    } else if (!silent || !renderedSignature) {
+      showLoading(root);
+    }
+
+    try {
+      if (isSpecial) {
+        const item = await fetchSpecialRow(id, forceReload);
+        if (!isCurrent()) return;
+        if (!item) {
+          renderUnavailable(root, token, "");
+          return;
+        }
+        renderSpecialProduct(root, item);
+        return;
+      }
+
+      const [item, groups] = await Promise.all([
+        fetchMenuRow(id, forceReload),
+        loadMenuGroups(id, forceReload),
+      ]);
+      if (!isCurrent()) return;
+      if (!item) {
+        renderUnavailable(root, token, id);
+        return;
+      }
+      renderMenuProduct(root, item, groups);
+    } catch (error) {
+      if (!isCurrent()) return;
+      console.error("Error loading product:", error);
+      // Keep showing what is already on screen (cached copy or last render).
+      if (cached || (silent && renderedSignature)) return;
+      renderLoadError(root, token);
+    }
+  }
+
+  // Live updates (update-sync): re-check the item, re-render only if changed.
+  function refresh(kind) {
+    if (!getRoot()) return Promise.resolve();
+    if (readParams().kind !== kind) return Promise.resolve();
+    return load(true, true);
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {}
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  document.addEventListener("click", (event) => {
+    const target =
+      event.target instanceof Element ? event.target : event.target?.parentElement;
+    if (!target) return;
+
+    if (target.closest("[data-pdp-retry]")) {
+      event.preventDefault();
+      load(true, false);
+      return;
+    }
+
+    const copyButton = target.closest("[data-pdp-copy]");
+    if (copyButton) {
+      event.preventDefault();
+      copyText(copyButton.dataset.shareUrl || "").then((ok) => {
+        showNotification(
+          ok ? "Link copied" : "Couldn't copy the link",
+          ok ? "success" : "warning",
+        );
+      });
+    }
+  });
+
+  window.addEventListener("spa:navigated", () => {
+    renderToken += 1;
+    renderedSignature = "";
+    trackedViewKey = null;
+  });
+
+  return { load, refresh };
 })();
 
 // ================== ORIGINAL TOKE BAKES CODE ==================
@@ -4065,7 +4666,11 @@ const productConfiguratorState = {
   selectedSingle: new Map(),
   selectedMultiple: new Map(),
 };
+// The configurator renders on two surfaces: the modal (#product-configurator)
+// and the inline panel on product.html. Both share productConfiguratorState.
+// productConfiguratorDom is the ACTIVE surface; the modal is cached apart.
 let productConfiguratorDom = null;
+let productConfiguratorModalDom = null;
 let productConfiguratorEscapeHandler = null;
 
 function ensureProductConfiguratorStyles() {
@@ -4099,7 +4704,7 @@ function ensureProductConfiguratorStyles() {
     .product-configurator .pc-backdrop {
       position: absolute;
       inset: 0;
-      background: rgba(18, 15, 10, 0.56);
+      background: var(--tb-backdrop, rgba(18, 15, 10, 0.56));
       opacity: 0;
       transition: opacity 220ms ease;
     }
@@ -4339,84 +4944,111 @@ function ensureProductConfiguratorStyles() {
   document.head.appendChild(style);
 }
 
-function ensureProductConfiguratorDom() {
-  ensureProductConfiguratorStyles();
-
-  let root = document.getElementById("product-configurator");
-  if (!root) {
-    root = document.createElement("div");
-    root.id = "product-configurator";
-    root.className = "product-configurator";
-    root.innerHTML = `
-      <div class="pc-backdrop" data-pc-close="true"></div>
-      <aside class="pc-panel" role="dialog" aria-modal="true" aria-labelledby="pc-title">
-        <div class="pc-header">
-          <button type="button" class="pc-close" data-pc-close="true" aria-label="Close configurator">x</button>
+// Static markup only (no database values). Parts carry data-pc="..." so the
+// modal and an inline panel can coexist without clashing ids.
+function buildConfiguratorMarkup(mode = "modal") {
+  if (mode === "inline") {
+    return `
+      <div class="pc-options pc-inline-options" data-pc="options"></div>
+      <div class="pc-custom-msg">
+        <label for="pdp-custom-message">Custom Message (Optional)</label>
+        <textarea id="pdp-custom-message" data-pc="customMessage" maxlength="160" placeholder="Write a custom cake message or instructions"></textarea>
+      </div>
+      <div class="pc-total-row">
+        <div class="pc-qty-wrap">
+          <button type="button" class="pc-qty-btn" data-pc="qtyMinus" aria-label="Decrease quantity">-</button>
+          <span class="pc-qty-value" data-pc="qtyValue" aria-live="polite">1</span>
+          <button type="button" class="pc-qty-btn" data-pc="qtyPlus" aria-label="Increase quantity">+</button>
         </div>
-        <div class="pc-scroll">
-          <div class="pc-image-wrap">
-            <img id="pc-image" src="" alt="" loading="lazy" decoding="async" />
-          </div>
-          <h2 id="pc-title" class="pc-title"></h2>
-          <p id="pc-description" class="pc-description"></p>
-          <div class="pc-price-row">
-            <span>Base price</span>
-            <strong id="pc-base-price"></strong>
-          </div>
-          <div id="pc-options" class="pc-options"></div>
-          <div class="pc-custom-msg">
-            <label for="pc-custom-message">Custom Message (Optional)</label>
-            <textarea id="pc-custom-message" maxlength="160" placeholder="Write a custom cake message or instructions"></textarea>
-          </div>
-        </div>
-        <div class="pc-footer">
-          <div class="pc-total-row">
-            <div class="pc-qty-wrap">
-              <button type="button" class="pc-qty-btn" id="pc-qty-minus" aria-label="Decrease quantity">-</button>
-              <span class="pc-qty-value" id="pc-qty-value">1</span>
-              <button type="button" class="pc-qty-btn" id="pc-qty-plus" aria-label="Increase quantity">+</button>
-            </div>
-            <div id="pc-total-price">NGN 0</div>
-          </div>
-          <div id="pc-error-note" class="pc-error-note" aria-live="polite"></div>
-          <div class="pc-action-row">
-            <button type="button" class="pc-action-btn add" id="pc-add-cart">Add to Cart</button>
-            <button type="button" class="pc-action-btn order" id="pc-order-now">Order Now</button>
-          </div>
-        </div>
-      </aside>
+        <div class="pc-total-price" data-pc="totalPrice">NGN 0</div>
+      </div>
+      <div class="pc-error-note" data-pc="errorNote" aria-live="polite"></div>
+      <div class="pc-action-row">
+        <button type="button" class="pc-action-btn add" data-pc="addToCart">Add to Cart</button>
+        <button type="button" class="pc-action-btn order" data-pc="orderNow">Order Now</button>
+      </div>
     `;
-    document.body.appendChild(root);
   }
 
-  if (productConfiguratorDom && productConfiguratorDom.root === root) {
-    return productConfiguratorDom;
-  }
+  return `
+    <div class="pc-backdrop" data-pc-close="true"></div>
+    <aside class="pc-panel" role="dialog" aria-modal="true" aria-labelledby="pc-title">
+      <div class="pc-header">
+        <button type="button" class="pc-close" data-pc-close="true" aria-label="Close configurator">x</button>
+      </div>
+      <div class="pc-scroll">
+        <div class="pc-image-wrap">
+          <img id="pc-image" data-pc="image" src="" alt="" loading="lazy" decoding="async" />
+        </div>
+        <h2 id="pc-title" class="pc-title" data-pc="title"></h2>
+        <p id="pc-description" class="pc-description" data-pc="description"></p>
+        <div class="pc-price-row">
+          <span>Base price</span>
+          <strong id="pc-base-price" data-pc="basePrice"></strong>
+        </div>
+        <div id="pc-options" class="pc-options" data-pc="options"></div>
+        <div class="pc-custom-msg">
+          <label for="pc-custom-message">Custom Message (Optional)</label>
+          <textarea id="pc-custom-message" data-pc="customMessage" maxlength="160" placeholder="Write a custom cake message or instructions"></textarea>
+        </div>
+      </div>
+      <div class="pc-footer">
+        <div class="pc-total-row">
+          <div class="pc-qty-wrap">
+            <button type="button" class="pc-qty-btn" id="pc-qty-minus" data-pc="qtyMinus" aria-label="Decrease quantity">-</button>
+            <span class="pc-qty-value" id="pc-qty-value" data-pc="qtyValue">1</span>
+            <button type="button" class="pc-qty-btn" id="pc-qty-plus" data-pc="qtyPlus" aria-label="Increase quantity">+</button>
+          </div>
+          <div id="pc-total-price" data-pc="totalPrice">NGN 0</div>
+        </div>
+        <div id="pc-error-note" class="pc-error-note" data-pc="errorNote" aria-live="polite"></div>
+        <div class="pc-action-row">
+          <button type="button" class="pc-action-btn add" id="pc-add-cart" data-pc="addToCart">Add to Cart</button>
+          <button type="button" class="pc-action-btn order" id="pc-order-now" data-pc="orderNow">Order Now</button>
+        </div>
+      </div>
+    </aside>
+  `;
+}
 
-  productConfiguratorDom = {
+// Wires a configurator surface to the shared state. Listeners read
+// productConfiguratorState, so they work for whichever surface is active.
+// mode "modal": has a close control. mode "inline": never closes;
+// onAdded(entry) runs after an add to cart.
+function bindConfiguratorSurface(root, options = {}) {
+  const mode = options.mode === "inline" ? "inline" : "modal";
+  const part = (name) => root.querySelector(`[data-pc="${name}"]`);
+  const dom = {
     root,
-    image: root.querySelector("#pc-image"),
-    title: root.querySelector("#pc-title"),
-    description: root.querySelector("#pc-description"),
-    basePrice: root.querySelector("#pc-base-price"),
-    options: root.querySelector("#pc-options"),
-    customMessage: root.querySelector("#pc-custom-message"),
-    qtyValue: root.querySelector("#pc-qty-value"),
-    totalPrice: root.querySelector("#pc-total-price"),
-    errorNote: root.querySelector("#pc-error-note"),
-    qtyMinus: root.querySelector("#pc-qty-minus"),
-    qtyPlus: root.querySelector("#pc-qty-plus"),
-    addToCart: root.querySelector("#pc-add-cart"),
-    orderNow: root.querySelector("#pc-order-now"),
+    mode,
+    onAdded: typeof options.onAdded === "function" ? options.onAdded : null,
+    image: part("image"),
+    title: part("title"),
+    description: part("description"),
+    basePrice: part("basePrice"),
+    options: part("options"),
+    customMessage: part("customMessage"),
+    qtyValue: part("qtyValue"),
+    totalPrice: part("totalPrice"),
+    errorNote: part("errorNote"),
+    qtyMinus: part("qtyMinus"),
+    qtyPlus: part("qtyPlus"),
+    addToCart: part("addToCart"),
+    orderNow: part("orderNow"),
   };
 
-  root.addEventListener("click", (event) => {
-    if (event.target.closest("[data-pc-close='true']")) {
-      closeProductConfigurator();
-    }
-  });
+  if (root.dataset.pcBound === "true") return dom;
+  root.dataset.pcBound = "true";
 
-  productConfiguratorDom.qtyMinus.addEventListener("click", () => {
+  if (mode === "modal") {
+    root.addEventListener("click", (event) => {
+      if (event.target.closest("[data-pc-close='true']")) {
+        closeProductConfigurator();
+      }
+    });
+  }
+
+  dom.qtyMinus.addEventListener("click", () => {
     productConfiguratorState.quantity = Math.max(
       1,
       productConfiguratorState.quantity - 1,
@@ -4424,12 +5056,12 @@ function ensureProductConfiguratorDom() {
     renderConfiguratorTotals();
   });
 
-  productConfiguratorDom.qtyPlus.addEventListener("click", () => {
+  dom.qtyPlus.addEventListener("click", () => {
     productConfiguratorState.quantity += 1;
     renderConfiguratorTotals();
   });
 
-  productConfiguratorDom.options.addEventListener(
+  dom.options.addEventListener(
     "pointerdown",
     (event) => {
       const target = event.target;
@@ -4448,7 +5080,7 @@ function ensureProductConfiguratorDom() {
     { passive: true },
   );
 
-  productConfiguratorDom.options.addEventListener("click", (event) => {
+  dom.options.addEventListener("click", (event) => {
     const target = event.target;
     if (!(target instanceof HTMLInputElement) || target.type !== "radio") {
       return;
@@ -4473,7 +5105,7 @@ function ensureProductConfiguratorDom() {
     renderConfiguratorTotals();
   });
 
-  productConfiguratorDom.options.addEventListener("change", (event) => {
+  dom.options.addEventListener("change", (event) => {
     const target = event.target;
     if (!target || !target.name) return;
 
@@ -4520,19 +5152,63 @@ function ensureProductConfiguratorDom() {
     renderConfiguratorTotals();
   });
 
-  productConfiguratorDom.addToCart.addEventListener("click", () => {
+  dom.addToCart.addEventListener("click", () => {
     submitConfiguredProduct("cart");
   });
 
-  productConfiguratorDom.orderNow.addEventListener("click", () => {
+  dom.orderNow.addEventListener("click", () => {
     submitConfiguredProduct("order");
   });
 
-  return productConfiguratorDom;
+  return dom;
+}
+
+// Creates (once) and returns the modal surface. It does not make the modal
+// the active surface: openProductConfigurator does that.
+function ensureProductConfiguratorDom() {
+  ensureProductConfiguratorStyles();
+
+  let root = document.getElementById("product-configurator");
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "product-configurator";
+    root.className = "product-configurator";
+    root.innerHTML = buildConfiguratorMarkup("modal");
+    document.body.appendChild(root);
+  }
+
+  if (productConfiguratorModalDom && productConfiguratorModalDom.root === root) {
+    return productConfiguratorModalDom;
+  }
+
+  productConfiguratorModalDom = bindConfiguratorSurface(root, {
+    mode: "modal",
+  });
+  return productConfiguratorModalDom;
+}
+
+function getActiveConfiguratorDom() {
+  if (productConfiguratorDom && productConfiguratorDom.root.isConnected) {
+    return productConfiguratorDom;
+  }
+  return ensureProductConfiguratorDom();
+}
+
+// Loads an item into a surface and makes that surface active.
+function activateConfigurator(dom, item, groups) {
+  productConfiguratorDom = dom;
+  productConfiguratorState.isOpen = true;
+  productConfiguratorState.activeItem = item;
+  productConfiguratorState.groups = toArray(groups);
+  productConfiguratorState.quantity = 1;
+  initializeConfiguratorSelections(productConfiguratorState.groups);
+  if (dom.customMessage) dom.customMessage.value = "";
+  renderConfiguratorGroupOptions();
+  renderConfiguratorTotals();
 }
 
 function setConfiguratorError(message = "") {
-  const dom = ensureProductConfiguratorDom();
+  const dom = getActiveConfiguratorDom();
   dom.errorNote.textContent = toSafeString(message);
 }
 
@@ -4639,8 +5315,18 @@ function getConfiguratorSelectedOptions() {
 }
 
 function renderConfiguratorGroupOptions() {
-  const dom = ensureProductConfiguratorDom();
+  const dom = getActiveConfiguratorDom();
   const groups = productConfiguratorState.groups;
+
+  // Inline (product page): no option groups means no options box at all;
+  // the customer adds to cart directly.
+  if (dom.mode === "inline") {
+    dom.options.hidden = groups.length === 0;
+    if (!groups.length) {
+      dom.options.replaceChildren();
+      return;
+    }
+  }
 
   if (!groups.length) {
     dom.options.innerHTML = `
@@ -4709,7 +5395,7 @@ function renderConfiguratorGroupOptions() {
 }
 
 function renderConfiguratorTotals() {
-  const dom = ensureProductConfiguratorDom();
+  const dom = getActiveConfiguratorDom();
   const item = productConfiguratorState.activeItem;
   if (!item) return;
 
@@ -4725,26 +5411,32 @@ function renderConfiguratorTotals() {
 }
 
 function closeProductConfigurator() {
-  if (!productConfiguratorDom) {
+  // The inline panel on product.html is never closed or torn down here.
+  if (productConfiguratorDom && productConfiguratorDom.mode === "inline") {
+    return;
+  }
+  productConfiguratorDom = null;
+  const dom = productConfiguratorModalDom;
+  if (!dom) {
     document.body.classList.remove("product-configurator-open");
     resetProductConfiguratorState();
     return;
   }
   productConfiguratorState.isOpen = false;
   resetProductConfiguratorState();
-  productConfiguratorDom.root.classList.remove("visible");
-  productConfiguratorDom.root.setAttribute("aria-hidden", "true");
-  productConfiguratorDom.title.textContent = "";
-  productConfiguratorDom.description.textContent = "";
-  productConfiguratorDom.basePrice.textContent = "NGN 0";
-  productConfiguratorDom.totalPrice.textContent = "NGN 0";
-  productConfiguratorDom.qtyValue.textContent = "1";
-  productConfiguratorDom.options.innerHTML = "";
-  productConfiguratorDom.customMessage.value = "";
-  productConfiguratorDom.image.removeAttribute("src");
-  productConfiguratorDom.image.removeAttribute("alt");
-  productConfiguratorDom.image.classList.remove("is-ready");
-  setConfiguratorError("");
+  dom.root.classList.remove("visible");
+  dom.root.setAttribute("aria-hidden", "true");
+  dom.title.textContent = "";
+  dom.description.textContent = "";
+  dom.basePrice.textContent = "NGN 0";
+  dom.totalPrice.textContent = "NGN 0";
+  dom.qtyValue.textContent = "1";
+  dom.options.innerHTML = "";
+  dom.customMessage.value = "";
+  dom.image.removeAttribute("src");
+  dom.image.removeAttribute("alt");
+  dom.image.classList.remove("is-ready");
+  dom.errorNote.textContent = "";
   document.body.classList.remove("product-configurator-open");
   if (productConfiguratorEscapeHandler) {
     document.removeEventListener("keydown", productConfiguratorEscapeHandler);
@@ -4752,18 +5444,32 @@ function closeProductConfigurator() {
   }
 }
 
+// Drops the inline surface when its page goes away (SPA navigation).
+function releaseInlineConfigurator() {
+  if (!productConfiguratorDom || productConfiguratorDom.mode !== "inline") {
+    return;
+  }
+  productConfiguratorDom = null;
+  productConfiguratorState.isOpen = false;
+  resetProductConfiguratorState();
+}
+
 async function openProductConfigurator(item) {
   if (!item) return;
+
+  // Never steal the shared state from a mounted inline panel.
+  if (
+    productConfiguratorDom &&
+    productConfiguratorDom.mode === "inline" &&
+    productConfiguratorDom.root.isConnected
+  ) {
+    return;
+  }
 
   const dom = ensureProductConfiguratorDom();
   await getMenuOptionMap(false);
 
   const groups = getOptionsForMenuItem(item.id);
-  productConfiguratorState.isOpen = true;
-  productConfiguratorState.activeItem = item;
-  productConfiguratorState.groups = groups;
-  productConfiguratorState.quantity = 1;
-  initializeConfiguratorSelections(groups);
 
   dom.image.src = item.image;
   dom.image.alt = item.title;
@@ -4774,10 +5480,8 @@ async function openProductConfigurator(item) {
   dom.title.textContent = item.title;
   dom.description.textContent = item.description || "";
   dom.basePrice.textContent = `NGN ${formatPrice(toMoney(item.price, 0))}`;
-  dom.customMessage.value = "";
 
-  renderConfiguratorGroupOptions();
-  renderConfiguratorTotals();
+  activateConfigurator(dom, item, groups);
 
   dom.root.classList.add("visible");
   dom.root.setAttribute("aria-hidden", "false");
@@ -4825,9 +5529,55 @@ function buildConfiguredCartItem() {
   });
 }
 
+// Adds an entry to the cart, merging with an existing line that has the same
+// configuration_key. The only place a configured product enters the cart.
+function addEntryToCart(rawEntry) {
+  const configuredEntry = normalizeCartEntry(rawEntry || {});
+  const cart = readCart();
+  const existing = cart.find(
+    (entry) => entry.configuration_key === configuredEntry.configuration_key,
+  );
+
+  if (existing) {
+    existing.quantity =
+      Math.max(1, Math.floor(parseNumber(existing.quantity, 1))) +
+      Math.max(1, Math.floor(parseNumber(configuredEntry.quantity, 1)));
+    existing.base_price = configuredEntry.base_price;
+    existing.option_adjustment = configuredEntry.option_adjustment;
+    existing.unit_price = configuredEntry.unit_price;
+    existing.price = configuredEntry.price;
+    existing.selected_options = configuredEntry.selected_options;
+    existing.custom_message = configuredEntry.custom_message;
+    existing.image = configuredEntry.image;
+    existing.id = configuredEntry.id;
+    if (existing.unavailable) delete existing.unavailable;
+  } else {
+    cart.push(configuredEntry);
+  }
+
+  saveCart(cart);
+  trackSiteEvent("add_to_cart", {
+    amount: multiplyMoney(
+      configuredEntry.unit_price,
+      Math.max(1, Math.floor(parseNumber(configuredEntry.quantity, 1))),
+    ),
+    metadata: {
+      item_id: configuredEntry.id ?? null,
+      item_name: configuredEntry.name || null,
+      quantity: Math.max(
+        1,
+        Math.floor(parseNumber(configuredEntry.quantity, 1)),
+      ),
+    },
+  });
+  return configuredEntry;
+}
+
 function submitConfiguredProduct(mode = "cart") {
   const item = productConfiguratorState.activeItem;
   if (!item) return;
+  const dom = getActiveConfiguratorDom();
+  const isInline = dom.mode === "inline";
 
   const { missingRequiredGroups } = getConfiguratorSelectedOptions();
   if (missingRequiredGroups.length > 0) {
@@ -4840,44 +5590,16 @@ function submitConfiguredProduct(mode = "cart") {
   const configuredEntry = buildConfiguredCartItem();
 
   if (mode === "cart") {
-    const cart = readCart();
-    const existing = cart.find(
-      (entry) => entry.configuration_key === configuredEntry.configuration_key,
-    );
-
-    if (existing) {
-      existing.quantity =
-        Math.max(1, Math.floor(parseNumber(existing.quantity, 1))) +
-        Math.max(1, Math.floor(parseNumber(configuredEntry.quantity, 1)));
-      existing.base_price = configuredEntry.base_price;
-      existing.option_adjustment = configuredEntry.option_adjustment;
-      existing.unit_price = configuredEntry.unit_price;
-      existing.price = configuredEntry.price;
-      existing.selected_options = configuredEntry.selected_options;
-      existing.custom_message = configuredEntry.custom_message;
-      existing.image = configuredEntry.image;
-      existing.id = configuredEntry.id;
-      if (existing.unavailable) delete existing.unavailable;
-    } else {
-      cart.push(configuredEntry);
-    }
-
-    saveCart(cart);
-    trackSiteEvent("add_to_cart", {
-      amount: multiplyMoney(
-        configuredEntry.unit_price,
-        Math.max(1, Math.floor(parseNumber(configuredEntry.quantity, 1))),
-      ),
-      metadata: {
-        item_id: configuredEntry.id ?? null,
-        item_name: configuredEntry.name || null,
-        quantity: Math.max(
-          1,
-          Math.floor(parseNumber(configuredEntry.quantity, 1)),
-        ),
-      },
-    });
+    const addedEntry = addEntryToCart(configuredEntry);
     showNotification("Item added to cart", "success");
+    if (isInline) {
+      // The panel stays: reset quantity and message, keep the selections.
+      productConfiguratorState.quantity = 1;
+      if (dom.customMessage) dom.customMessage.value = "";
+      renderConfiguratorTotals();
+      if (dom.onAdded) dom.onAdded(addedEntry);
+      return;
+    }
     closeProductConfigurator();
     return;
   }
@@ -4911,7 +5633,7 @@ function submitConfiguredProduct(mode = "cart") {
     },
   });
 
-  closeProductConfigurator();
+  if (!isInline) closeProductConfigurator();
   showOrderOptions(orderData);
 }
 
@@ -4982,6 +5704,8 @@ function initProductCardOrderInteractions() {
     const directButton = target.closest(
       ".product-card-cta[data-order-direct='true']",
     );
+    // A linked card opens its page on a plain tap; only the button orders.
+    if (!directButton && productCard.dataset.href) return;
     if (
       !directButton &&
       target.closest(
@@ -5098,6 +5822,7 @@ function initMenuInteractions() {
 window.addEventListener("spa:navigated", () => {
   trackCurrentPageView(true);
   closeProductConfigurator();
+  releaseInlineConfigurator();
 });
 
 /* ================== ORDER FUNCTIONALITY ================== */

@@ -26,8 +26,8 @@ than pages.
 |---|---|---|
 | 0 | Audit | Done (its findings are folded into sections 5 and 6) |
 | 1 | One shared product card | **Done**, commit 3463636 |
-| 2 | Storefront on index.html | **Partly done, NOT committed.** See 2a and 2b |
-| 3 | Product detail page | Not started |
+| 2 | Storefront on index.html | **Done**, commit a26777d (remaining 2b items moved to Phases 4/5) |
+| 3 | Product detail page | **Built, NOT committed** (awaiting owner approval). See 3a |
 | 4 | Search, categories, header, specials data | Not started (largest; may split into 4a/4b) |
 | 5 | Merchandising rows: related products + Specials row | Not started |
 | 6 | Efficiency and delivery | Not started |
@@ -61,12 +61,11 @@ service-worker.js (SW_VERSION v24 → v25).
   empty featured row, no "admin" text.
 
 ### 2b. Phase 2: gaps against the approved plan (fix or re-approve first)
-1. **`PAGE_SIZE` is 12, but the approved decision (D4) is 24.** It is one
-   constant in `window.TBStorefront`. Set it to 24 unless the owner says
-   otherwise.
-2. The code lives in script.js as `window.TBStorefront` (and Phase 1's
-   `TB_PDP_ENABLED`), not in the planned `scripts/storefront.js` /
-   `window.TBStore`. Both work. Pick one home for Phase 3+ code and say which.
+1. ~~`PAGE_SIZE` is 12~~ **Fixed in Phase 3:** now 24 (D4).
+2. ~~Pick one home for Phase 3+ code~~ **Decided (owner, Phase 3):** script.js,
+   as IIFEs on `window` (`TBStorefront`, `TBProductPage`). No
+   `scripts/storefront.js`: a new file would need a `<script>` tag on all 6
+   public pages, because SPA swaps don't load page-level scripts.
 3. Not built yet, though it was in the approved Phase 2:
    - a specials row on the storefront, plus a "Specials" chip at
      `index.html?view=specials` (D2);
@@ -87,11 +86,76 @@ service-worker.js (SW_VERSION v24 → v25).
      data + the Specials chip, the update-sync re-pointing, `menu_view`.
    - **Phase 5:** the Specials row.
 
+### 3a. Phase 3: what is built (uncommitted working tree)
+Files: product.html (new), api/p.js (new), scripts/script.js,
+styles/style.css, service-worker.js (v26 → v27), menu.html (one sentence),
+this file. No admin files, no SQL, no storage keys added or removed.
+
+Owner decisions (Phase 3):
+- Code home: script.js (see 2b).
+- **Special cards link** to `product.html?special=<id>`. A plain tap on a
+  special card opens its page; only the "Order now" button orders
+  (`initProductCardOrderInteractions` ignores plain taps on cards with
+  `data-href`). Specials without a UUID id get no link.
+- **product.html is NOT in sitemap.xml.** Bare product.html renders "Product
+  not found" (a soft 404). Per-product URLs would need a generated sitemap
+  (out of scope). This overrides "add it to sitemap.xml" below and the
+  new-page rule in section 5.
+
+What was built:
+- **Configurator split** (no copy): `buildConfiguratorMarkup(mode)` (static
+  template, parts tagged `data-pc="..."`), `bindConfiguratorSurface(root,
+  {mode, onAdded})`, `activateConfigurator(dom, item, groups)`,
+  `getActiveConfiguratorDom()`. `productConfiguratorDom` = the active
+  surface; the modal is cached in `productConfiguratorModalDom`.
+  `closeProductConfigurator` ignores an inline surface;
+  `releaseInlineConfigurator()` drops it on `spa:navigated`.
+  `openProductConfigurator` refuses to run while an inline panel is mounted.
+- **`addEntryToCart(entry)`**: the merge-by-`configuration_key` block, plus
+  `saveCart` and the unchanged `add_to_cart` event. It normalises its input,
+  so Phase 7 quick-add can call it directly.
+- Inline mode: an add never closes the panel; qty goes back to 1, the
+  message clears, selections stay, and "Added to cart. View cart" shows.
+  With no option groups, the options box is hidden.
+- **`window.TBProductPage`** (`load(force, silent)`, `refresh(kind)`).
+  Lookup: fresh menu cache → no request; stale cache → render, then fetch
+  the row; nothing cached → spinner, then fetch. States: not found (+
+  popular), no longer available (+ suggestions), fetch error (+ Retry). A
+  render token drops stale results on quick A → B navigation.
+  `product_view` fires once per view (keyed on `location.search`, reset on
+  `spa:navigated`, never on silent refresh).
+- Popular/suggestions: featured-linked items first **only if the featured
+  cache is in localStorage** (product.html doesn't load featured), then
+  display_order; max 4. Compact cards (grid has `data-catalogue="true"`).
+- Breadcrumb: Shop › Category › Item. The category is **plain text** until
+  Phase 4 adds `?category=` URL state; make it a link then.
+- Live updates: `runContentRefresh` "menu" → `TBProductPage.refresh("menu")`,
+  "specials" → `refresh("special")`. If unchanged (signature), nothing is
+  re-rendered, so selections survive.
+- `TB_PDP_ENABLED = true`. Setting it to false is the kill switch: menu cards
+  open the modal again and specials cards order on tap.
+- SW: `product.html` precached; offline navigations to `/product.html?…`
+  fall back to it, not index.html.
+- `api/p.js`: CommonJS, no deps, anon key (env `SUPABASE_URL` /
+  `SUPABASE_ANON_KEY` override, fallback = the public values in config.js).
+  Bad id → 302 /index.html. Fetch failure → generic preview, `no-store`.
+  Host header validated (else production origin). **Owner: check WhatsApp
+  previews on a Vercel preview deploy before merging to main.**
+- `--tb-backdrop` token (style.css, "Product page" block) replaces the
+  configurator backdrop literal.
+- **Pre-existing bug fixed:** `PUBLIC_IMAGE_PLACEHOLDERS.specials` was
+  invalid base64, so every special without an image showed a broken icon on
+  the live site. Re-encoded (same SVG).
+
+Not done / known gaps: no canonical tag on product.html (a single static one
+would merge all products); share events are not tracked; product.html's
+`<head>` og tags stay generic (api/p.js covers shared links).
+
 ---
 
 ## 2. Remaining phases
 
-**Phase 3: product.html?id=<uuid>**
+**Phase 3: product.html?id=<uuid>** (original spec, kept for reference)
 - Copy menu.html's full page structure. `#main-content` holds `#pdp-root`.
   Add it to PRECACHE_URLS and sitemap.xml.
 - Read `id` from `location.search` when called, so it works on a cold load
@@ -393,11 +457,12 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v26** (v25 = Phase 2, v26 = the mobile-nav
-  auto-open hotfix). The next phase bumps to v27.
+  keep the old ones. Currently **v27** (v25 = Phase 2, v26 = the mobile-nav
+  auto-open hotfix, v27 = Phase 3). The next phase bumps to v28.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
-  deferred scripts) and is added to PRECACHE_URLS and sitemap.xml.
+  deferred scripts) and is added to PRECACHE_URLS and sitemap.xml
+  (exception: product.html is not in the sitemap, see 3a).
 - Clean URLs aren't configured. Link pages with `.html`.
 - Don't commit unless asked.
 
@@ -421,8 +486,8 @@ image files (section 7).
 - `resolveFeaturedMenuLinks` (≈2315): a featured row takes its price and link
   from `menu_item_id`, else from an exact normalised title match, else it
   stays view-only.
-- `getProductPageHref` returns "" while `TB_PDP_ENABLED = false` (≈2289).
-  Phase 3 flips it. Links are a stretched `.product-card-link` on the title
+- `TB_PDP_ENABLED = true` since Phase 3 (≈2289). `getProductPageHref` (menu,
+  featured) and `getSpecialPageHref` (specials, UUID only) build the links. Links are a stretched `.product-card-link` on the title
   plus an aria-hidden image link. Buttons stay siblings of the links.
 - Card CSS is entirely in `styles/product-card.css`. It is linked on every
   public page after the theme stylesheet.
@@ -564,7 +629,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v26 after the auto-open hotfix) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v27 after Phase 3) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the scripts (including admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
@@ -614,6 +679,17 @@ stat (admin.js ≈1252) reads it.
    scroll reveal fades content in late.
 5. Gotcha: `pkill -f <script name>` also matches its own shell and kills the
    command. Kill by PID instead.
+   Headless gotchas found in Phase 3:
+   - While `home-shell-gated` is up (no `app-ready`), headless Chrome stops
+     producing frames, so `requestAnimationFrame` never fires and SPAManager's
+     `reinitializePage` (which runs in a rAF) never reloads content after an
+     SPA navigation that started on index. Add `app-ready` to `<html>` in the
+     test script first. Real browsers are not affected.
+   - CSS animation timelines don't advance in `--dump-dom` runs
+     (`tbCardEnter` stays at opacity 0). For screenshots, inject
+     `.product-card{animation:none!important}` from the test script.
+   - Spy on `showOrderOptions` by reassigning `window.showOrderOptions`
+     (top-level function declarations are window properties).
 6. Manual checklist for the owner each phase:
    - light and dark mode, and at least 2 seasonal themes (set
      `toke_bakes_global_theme_css` in localStorage; never activate a theme in

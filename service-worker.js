@@ -1,4 +1,4 @@
-const SW_VERSION = "v26";
+const SW_VERSION = "v27";
 const CACHE_PREFIX = "toke-bakes";
 const CACHE_NAMES = {
   precache: `${CACHE_PREFIX}-precache-${SW_VERSION}`,
@@ -10,6 +10,7 @@ const CACHE_NAMES = {
 };
 
 const OFFLINE_FALLBACK_URL = "index.html";
+const PRODUCT_PAGE_FALLBACK_URL = "product.html";
 const SUPABASE_HOST_FRAGMENT = "supabase.co";
 const PRUNE_DEBOUNCE_MS = 15000;
 const META_KEY_PREFIX = `${self.location.origin}/__sw_meta__/`;
@@ -25,6 +26,7 @@ const PRECACHE_URLS = [
   "index.html",
   "menu.html",
   "specials.html",
+  "product.html",
   "order.html",
   "admin-panel.html",
   "privacy.html",
@@ -681,13 +683,18 @@ async function routeRequest(request, event) {
   }
 
   if (isNavigationRequest(request)) {
+    // product.html?id=... offline: serve the precached product page shell (it
+    // reads the id itself and shows cached data or a retry), not the home page.
+    const isProductPage = /\/product\.html$/i.test(url.pathname);
     return networkFirst(
       request,
       {
         cacheName: CACHE_NAMES.pages,
         timeoutMs: 16000,
         fetchOptions: { cache: "no-store" },
-        fallbackUrl: OFFLINE_FALLBACK_URL,
+        fallbackUrl: isProductPage
+          ? PRODUCT_PAGE_FALLBACK_URL
+          : OFFLINE_FALLBACK_URL,
         allowOpaque: false,
         preloadResponse: true,
       },
