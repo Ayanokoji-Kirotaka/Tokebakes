@@ -6184,6 +6184,18 @@ function showPreparedOrderOptions(prepared) {
   latestOrderSheetPayload = prepared;
   sheet.__tbOrderPayload = prepared;
   sheet.dataset.order = orderSummaryState.key || "";
+
+  // Real link with the URL already set: opening from an anchor keeps the
+  // user gesture, so mobile browsers don't treat it as a popup.
+  const waLink = sheet.querySelector("#order-via-whatsapp");
+  if (waLink) {
+    if (prepared.waUrl) {
+      waLink.setAttribute("href", prepared.waUrl);
+    } else {
+      waLink.removeAttribute("href");
+    }
+  }
+
   renderOrderSummary(sheet.querySelector(".order-summary"), prepared);
   openBottomSheet(sheet);
 }
@@ -6212,7 +6224,7 @@ function initBottomSheet() {
         <div class="order-summary" aria-live="polite"></div>
         <div class="sheet-actions">
           <button id="order-via-instagram" class="order-option-btn">Order via Instagram</button>
-          <button id="order-via-whatsapp" class="order-option-btn">Order via WhatsApp</button>
+          <a id="order-via-whatsapp" class="order-option-btn" target="_blank" rel="noopener noreferrer">Order via WhatsApp</a>
         </div>
         <small class="sheet-note">We will open your chosen app with the order pre-filled. Please complete your contact details before sending.</small>
       </div>
@@ -6256,7 +6268,49 @@ function initBottomSheet() {
     const instagramBtn = e.target.closest("#order-via-instagram");
     const waBtn = e.target.closest("#order-via-whatsapp");
 
-    if (instagramBtn || waBtn) {
+    if (waBtn) {
+      // WhatsApp is a real <a> whose href was set in showPreparedOrderOptions.
+      // Let the browser follow it; never preventDefault on the happy path.
+      const prepared =
+        sheet.__tbOrderPayload || latestOrderSheetPayload || null;
+      if (!prepared || !waBtn.getAttribute("href")) {
+        e.preventDefault();
+        showNotification(
+          "Unable to build the order message. Please try again.",
+          "error",
+        );
+        return;
+      }
+
+      // Anchors can't be disabled: swallow a fast double tap instead.
+      if (waBtn.classList.contains("is-opening")) {
+        e.preventDefault();
+        return;
+      }
+
+      waBtn.classList.add("is-opening");
+      waBtn.setAttribute("aria-busy", "true");
+
+      // keepalive in trackSiteEvent lets this survive the navigation.
+      trackSiteEvent("order_submitted", {
+        amount: prepared.orderTotal,
+        metadata: {
+          channel: "whatsapp",
+          order_type: prepared.type || "unknown",
+          item_count: prepared.itemCount || 0,
+        },
+      });
+
+      setTimeout(() => {
+        waBtn.classList.remove("is-opening");
+        waBtn.removeAttribute("aria-busy");
+      }, 500);
+
+      closeBottomSheet(sheet);
+      return;
+    }
+
+    if (instagramBtn) {
       const prepared =
         sheet.__tbOrderPayload || latestOrderSheetPayload || null;
       if (!prepared) {
@@ -6267,10 +6321,9 @@ function initBottomSheet() {
         return;
       }
 
-      const activeBtn = instagramBtn || waBtn;
-      const isInstagram = Boolean(instagramBtn);
-      const channel = isInstagram ? "instagram" : "whatsapp";
-      const targetUrl = isInstagram ? prepared.instagramUrl : prepared.waUrl;
+      const activeBtn = instagramBtn;
+      const channel = "instagram";
+      const targetUrl = prepared.instagramUrl;
 
       activeBtn.disabled = true;
       activeBtn.classList.add("is-opening");

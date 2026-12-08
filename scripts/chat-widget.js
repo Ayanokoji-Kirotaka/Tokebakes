@@ -244,6 +244,11 @@
         box-shadow: 0 0 0 3px rgba(37, 211, 102, 0.16);
       }
       .tb-chat-widget-send {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        text-decoration: none;
+        font-family: inherit;
         border: none;
         border-radius: 14px;
         min-width: 3.4rem;
@@ -254,10 +259,6 @@
         color: #fff;
         cursor: pointer;
         box-shadow: 0 12px 22px rgba(17, 180, 83, 0.24);
-      }
-      .tb-chat-widget-send:disabled {
-        opacity: 0.7;
-        cursor: wait;
       }
       .tb-chat-widget-root.is-open .tb-chat-widget-button {
         opacity: 0;
@@ -316,7 +317,7 @@
         </div>
         <div class="tb-chat-widget-compose">
           <input type="text" class="tb-chat-widget-input" maxlength="320" placeholder="Type your message..." aria-label="Type your message" />
-          <button type="button" class="tb-chat-widget-send" aria-label="Send message">Send</button>
+          <a class="tb-chat-widget-send" target="_blank" rel="noopener noreferrer" aria-label="Send message">Send</a>
         </div>
       </div>
     `;
@@ -386,25 +387,32 @@
     document.addEventListener("keydown", state.escapeHandler);
   }
 
-  function sendToWhatsApp() {
-    if (!config.whatsappPhoneNumber) return;
+  // Send is a real <a> whose href always holds the current wa.me URL, so the
+  // tap itself opens WhatsApp and mobile browsers don't treat it as a popup.
+  function updateSendHref() {
+    if (!state.sendBtn) return;
+    if (!config.whatsappPhoneNumber) {
+      state.sendBtn.removeAttribute("href");
+      return;
+    }
     const typedText = toSafeString(state.input?.value);
     const messageText = typedText || toSafeString(config.defaultPrefillTemplate);
     const encoded = encodeURIComponent(messageText || config.defaultPrefillTemplate);
-    const url = `https://wa.me/${config.whatsappPhoneNumber}?text=${encoded}`;
-    const popup = window.open("about:blank", "_blank", "noopener,noreferrer");
-    if (popup) {
-      try {
-        popup.opener = null;
-        popup.location.replace(url);
-      } catch {
-        window.open(url, "_blank", "noopener,noreferrer");
-      }
-    } else {
-      window.open(url, "_blank", "noopener,noreferrer");
+    state.sendBtn.setAttribute(
+      "href",
+      `https://wa.me/${config.whatsappPhoneNumber}?text=${encoded}`
+    );
+  }
+
+  function onSendClick(event) {
+    if (!state.sendBtn?.getAttribute("href")) {
+      event.preventDefault();
+      return;
     }
+    // The browser reads href after listeners run, so reset it asynchronously.
     if (state.input) state.input.value = "";
     closePanel();
+    setTimeout(updateSendHref, 0);
   }
 
   function mountWidget() {
@@ -421,11 +429,15 @@
 
     state.toggle.addEventListener("click", () => openPanel());
     state.closeBtn?.addEventListener("click", () => closePanel());
-    state.sendBtn.addEventListener("click", () => sendToWhatsApp());
+    updateSendHref();
+    state.input.addEventListener("input", updateSendHref);
+    state.sendBtn.addEventListener("click", onSendClick);
     state.input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
-        sendToWhatsApp();
+        // Trusted keydown = user activation, so the anchor click may open a tab.
+        updateSendHref();
+        state.sendBtn.click();
       }
     });
 
@@ -435,6 +447,7 @@
   function init(customConfig = {}) {
     Object.assign(config, customConfig || {});
     config.whatsappPhoneNumber = sanitizePhone(config.whatsappPhoneNumber);
+    updateSendHref();
     if (global.__TB_CHAT_WIDGET_INIT__) return;
     global.__TB_CHAT_WIDGET_INIT__ = true;
 
