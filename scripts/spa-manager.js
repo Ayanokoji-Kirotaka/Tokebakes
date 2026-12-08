@@ -570,20 +570,8 @@ class SPAManager {
         freshNavList.classList.toggle("show");
       });
 
-      const isMobileNow =
-        window.matchMedia && window.matchMedia("(max-width: 768px)").matches;
-      const pageName = window.location.pathname.split("/").pop() || "index.html";
-      const isHomePage =
-        pageName === "" ||
-        pageName === "/" ||
-        pageName === "index.html" ||
-        pageName === "index";
-
-      if (isMobileNow && isHomePage) {
-        freshNavList.classList.add("show");
-      } else {
-        freshNavList.classList.remove("show");
-      }
+      // Opens only when tapped; never auto-opened on navigation.
+      freshNavList.classList.remove("show");
 
       if (this.mobileMenuOutsideClickHandler) {
         document.removeEventListener("click", this.mobileMenuOutsideClickHandler);

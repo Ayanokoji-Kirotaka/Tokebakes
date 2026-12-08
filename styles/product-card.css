@@ -861,6 +861,110 @@ html[data-overlay-ready="0"] .product-card-cta {
   }
 }
 
+/* ---------- Compact card: storefront catalogue grid on phones ----------
+   Two columns (grid set in style.css, "Storefront" block). Each card is about
+   175px wide, so it shows image, title and price only, and the image is
+   capped at 1:1 so two rows fit on one phone screen. The description, the
+   "Fully Customizable" pill and the accent bar return on wider screens and
+   on the product page. The 3D layer offsets are dropped: at this size they
+   only blur the edges. The featured row and the other pages keep the full card. */
+@media (max-width: 768px) {
+  [data-catalogue="true"] > .product-card {
+    gap: 0;
+    padding: 0.4rem;
+    border-radius: 18px;
+  }
+
+  /* script.js injects "#menu-container .product-card { contain-intrinsic-size:
+     360px 420px }" for off-screen cards; the id selector is needed to beat it,
+     or not-yet-drawn compact cards reserve 420px each and the page jumps. */
+  #menu-container[data-catalogue="true"] > .product-card {
+    contain-intrinsic-size: auto 270px;
+  }
+
+  [data-catalogue="true"] > .product-card:is(:hover, :focus-within, .is-interacting) {
+    transform: translate3d(0, -3px, 0);
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-frame {
+    padding: 0.25rem;
+    border-radius: 14px;
+    transform: none;
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-media {
+    aspect-ratio: 1 / 1;
+    border-radius: 11px;
+    transform: none;
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-media img {
+    aspect-ratio: auto;
+    border-radius: 11px;
+  }
+
+  [data-catalogue="true"] > .product-card .product-chip {
+    top: 0.4rem;
+    padding: 0.22rem 0.5rem;
+    font-size: 0.68rem;
+    gap: 0.2rem;
+  }
+
+  [data-catalogue="true"] > .product-card .product-chip--discount {
+    left: 0.4rem;
+  }
+
+  [data-catalogue="true"] > .product-card .product-chip--special {
+    right: 0.4rem;
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-body {
+    min-height: 0;
+    gap: 0.35rem;
+    padding: 0.55rem 0.2rem 0.15rem;
+    transform: none;
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-body::before {
+    display: none;
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-title {
+    font-size: 0.95rem;
+    line-height: 1.22;
+    letter-spacing: -0.01em;
+    min-height: calc(2 * 1.22em); /* two lines, so prices line up across a row */
+  }
+
+  /* !important: script.js injects a mobile line-clamp rule with !important. */
+  [data-catalogue="true"] > .product-card .product-card-desc {
+    display: none !important;
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-pricing {
+    padding: 0.35rem 0.5rem;
+    border-radius: 12px;
+    gap: 0;
+    transform: none;
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-pricing::before {
+    display: none;
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-current,
+  [data-catalogue="true"] > .product-card .product-card-now {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.3;
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-was {
+    font-size: 0.75rem;
+    line-height: 1.3;
+  }
+}
+
 /* ---------- Reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   .product-card,

@@ -6743,6 +6743,18 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
     padding-top: 1.75rem;
   }
 
+  /* Two products per row, like every mobile storefront. The compact card
+     itself is in product-card.css. The featured row stays a sideways
+     scroller. */
+  .storefront-catalogue #menu-container {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem;
+  }
+
+  .storefront-catalogue #menu-container > :not(.product-card) {
+    grid-column: 1 / -1;
+  }
+
   /* Chips scroll sideways in one line instead of wrapping into a tall block. */
   .storefront-chips {
     flex-wrap: nowrap;

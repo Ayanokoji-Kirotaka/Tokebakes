@@ -3984,42 +3984,12 @@ function refreshCartCount() {
 
 /* ================== IMPROVED MOBILE MENU ================== */
 let mobileMenuOutsideClickHandler = null;
-const HOME_MENU_DISMISSED_KEY = "toke_home_menu_dismissed";
 
-function getHomeMenuDismissedState() {
-  try {
-    return window.sessionStorage.getItem(HOME_MENU_DISMISSED_KEY) === "1";
-  } catch {
-    return window.__homeMenuDismissed === true;
-  }
-}
-
-function setHomeMenuDismissedState(isDismissed) {
-  const dismissed = Boolean(isDismissed);
-  window.__homeMenuDismissed = dismissed;
-  try {
-    if (dismissed) {
-      window.sessionStorage.setItem(HOME_MENU_DISMISSED_KEY, "1");
-    } else {
-      window.sessionStorage.removeItem(HOME_MENU_DISMISSED_KEY);
-    }
-  } catch {}
-}
-
-function shouldAutoOpenHomeMenu() {
-  const isMobileViewport =
-    window.matchMedia && window.matchMedia("(max-width: 768px)").matches;
-  return (
-    isMobileViewport && isHomePageRuntime() && !getHomeMenuDismissedState()
-  );
-}
-
+// The mobile menu opens only when the hamburger is tapped. It used to auto-open
+// on the home page, covering the hero and products; that is gone on purpose.
 function initMobileMenu() {
   const toggleBtn = document.getElementById("navbarToggle");
   const navList = document.querySelector(".navbar ul");
-  const isMobileViewport =
-    window.matchMedia && window.matchMedia("(max-width: 768px)").matches;
-  const shouldDefaultOpen = shouldAutoOpenHomeMenu();
 
   if (toggleBtn && navList) {
     // Remove any existing listeners first
@@ -4035,23 +4005,11 @@ function initMobileMenu() {
 
     freshToggle.addEventListener("click", (e) => {
       e.stopPropagation();
-      const wasOpen = freshNavList.classList.contains("show");
       freshNavList.classList.toggle("show");
-      if (
-        window.matchMedia &&
-        window.matchMedia("(max-width: 768px)").matches &&
-        isHomePageRuntime()
-      ) {
-        setHomeMenuDismissedState(wasOpen);
-      }
     });
 
-    // Mobile UX: keep menu open by default on homepage
-    if (shouldDefaultOpen) {
-      freshNavList.classList.add("show");
-    } else if (isMobileViewport && isHomePageRuntime()) {
-      freshNavList.classList.remove("show");
-    }
+    // Always start closed, on every page.
+    freshNavList.classList.remove("show");
 
     if (!window.mobileMenuResizeListenerBound) {
       window.mobileMenuResizeListenerBound = true;
@@ -4065,10 +4023,6 @@ function initMobileMenu() {
             window.matchMedia("(max-width: 768px)").matches;
           if (!mobileNow) {
             currentNavList.classList.remove("show");
-            return;
-          }
-          if (shouldAutoOpenHomeMenu()) {
-            currentNavList.classList.add("show");
           }
         },
         { passive: true },
@@ -4087,13 +4041,6 @@ function initMobileMenu() {
         !e.target.closest("#navbarToggle")
       ) {
         freshNavList.classList.remove("show");
-        if (
-          window.matchMedia &&
-          window.matchMedia("(max-width: 768px)").matches &&
-          isHomePageRuntime()
-        ) {
-          setHomeMenuDismissedState(true);
-        }
       }
     };
     document.addEventListener("click", mobileMenuOutsideClickHandler);
@@ -4102,13 +4049,6 @@ function initMobileMenu() {
     freshNavList.addEventListener("click", (e) => {
       if (e.target.closest("a")) {
         freshNavList.classList.remove("show");
-        if (
-          window.matchMedia &&
-          window.matchMedia("(max-width: 768px)").matches &&
-          isHomePageRuntime()
-        ) {
-          setHomeMenuDismissedState(true);
-        }
       }
     });
 

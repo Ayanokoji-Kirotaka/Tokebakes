@@ -132,10 +132,15 @@ merchandising rows.
   Menu and Specials stop being nav links: Specials becomes a category chip,
   and Menu is the storefront itself. Privacy and Terms stay in the footer.
 - Delete the now-dead mobile menu code (`initMobileMenu`, SPAManager's
-  `reinitMobileMenu`, the home-page auto-open) and the
-  `toke_home_menu_dismissed` sessionStorage key (`HOME_MENU_DISMISSED_KEY`,
-  script.js ≈3987). This is an **owner-approved exception** to the
-  "never remove a storage key" rule in section 5. Remove only this key.
+  `reinitMobileMenu`, the `.navbar-toggle` button and its CSS).
+  **Already done early (hotfix after Phase 2):** the home-page auto-open is
+  gone. It had three sources: `<ul class="show">` in index.html, the
+  `shouldAutoOpenHomeMenu` logic in `initMobileMenu` (plus a resize listener
+  that re-opened it), and a force-open in SPAManager `reinitMobileMenu`. The
+  `toke_home_menu_dismissed` sessionStorage key went with it; it was the
+  owner-approved exception to the "never remove a storage key" rule in
+  section 5. The menu now opens only when tapped. SW_VERSION was bumped to
+  v26.
 - When rebuilding the header, `#cart-count` and `#themeToggle` keep their
   ids, because JS depends on them. The header is part of every page's
   `#site-header`, so it is swapped on SPA navigation. Edit all 6 public pages
@@ -370,7 +375,8 @@ image files (section 7).
   is no staging). No destructive writes. Don't test by editing live content
   in the admin panel. Even a plain page load writes analytics events.
 - Don't rename or remove any localStorage/sessionStorage key (single
-  owner-approved exception: `toke_home_menu_dismissed`, removed in Phase 4),
+  owner-approved exception: `toke_home_menu_dismissed`, already removed in
+  the auto-open hotfix),
   the cart entry shape, `configuration_key`, the content_version sync (`site_metadata`,
   `get_update_signal`, `bump_update_signal`), `is_admin()` or any RLS policy.
   Never put a service_role key in frontend code.
@@ -387,8 +393,8 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. **v25 is already bumped for Phase 2**; bump again only
-  in the next phase's commit.
+  keep the old ones. Currently **v26** (v25 = Phase 2, v26 = the mobile-nav
+  auto-open hotfix). The next phase bumps to v27.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
   deferred scripts) and is added to PRECACHE_URLS and sitemap.xml.
@@ -420,6 +426,27 @@ image files (section 7).
   plus an aria-hidden image link. Buttons stay siblings of the links.
 - Card CSS is entirely in `styles/product-card.css`. It is linked on every
   public page after the theme stylesheet.
+- **Compact catalogue card on phones (≤768px).** The storefront grid
+  (`#menu-container[data-catalogue="true"]`) shows 2 columns (style.css,
+  "Storefront" block). Its cards use the "Compact card" section of
+  product-card.css:
+  - 1:1 image, 2-line title, price only;
+  - the description, the "Fully Customizable" pill and the accent bar are
+    hidden;
+  - no 3D layer offsets.
+  Measured: 4 cards fully visible once the grid reaches the top of the
+  screen on 360×640 to 412×915. The featured row and the other pages keep
+  the full card.
+  - `contain-intrinsic-size` must use the id selector
+    `#menu-container[data-catalogue="true"] > .product-card`, because
+    script.js injects `#menu-container .product-card { contain-intrinsic-size:
+    360px 420px }`.
+  - Description hiding needs `!important`, because script.js injects a
+    mobile line-clamp with `!important`.
+- The public pages scroll inside `<body>` (both `html` and `body` set
+  `overflow`), not the window. `window.scrollY` / `scrollTo` don't move the
+  page; use `element.scrollIntoView` or `document.body.scrollTop`.
+  This matters for Phase 4's "scroll the grid into view while typing".
 
 ### 6.2 Loaders and router (script.js)
 - `loadFeaturedItems` / `loadMenuItems` / `loadSpecialItems` (≈1535 / 1672 /
@@ -537,7 +564,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v26 after the auto-open hotfix) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the scripts (including admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
