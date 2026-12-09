@@ -23,6 +23,8 @@
     isOpen: false,
     escapeHandler: null,
     prevFocus: null,
+    keyboardOffset: 0,
+    viewportFrame: 0,
   };
 
   const toSafeString = (value, fallback = "") => {
@@ -138,6 +140,8 @@
         border: 1px solid var(--tb-chat-border);
         box-shadow: var(--tb-chat-shadow);
         overflow: hidden;
+        display: flex;
+        flex-direction: column;
         opacity: 0;
         transform: translate3d(0, 16px, 0) scale(0.96);
         transition:
@@ -197,8 +201,15 @@
         color: var(--tb-chat-text);
         background: color-mix(in srgb, var(--tb-chat-primary) 10%, transparent);
       }
+      .tb-chat-widget-head,
+      .tb-chat-widget-compose {
+        flex-shrink: 0;
+      }
       .tb-chat-widget-body {
         padding: 1rem 0.95rem 0.8rem;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
       }
       .tb-chat-widget-bubble {
         display: inline-block;
@@ -275,6 +286,32 @@
           max-height: min(76vh, 560px);
         }
       }
+      /* On-screen keyboard open: the root is lifted above the keyboard by
+         --tb-chat-kb-offset (set from visualViewport), the panel drops onto
+         the hidden launcher's space and is capped to the visible height. */
+      .tb-chat-widget-root.is-keyboard-open {
+        transform: translate3d(0, calc(-1 * var(--tb-chat-kb-offset, 0px)), 0);
+      }
+      .tb-chat-widget-root.is-keyboard-open .tb-chat-widget-panel {
+        bottom: 0;
+        max-height: var(--tb-chat-panel-max, min(74vh, 520px));
+      }
+      /* Short visible area (landscape): keep header (with Close) and the
+         input row, drop the welcome bubble and tighten spacing. */
+      .tb-chat-widget-root.is-keyboard-compact .tb-chat-widget-body,
+      .tb-chat-widget-root.is-keyboard-compact .tb-chat-widget-reply {
+        display: none;
+      }
+      .tb-chat-widget-root.is-keyboard-compact .tb-chat-widget-head {
+        padding: 0.4rem 0.95rem;
+      }
+      .tb-chat-widget-root.is-keyboard-compact .tb-chat-widget-avatar {
+        width: 1.8rem;
+        height: 1.8rem;
+      }
+      .tb-chat-widget-root.is-keyboard-compact .tb-chat-widget-compose {
+        padding: 0.5rem 0.95rem;
+      }
       @media (prefers-reduced-motion: reduce) {
         .tb-chat-widget-button,
         .tb-chat-widget-panel {
@@ -334,9 +371,101 @@
     );
   }
 
+  // The panel is position: fixed, i.e. pinned to the layout viewport, which
+  // does not shrink when an on-screen keyboard opens (Chrome 108+, Safari,
+  // most others): only the visual viewport does. Measure how far the root's
+  // natural bottom edge sits below the visible area and lift it by that much.
+  // Where the browser resizes the layout viewport instead, the overlap
+  // measures 0 and nothing moves.
+  const COMPACT_PANEL_MAX_PX = 300;
+  const MIN_PANEL_MAX_PX = 96;
+
+  function resetKeyboardOffset() {
+    if (state.viewportFrame) {
+      cancelAnimationFrame(state.viewportFrame);
+      state.viewportFrame = 0;
+    }
+    state.keyboardOffset = 0;
+    if (!state.root) return;
+    state.root.classList.remove("is-keyboard-open", "is-keyboard-compact");
+    state.root.style.removeProperty("--tb-chat-kb-offset");
+    state.root.style.removeProperty("--tb-chat-panel-max");
+  }
+
+  function applyKeyboardOffset() {
+    state.viewportFrame = 0;
+    const vv = global.visualViewport;
+    if (!vv || !state.root || !state.isOpen) return;
+
+    const rootStyle = global.getComputedStyle(state.root);
+    const gap = parseFloat(rootStyle.bottom) || 0;
+    const visibleTop = vv.offsetTop;
+    const visibleBottom = vv.offsetTop + vv.height;
+    // The rect includes the current lift; add it back for the natural edge.
+    const naturalBottom =
+      state.root.getBoundingClientRect().bottom + state.keyboardOffset;
+    const overlap = Math.round(naturalBottom - (visibleBottom - gap));
+
+    if (overlap < 2) {
+      resetKeyboardOffset();
+      return;
+    }
+
+    const panelMax = Math.max(
+      MIN_PANEL_MAX_PX,
+      Math.floor(visibleBottom - visibleTop - gap * 2)
+    );
+    state.keyboardOffset = overlap;
+    state.root.style.setProperty("--tb-chat-kb-offset", `${overlap}px`);
+    state.root.style.setProperty("--tb-chat-panel-max", `${panelMax}px`);
+    state.root.classList.add("is-keyboard-open");
+    state.root.classList.toggle(
+      "is-keyboard-compact",
+      panelMax < COMPACT_PANEL_MAX_PX
+    );
+  }
+
+  function scheduleKeyboardOffset() {
+    if (state.viewportFrame) return;
+    state.viewportFrame = requestAnimationFrame(applyKeyboardOffset);
+  }
+
+  function bindViewportTracking() {
+    const vv = global.visualViewport;
+    if (!vv) return;
+    vv.addEventListener("resize", scheduleKeyboardOffset);
+    vv.addEventListener("scroll", scheduleKeyboardOffset);
+    scheduleKeyboardOffset();
+  }
+
+  function unbindViewportTracking() {
+    const vv = global.visualViewport;
+    if (vv) {
+      vv.removeEventListener("resize", scheduleKeyboardOffset);
+      vv.removeEventListener("scroll", scheduleKeyboardOffset);
+    }
+    resetKeyboardOffset();
+  }
+
+  function onInputFocus() {
+    if (global.visualViewport) {
+      scheduleKeyboardOffset();
+      return;
+    }
+    // No visualViewport: wait for the keyboard animation, then ask the
+    // browser to bring the input into view.
+    setTimeout(() => {
+      if (!state.isOpen || document.activeElement !== state.input) return;
+      try {
+        state.input.scrollIntoView({ block: "nearest", inline: "nearest" });
+      } catch {}
+    }, 300);
+  }
+
   function closePanel() {
     if (!state.root || !state.panel || !state.isOpen) return;
     state.isOpen = false;
+    unbindViewportTracking();
     state.root.classList.remove("is-open");
     state.panel.setAttribute("aria-hidden", "true");
     if (state.escapeHandler) {
@@ -356,6 +485,7 @@
     state.prevFocus = document.activeElement;
     state.root.classList.add("is-open");
     state.panel.setAttribute("aria-hidden", "false");
+    bindViewportTracking();
     if (state.input) {
       setTimeout(() => {
         try {
@@ -431,6 +561,7 @@
     state.closeBtn?.addEventListener("click", () => closePanel());
     updateSendHref();
     state.input.addEventListener("input", updateSendHref);
+    state.input.addEventListener("focus", onInputFocus);
     state.sendBtn.addEventListener("click", onSendClick);
     state.input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey) {
