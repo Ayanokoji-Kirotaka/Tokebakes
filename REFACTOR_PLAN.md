@@ -255,8 +255,13 @@ merchandising rows.
   accent fold, collapse whitespace. "crème" and "creme" are the same.
 - Split the query on spaces. **Every token must match (AND, not OR)**, so
   "vanilla cake" doesn't return every cake.
-- A token matches as a **word prefix first** and as a **substring second**.
-  "cake" still finds "cheesecake", just ranked lower.
+- **Word-prefix match, at any token length.** A word starts at the start of
+  the field or after any character that isn't a letter or digit (after
+  normalising). "cho" matches "chocolate"; "pe" does **not** match "whipped".
+- **Substring match only for tokens of 4+ characters**, so "cake" still finds
+  "cheesecake" (ranked lower) while short queries stay tight. Count length on
+  the normalised token. (Amended 2026-12-09: Phase 2's matcher does mid-word
+  substring at any length, so "pe" matched "whipped" and "topped".)
 - Fields searched: title, category, tags, description. Specials (D2) have
   only title and description, so only those are searched for them.
 
@@ -268,6 +273,15 @@ merchandising rows.
    snippet**: an excerpt around the match, built with createElement +
    textContent (a `<mark>` element for the hit, never innerHTML).
 Ties keep display_order.
+
+*Search: acceptance cases* (checked 2026-12-09 against the live data in
+section 7 with a prototype of these rules; re-run them in Phase 4)
+- "pe" → nothing. (Phase 2's matcher returns the vanilla cake and the cupcake.)
+- "cho" → Chocolate Fudge Brownie only.
+- "cake" → Classic Vanilla Cake (title word-prefix), then Salted Caramel
+  Cupcake and Berry Cheesecake Slice (title substring).
+- "creme" and "crème" → the same item. No live item has an accent, so the
+  mock data (section 8) must include one, e.g. "Crème Brûlée Tart".
 
 *Search: behaviour*
 - Filter the catalogue grid live as the user types, **on every keystroke**.
@@ -307,8 +321,8 @@ Ties keep display_order.
   `or=(title.ilike.*q*,…)` (not needed).
 
 *Where the Phase 2 code differs from this spec (change in Phase 4)*
-- `TBStorefront` matches substrings only, with no word-prefix ranking, and
-  no snippets.
+- `TBStorefront` matches substrings only, at any token length ("pe" matches
+  "whipped"), with no word-prefix ranking, and no snippets.
 - It debounces the filtering (150ms). It should filter on every keystroke and
   debounce only the URL.
 - Its count says `N products found for "q"`. It should say
@@ -666,6 +680,9 @@ stat (admin.js ≈1252) reads it.
 
 ## 7. Live data (Phase 0, read-only counts)
 - menu_items: 4. Categories: cakes 2, desserts 1, cupcakes 1. All have tags.
+  Titles (checked 2026-12-09): Classic Vanilla Cake (cakes), Chocolate Fudge
+  Brownie (desserts), Salted Caramel Cupcake (cupcakes), Berry Cheesecake
+  Slice (cakes).
 - featured_items: 3, all with `menu_item_id` set.
 - specials: 3, all discounted.
 - option groups / values: 0 / 0. "No options" is the normal case.

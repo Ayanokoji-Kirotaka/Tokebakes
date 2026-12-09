@@ -6222,7 +6222,7 @@ function initBottomSheet() {
         <h3>Place your order</h3>
         <div class="order-summary" aria-live="polite"></div>
         <div class="sheet-actions">
-          <a id="order-via-whatsapp" class="order-option-btn" target="_blank" rel="noopener noreferrer">Order via WhatsApp</a>
+          <a id="order-via-whatsapp" class="order-option-btn">Order via WhatsApp</a>
         </div>
         <small class="sheet-note">We will open WhatsApp with your order pre-filled. Please complete your contact details before sending.</small>
       </div>

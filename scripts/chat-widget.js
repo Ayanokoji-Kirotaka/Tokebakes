@@ -354,7 +354,7 @@
         </div>
         <div class="tb-chat-widget-compose">
           <input type="text" class="tb-chat-widget-input" maxlength="320" placeholder="Type your message..." aria-label="Type your message" />
-          <a class="tb-chat-widget-send" target="_blank" rel="noopener noreferrer" aria-label="Send message">Send</a>
+          <a class="tb-chat-widget-send" aria-label="Send message">Send</a>
         </div>
       </div>
     `;
@@ -566,7 +566,7 @@
     state.input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
-        // Trusted keydown = user activation, so the anchor click may open a tab.
+        // Trusted keydown = user activation, so the anchor click may navigate.
         updateSendHref();
         state.sendBtn.click();
       }
