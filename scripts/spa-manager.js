@@ -20,7 +20,6 @@ class SPAManager {
     this.pageCacheMaxAgeMs = 2 * 60 * 1000;
     this.scriptLoadPromises = new Map();
     this.prefetchInFlight = new Map();
-    this.mobileMenuOutsideClickHandler = null;
     this.init();
   }
 
@@ -33,12 +32,36 @@ class SPAManager {
 
     // Handle browser back/forward
     window.addEventListener("popstate", () => {
-      if (!this.isTransitioning) {
-        this.loadPage(
-          `${window.location.pathname}${window.location.search || ""}`
-        );
-      }
+      if (this.isTransitioning) return;
+      const target = `${window.location.pathname}${window.location.search || ""}`;
+      if (this.handleSameRoute(target)) return;
+      this.loadPage(target);
     });
+  }
+
+  // Back/Forward between two history entries of the SAME page (for example
+  // the storefront's ?q= / ?category= states) must not re-swap the page and
+  // scroll to the top. The page's own code claims the change by calling
+  // preventDefault() on the cancelable "spa:sameroute" event.
+  handleSameRoute(target) {
+    const next = this.normalizeUrl(target);
+    const current = this.normalizeUrl(this.currentPage);
+    if (next.path !== current.path) return false;
+    const event = new CustomEvent("spa:sameroute", {
+      cancelable: true,
+      detail: { path: next.key },
+    });
+    const claimed = !window.dispatchEvent(event);
+    if (claimed) this.currentPage = next.key;
+    return claimed;
+  }
+
+  // Call after history.pushState/replaceState done outside SPAManager, so the
+  // "already on this page" check in navigateTo compares against the real URL.
+  syncCurrentUrl() {
+    this.currentPage = this.normalizeUrl(
+      `${window.location.pathname}${window.location.search || ""}`
+    ).key;
   }
 
   setupLinkInterception() {
@@ -141,14 +164,22 @@ class SPAManager {
   normalizeUrl(url) {
     try {
       const resolved = new URL(url, window.location.href);
+      // Retired pages (now thin redirects) map straight to their new home,
+      // keeping the query, so SPA clicks never fetch the redirect stub.
+      const fileName = resolved.pathname.split("/").pop().toLowerCase();
+      const legacyTarget = SPAManager.LEGACY_ROUTES[fileName];
+      if (legacyTarget) {
+        resolved.pathname = resolved.pathname.replace(/[^/]*$/, legacyTarget);
+      }
       const key = `${resolved.pathname}${resolved.search || ""}`;
       return {
         key,
-        fetchUrl: `${resolved.pathname}${resolved.search || ""}`,
-        pushUrl: `${resolved.pathname}${resolved.search || ""}`,
+        path: resolved.pathname,
+        fetchUrl: key,
+        pushUrl: key,
       };
     } catch {
-      return { key: url, fetchUrl: url, pushUrl: url };
+      return { key: url, path: url, fetchUrl: url, pushUrl: url };
     }
   }
 
@@ -442,9 +473,6 @@ class SPAManager {
         // 1. Reinitialize carousel if on homepage
         await this.reinitCarousel();
 
-        // 2. Reinitialize mobile menu
-        this.reinitMobileMenu();
-
         // 3. Reinitialize cart functionality
         if (typeof refreshCartCount === "function") {
           refreshCartCount();
@@ -536,66 +564,6 @@ class SPAManager {
     return Promise.resolve(run()).catch((error) => {
       spaDebugWarn("Carousel reinitialization failed:", error);
     });
-  }
-
-  // NEW: Reinitialize mobile menu
-  reinitMobileMenu() {
-    if (typeof initMobileMenu === "function") {
-      initMobileMenu();
-      return;
-    }
-
-    spaDebugLog("Reinitializing mobile menu...");
-
-    const toggleBtn = document.getElementById("navbarToggle");
-    const navList = document.querySelector(".navbar ul");
-
-    if (!toggleBtn || !navList) {
-      spaDebugLog("No mobile menu found on this page");
-      return;
-    }
-
-    const newToggle = toggleBtn.cloneNode(true);
-    toggleBtn.parentNode.replaceChild(newToggle, toggleBtn);
-
-    const newNavList = navList.cloneNode(true);
-    navList.parentNode.replaceChild(newNavList, navList);
-
-    const freshToggle = document.getElementById("navbarToggle");
-    const freshNavList = document.querySelector(".navbar ul");
-
-    if (freshToggle && freshNavList) {
-      freshToggle.addEventListener("click", (e) => {
-        e.stopPropagation();
-        freshNavList.classList.toggle("show");
-      });
-
-      // Opens only when tapped; never auto-opened on navigation.
-      freshNavList.classList.remove("show");
-
-      if (this.mobileMenuOutsideClickHandler) {
-        document.removeEventListener("click", this.mobileMenuOutsideClickHandler);
-      }
-
-      this.mobileMenuOutsideClickHandler = (e) => {
-        const targetEl =
-          e.target instanceof Element ? e.target : e.target?.parentElement;
-        if (
-          freshNavList.classList.contains("show") &&
-          !(targetEl && targetEl.closest(".navbar")) &&
-          !(targetEl && targetEl.closest("#navbarToggle"))
-        ) {
-          freshNavList.classList.remove("show");
-        }
-      };
-      document.addEventListener("click", this.mobileMenuOutsideClickHandler);
-
-      document.querySelectorAll(".navbar a").forEach((link) => {
-        link.addEventListener("click", () => {
-          freshNavList.classList.remove("show");
-        });
-      });
-    }
   }
 
   // NEW: Reinitialize theme toggle
@@ -738,6 +706,12 @@ class SPAManager {
     this.navigateTo(path, { updateHistory: false });
   }
 }
+
+// Retired page file name -> page that replaced it. The retired file stays a
+// thin redirect for old shared links (see menu.html).
+SPAManager.LEGACY_ROUTES = Object.freeze({
+  "menu.html": "index.html",
+});
 
 const initSpaManager = () => {
   if (window.__tbSpaManagerBooted) return;

@@ -29,14 +29,63 @@ than pages.
 | 1 | One shared product card | **Done**, commit 3463636 |
 | 2 | Storefront on index.html | **Done**, commit a26777d (remaining 2b items moved to Phases 4/5) |
 | 3 | Product detail page | **Done**, commit e5b2582. See 3a |
-| 4 | Search, categories, header, specials data | Not started (largest; may split into 4a/4b) |
+| 4a | Header, header search, URL state, menu.html redirect | **Built, awaiting owner test + commit.** See 4a below |
+| 4b | Search quality (matching, ranking, snippets, no-results) | Not started |
+| 4c | Specials data + Specials chip + specials.html redirect | Not started |
 | 5 | Merchandising rows: related products + Specials row | Not started |
 | 6 | Efficiency and delivery | Not started |
 | 7 | Conversion details | Not started |
 
 Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
 home), fcdcdd7 (hotfix: WhatsApp ordering via real links, no popup
-blocking), 2b7abfa (hotfix: Instagram ordering removed, see D6).
+blocking), 2b7abfa (hotfix: Instagram ordering removed, see D6), 4dcf773
+(fix: WhatsApp links navigate the current tab). The three hotfixes bumped
+SW_VERSION to v28, v29, v30.
+
+**Phase 4 split (owner-approved, 2026-12-09):** 4a header + routing, 4b
+search quality, 4c specials. The specials.html redirect moved from 4a to 4c,
+because its target (`?view=specials`) only works once the Specials chip
+exists. Stop for approval after each.
+
+### 4a. Phase 4a: what was built (uncommitted)
+Files: index.html, menu.html, specials.html, order.html, product.html,
+privacy.html, terms-of-use.html, scripts/script.js, scripts/spa-manager.js,
+styles/style.css, service-worker.js (v30 → v31), sitemap.xml, this file.
+No admin files, no SQL, no storage keys added or removed.
+- **Header** (identical on the 6 full pages): `a.brand.brand-home` → index.html,
+  `form.header-search[data-header-search]` (role=search, GET index.html,
+  `input[name=q][data-header-search-input]#site-search`, own ×
+  `[data-header-search-clear]`), `nav.navbar` with the cart (`#cart-count`)
+  and `#themeToggle`. Nav links and hamburger removed. CSS: "Site header"
+  block at the end of style.css, scoped to `#site-header` (the admin header
+  shares `.header-inner`/`.brand`/`.logo-sm`/`.theme-toggle`). Phones
+  (≤768px): search on its own full-width row. The `.navbar` wrapper and its
+  `.navbar a` rules stay, because they style the cart link.
+- **Deleted:** `initMobileMenu` + its call, SPAManager `reinitMobileMenu`,
+  every `.navbar ul` / `.navbar-toggle` rule, the in-catalogue search box and
+  its CSS/handlers.
+- **TBStorefront:** filters on every keystroke; only the URL write is
+  debounced (300ms replaceState). Chip click → pushState. `?q=&category=`
+  restored per page view (`state.viewContainer`), header text typed while
+  the grid loads wins over the URL. An unknown category is dropped from the
+  URL. Scroll to `#catalogue` once when a query starts (smooth unless reduced
+  motion). Submitting from another page → `spaManager.navigateTo("index.html?q=…")`.
+  The matcher itself is unchanged (4b).
+- **SPAManager:** `syncCurrentUrl()` (called after every storefront
+  push/replaceState); popstate on the same path dispatches a cancelable
+  `spa:sameroute` event, and TBStorefront claims it to re-filter in place
+  (no swap, no scroll to top). `SPAManager.LEGACY_ROUTES` (`menu.html` →
+  `index.html`) is applied in `normalizeUrl`.
+- **menu.html** is a redirect stub (inline `location.replace` keeping query
+  and hash, meta refresh, canonical/og → index.html, noindex). It stays in
+  PRECACHE_URLS and is dropped from sitemap.xml.
+- **menu_view** fires from TBStorefront once per storefront view, when the
+  catalogue first renders; the menu.html branch in `trackCurrentPageView` is
+  gone. If the catalogue fails to load, no menu_view is logged for that view.
+- Headless gotcha: after a smooth scroll starts, `--dump-dom` stops
+  producing frames, so the test script must shim `requestAnimationFrame` with
+  `setTimeout` before any SPA navigation. Use `--force-prefers-reduced-motion`
+  to measure scroll positions.
 
 ### 2a. Phase 2: what was built (commit a26777d)
 Files: index.html, scripts/script.js, scripts/carousel.js, styles/style.css,
@@ -491,8 +540,9 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v27** (v25 = Phase 2, v26 = the mobile-nav
-  auto-open hotfix, v27 = Phase 3). The next phase bumps to v28.
+  keep the old ones. Currently **v31** (v25 = Phase 2, v26 = the mobile-nav
+  auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a).
+  Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
   deferred scripts) and is added to PRECACHE_URLS and sitemap.xml
@@ -608,7 +658,7 @@ image files (section 7).
 - After a swap it dispatches `spa:navigated`, then `reinitializePage()`
   (≈433) runs:
   1. carousel
-  2. mobile menu (removed in Phase 4)
+  2. mobile menu (removed in Phase 4a)
   3. `refreshCartCount`
   4. `loadDynamicContent`
   5. `initMenuInteractions`
@@ -663,7 +713,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v27 after Phase 3) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v31 after Phase 4a) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the scripts (including admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
@@ -673,8 +723,9 @@ image files (section 7).
 
 ### 6.8 Analytics
 `trackSiteEvent(name, options)` (≈866) and `trackCurrentPageView` (≈903) fire
-on every load. `menu_view` fires only on menu.html, and the admin "Menu views"
-stat (admin.js ≈1252) reads it.
+on every load. Since Phase 4a `menu_view` fires from TBStorefront, once per
+storefront view (menu.html is a redirect). The admin "Menu views" stat
+(admin.js ≈1252) reads it.
 
 ---
 

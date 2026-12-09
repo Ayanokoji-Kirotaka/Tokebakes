@@ -911,13 +911,8 @@ function trackCurrentPageView(force = false) {
     pagePath: path,
     metadata: { page: path },
   });
-
-  if (/menu(\.html)?$/i.test(path)) {
-    trackSiteEvent("menu_view", {
-      pagePath: path,
-      metadata: { page: path },
-    });
-  }
+  // menu_view is logged by TBStorefront when the catalogue first renders
+  // (menu.html is now a redirect to the storefront).
 }
 
 function parseBoolean(value, fallback = true) {
@@ -2640,7 +2635,7 @@ function renderSpecialItems(container, items) {
 // SPA navigation, which replaces #main-content.
 window.TBStorefront = (function createStorefront() {
   const PAGE_SIZE = 24;
-  const SEARCH_DEBOUNCE_MS = 150;
+  const URL_DEBOUNCE_MS = 300;
   const ALL = "all";
 
   const state = {
@@ -2651,8 +2646,10 @@ window.TBStorefront = (function createStorefront() {
     category: ALL,
     query: "",
     visibleCount: PAGE_SIZE,
+    viewContainer: null, // grid whose page view was set up (URL, menu_view)
+    scrolledForQuery: false,
   };
-  let searchTimer = null;
+  let urlTimer = null;
 
   // Lowercase and strip accents, so "creme" finds "Crème".
   function fold(value) {
@@ -2848,9 +2845,142 @@ window.TBStorefront = (function createStorefront() {
     if (tools) tools.hidden = !visible;
   }
 
+  // ---------- Header search + URL state (?q=&category=) ----------
+  // The search field lives in the header on every page. On the storefront it
+  // filters the grid live; elsewhere it submits to index.html?q=... The
+  // filters are mirrored into the URL: typing uses a debounced replaceState,
+  // chip clicks use pushState, and Back/Forward between them is claimed via
+  // SPAManager's "spa:sameroute" event so the page is not re-swapped.
+
+  function isStorefrontPage() {
+    return Boolean(
+      document.querySelector('#menu-container[data-catalogue="true"]'),
+    );
+  }
+
+  function hasData() {
+    return isLive() && state.entries.length > 0;
+  }
+
+  function getHeaderInput() {
+    return document.querySelector("[data-header-search-input]");
+  }
+
+  function syncClearButton(input) {
+    const clearBtn = input
+      ?.closest("[data-header-search]")
+      ?.querySelector("[data-header-search-clear]");
+    if (clearBtn) clearBtn.hidden = !input.value;
+  }
+
+  function readUrlState() {
+    let params;
+    try {
+      params = new URLSearchParams(window.location.search);
+    } catch {
+      return { query: "", category: ALL };
+    }
+    return {
+      query: toSafeString(params.get("q")),
+      category: fold(params.get("category")) || ALL,
+    };
+  }
+
+  function buildFilterUrl() {
+    const url = new URL(window.location.href);
+    const query = state.query.trim();
+    if (query) url.searchParams.set("q", query);
+    else url.searchParams.delete("q");
+    if (state.category !== ALL) url.searchParams.set("category", state.category);
+    else url.searchParams.delete("category");
+    return `${url.pathname}${url.search}${url.hash}`;
+  }
+
+  function writeUrl(mode) {
+    clearTimeout(urlTimer);
+    urlTimer = null;
+    const next = buildFilterUrl();
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next === current) return;
+    try {
+      if (mode === "push") window.history.pushState({}, "", next);
+      else window.history.replaceState(window.history.state, "", next);
+    } catch {
+      return;
+    }
+    window.spaManager?.syncCurrentUrl?.();
+  }
+
+  function scheduleUrlReplace() {
+    clearTimeout(urlTimer);
+    urlTimer = setTimeout(() => writeUrl("replace"), URL_DEBOUNCE_MS);
+  }
+
+  // Bring the grid into view when a search starts, so results are not
+  // filtered off-screen behind the hero. Once per search, not per keystroke.
+  function revealCatalogue() {
+    const section = getSection() || document.getElementById("catalogue");
+    if (!section) return;
+    const rect = section.getBoundingClientRect();
+    const headerBottom =
+      document.getElementById("site-header")?.getBoundingClientRect().bottom ||
+      0;
+    const alreadyInView =
+      rect.top >= headerBottom - 1 && rect.top <= window.innerHeight * 0.5;
+    if (alreadyInView) return;
+    let reduceMotion = false;
+    try {
+      reduceMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+    } catch {}
+    section.scrollIntoView({
+      block: "start",
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  }
+
+  function applyQuery(value) {
+    const wasEmpty = !state.query.trim();
+    state.query = value;
+    state.visibleCount = PAGE_SIZE;
+    if (hasData()) render();
+    if (!value.trim()) {
+      state.scrolledForQuery = false;
+    } else if (wasEmpty && !state.scrolledForQuery) {
+      state.scrolledForQuery = true;
+      revealCatalogue();
+    }
+    scheduleUrlReplace();
+  }
+
+  // Filters for a new storefront view (cold load or SPA navigation): text the
+  // shopper already typed while the grid was loading wins over the URL.
+  function restoreFilters() {
+    const fromUrl = readUrlState();
+    const input = getHeaderInput();
+    const typed = input ? input.value : "";
+    state.query = typed.trim() ? typed : fromUrl.query;
+    state.category = fromUrl.category;
+    state.visibleCount = PAGE_SIZE;
+    state.scrolledForQuery = Boolean(state.query.trim());
+    if (input && !typed.trim()) input.value = fromUrl.query;
+    syncClearButton(input);
+  }
+
+  function trackMenuView() {
+    if (typeof trackSiteEvent !== "function") return;
+    const path = toSafeString(window.location.pathname, "/") || "/";
+    trackSiteEvent("menu_view", {
+      pagePath: path,
+      metadata: { page: path },
+    });
+  }
+
   function setItems(container, items, signature) {
     const isNewContainer = container !== state.container;
-    if (!isNewContainer && signature === state.signature) {
+    const isFreshView = container !== state.viewContainer;
+    if (!isNewContainer && !isFreshView && signature === state.signature) {
       // Same data (e.g. a silent refresh). Keep the shopper's filters and
       // scroll position untouched unless the grid was replaced meanwhile.
       if (
@@ -2859,28 +2989,28 @@ window.TBStorefront = (function createStorefront() {
         return;
       }
     }
-    if (isNewContainer) {
-      // Fresh page (cold load or SPA navigation back to the storefront).
-      resetFilters();
-      const input = container
-        .closest(".storefront-catalogue")
-        ?.querySelector("[data-storefront-search]");
-      if (input) input.value = "";
+    if (isFreshView) {
+      // Fresh page (cold load or SPA navigation to the storefront).
+      state.viewContainer = container;
+      restoreFilters();
     }
     state.container = container;
     state.signature = signature;
     state.entries = buildEntries(items);
     state.categories = buildCategories(state.entries);
-    // The chosen category may have been removed by the owner meanwhile.
+    // The chosen category may not exist (old link, or the owner removed it).
     if (
       state.category !== ALL &&
       !state.categories.some(({ key }) => key === state.category)
     ) {
       state.category = ALL;
+      writeUrl("replace");
     }
     setTools(state.entries.length > 0);
     renderChips();
     render();
+    // menu_view: once per storefront page view, never on silent refreshes.
+    if (isFreshView) trackMenuView();
   }
 
   // Called when the loader replaces the grid with an empty or error state.
@@ -2903,24 +3033,55 @@ window.TBStorefront = (function createStorefront() {
   }
 
   document.addEventListener("input", (event) => {
-    const input = event.target.closest?.("[data-storefront-search]");
-    if (!input || !isLive()) return;
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-      state.query = input.value;
-      state.visibleCount = PAGE_SIZE;
-      render();
-    }, SEARCH_DEBOUNCE_MS);
+    const input = event.target.closest?.("[data-header-search-input]");
+    if (!input) return;
+    syncClearButton(input);
+    if (isStorefrontPage()) applyQuery(input.value);
+  });
+
+  document.addEventListener("submit", (event) => {
+    const form = event.target.closest?.("[data-header-search]");
+    if (!form) return;
+    const input = form.querySelector("[data-header-search-input]");
+    const query = input ? input.value.trim() : "";
+    event.preventDefault();
+    // Drop the on-screen keyboard so the results are visible.
+    if (input) input.blur();
+    if (isStorefrontPage()) {
+      writeUrl("replace");
+      return;
+    }
+    const target = query
+      ? `index.html?q=${encodeURIComponent(query)}`
+      : "index.html";
+    if (window.spaManager && typeof window.spaManager.navigateTo === "function") {
+      window.spaManager.navigateTo(target);
+    } else {
+      window.location.href = target;
+    }
   });
 
   document.addEventListener("click", (event) => {
-    if (!isLive()) return;
+    const clearBtn = event.target.closest?.("[data-header-search-clear]");
+    if (clearBtn) {
+      const input = clearBtn
+        .closest("[data-header-search]")
+        ?.querySelector("[data-header-search-input]");
+      if (!input) return;
+      input.value = "";
+      syncClearButton(input);
+      input.focus();
+      if (isStorefrontPage()) applyQuery("");
+      return;
+    }
+    if (!hasData()) return;
     const chip = event.target.closest?.("[data-storefront-category]");
     if (chip) {
       state.category = chip.dataset.storefrontCategory || ALL;
       state.visibleCount = PAGE_SIZE;
       syncChipPressedState();
       render();
+      writeUrl("push");
       return;
     }
     if (event.target.closest?.("[data-storefront-more]")) {
@@ -2928,24 +3089,41 @@ window.TBStorefront = (function createStorefront() {
       return;
     }
     if (event.target.closest?.("[data-storefront-clear]")) {
-      clearTimeout(searchTimer);
       resetFilters();
-      const input = getSection()?.querySelector("[data-storefront-search]");
-      if (input) input.value = "";
+      state.scrolledForQuery = false;
+      const input = getHeaderInput();
+      if (input) {
+        input.value = "";
+        syncClearButton(input);
+      }
       syncChipPressedState();
       render();
+      writeUrl("replace");
     }
   });
 
-  // Enter in the search box should not submit anything; just drop the
-  // on-screen keyboard so the results are visible.
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") return;
-    const input = event.target.closest?.("[data-storefront-search]");
+  // Back/Forward between filter states of the storefront: re-filter in place.
+  window.addEventListener("spa:sameroute", (event) => {
+    if (!hasData() || !isStorefrontPage()) return;
+    event.preventDefault();
+    clearTimeout(urlTimer);
+    urlTimer = null;
+    const fromUrl = readUrlState();
+    state.query = fromUrl.query;
+    state.category = state.categories.some(
+      ({ key }) => key === fromUrl.category,
+    )
+      ? fromUrl.category
+      : ALL;
+    state.visibleCount = PAGE_SIZE;
+    state.scrolledForQuery = Boolean(state.query.trim());
+    const input = getHeaderInput();
     if (input) {
-      event.preventDefault();
-      input.blur();
+      input.value = fromUrl.query;
+      syncClearButton(input);
     }
+    syncChipPressedState();
+    render();
   });
 
   return { setItems, clear, labelForCategory };
@@ -4581,80 +4759,6 @@ function refreshCartCount() {
       el.style.display = "inline-block";
     }
   });
-}
-
-/* ================== IMPROVED MOBILE MENU ================== */
-let mobileMenuOutsideClickHandler = null;
-
-// The mobile menu opens only when the hamburger is tapped. It used to auto-open
-// on the home page, covering the hero and products; that is gone on purpose.
-function initMobileMenu() {
-  const toggleBtn = document.getElementById("navbarToggle");
-  const navList = document.querySelector(".navbar ul");
-
-  if (toggleBtn && navList) {
-    // Remove any existing listeners first
-    const newToggle = toggleBtn.cloneNode(true);
-    toggleBtn.parentNode.replaceChild(newToggle, toggleBtn);
-
-    const newNavList = navList.cloneNode(true);
-    navList.parentNode.replaceChild(newNavList, navList);
-
-    // Get fresh references
-    const freshToggle = document.getElementById("navbarToggle");
-    const freshNavList = document.querySelector(".navbar ul");
-
-    freshToggle.addEventListener("click", (e) => {
-      e.stopPropagation();
-      freshNavList.classList.toggle("show");
-    });
-
-    // Always start closed, on every page.
-    freshNavList.classList.remove("show");
-
-    if (!window.mobileMenuResizeListenerBound) {
-      window.mobileMenuResizeListenerBound = true;
-      window.addEventListener(
-        "resize",
-        () => {
-          const currentNavList = document.querySelector(".navbar ul");
-          if (!currentNavList) return;
-          const mobileNow =
-            window.matchMedia &&
-            window.matchMedia("(max-width: 768px)").matches;
-          if (!mobileNow) {
-            currentNavList.classList.remove("show");
-          }
-        },
-        { passive: true },
-      );
-    }
-
-    if (mobileMenuOutsideClickHandler) {
-      document.removeEventListener("click", mobileMenuOutsideClickHandler);
-    }
-
-    // Close when clicking outside
-    mobileMenuOutsideClickHandler = (e) => {
-      if (
-        freshNavList.classList.contains("show") &&
-        !e.target.closest(".navbar") &&
-        !e.target.closest("#navbarToggle")
-      ) {
-        freshNavList.classList.remove("show");
-      }
-    };
-    document.addEventListener("click", mobileMenuOutsideClickHandler);
-
-    // Close when clicking any nav link
-    freshNavList.addEventListener("click", (e) => {
-      if (e.target.closest("a")) {
-        freshNavList.classList.remove("show");
-      }
-    });
-
-    debugLog("Mobile menu initialized");
-  }
 }
 
 /* ================== PRODUCT CONFIGURATOR ================== */
@@ -6333,7 +6437,7 @@ async function renderCartOnOrderPage(shouldValidate = true) {
       orderSummaryState.key = "";
       orderSummaryState.payload = null;
       cartContainer.innerHTML =
-        '<p class="empty-cart">Your cart is empty. Visit the <a href="menu.html">menu</a> to add items.</p>';
+        '<p class="empty-cart">Your cart is empty. Visit the <a href="index.html">shop</a> to add items.</p>';
 
       // Hide clear cart button if cart is empty
       if (clearCartBtn) {
@@ -7428,7 +7532,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // STEP 3: Initialize everything else
-  initMobileMenu();
   initMenuInteractions();
   initProductCardOrderInteractions();
   initProductCardLinkInteractions();
