@@ -33,14 +33,14 @@ than pages.
 | 4b | Search quality (matching, ranking, snippets, no-results) | **Done**, commit c593062 (SW v33). See 4b below |
 | 4c | Specials data + Specials chip + specials.html redirect | **Done**, commit 1dc1bf5 (SW v34). See 4c below |
 | 5 | Merchandising rows: related products + Specials row | **Done**, commit 027a01a (SW v35). See 5 below |
-| 6a | Efficiency: gates, skeletons, loaders | **Built, awaiting owner test/commit** (SW v38). See 6a below |
+| 6a | Efficiency: gates, skeletons, loaders | **Done**, commit cc70cd9 (SW v38). See 6a below |
 | 6b | Efficiency: admin CSS split + drop admin.js from precache | Not started |
 | 6c | Efficiency: icons, images, polling, perf mode, final metrics | Not started |
 | 7 | Conversion details | Not started |
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
 | — | Interim hero copy (outside the phases) | **Built, awaiting owner test/commit** (SW v37). See Visual Pass, COPY |
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. After Phase 7 |
-| 8 | Owner-editable text (facts block + flash sale bar); specials merge | **Not written yet.** See the Phase 8 stub |
+| 8 | Owner-editable text (facts block + flash sale bar); specials scrapped for product discounts + a deals surface | **Not written yet**; direction set 2026-12-10. See the Phase 8 stub |
 
 Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
 home), fcdcdd7 (hotfix: WhatsApp ordering via real links, no popup
@@ -63,7 +63,7 @@ on admin-panel.html before moving anything); 6c, theme-manager.js is also
 loaded by admin-panel.html; the srcset check needs a read request to
 production (ask first).
 
-### 6a. Phase 6a: what was built (not committed yet)
+### 6a. Phase 6a: what was built (commit cc70cd9)
 Files: index.html, product.html, scripts/script.js, styles/style.css,
 styles/product-card.css, service-worker.js (v37 → v38), this file. No admin
 files, no SQL, no storage keys.
@@ -753,9 +753,60 @@ the three-item fact row with icons that replaces the about block (delivery
 area, notice required for custom cakes, how to order; see Visual Pass,
 COPY). Both are edited by the owner in the admin panel, because delivery
 areas and notice periods change seasonally. The owner has also
-called Phase 8 "specials merge". Note that section 4 lists merging specials
-into menu_items as out of scope; settle which it is before writing this
-phase. Also unwritten: what the flash sale bar does.
+called Phase 8 "specials merge"; that is now settled by the amendment below.
+Also unwritten: what the flash sale bar does.
+
+*Amendment (owner, 2026-12-10): the specials concept is scrapped entirely,
+not merged.* This supersedes D2 and the "merging specials" out-of-scope line
+in section 4.
+- **A discount is a property of a product.** `menu_items` gets a nullable
+  `original_price`. When `original_price > price`, the card shows the struck
+  old price, the new price and the discount chip automatically, everywhere
+  a card appears. A discounted product is a normal product: options, cart,
+  product page, search.
+- **The specials table, its admin tab, its card type and its separate
+  ordering path all go.**
+- **Separately, a deals surface the owner can toggle on and off:** a row or
+  banner promoting what is currently discounted. When it is off, discounted
+  products still show was/now pricing in the catalogue; only the
+  promotional surface disappears. Two independent controls: discount a
+  product, and separately decide whether to run a campaign.
+- **The Specials chip survives only as a filter over discounted products**,
+  not as a separate data source. Revisit whether it earns its place once
+  discounts are a normal product property.
+
+*To settle when Phase 8 is written* (constraints from section 5 that this
+touches):
+- Schema: `original_price` goes in a separate additive SQL file for the
+  owner to run. Dropping the `specials` table is destructive: do it last, as
+  its own owner-run step, only once nothing reads it. Never via
+  supabase-reset-reborn.sql. No staging, so nothing is tested by editing live
+  rows.
+- The 3 live specials rows: convert them to discounted menu items, or let
+  them go? Owner decides.
+- Where the deals on/off switch is stored (a settings row needs public read,
+  `is_admin()` write, additive SQL). Is the deals surface the same thing as
+  the flash sale bar, or a second control?
+- This brings admin changes into scope (remove the Specials tab, add an
+  "Original price" field to the menu form, add the deals toggle). Section 4
+  had admin restructuring out of scope; this phase is the exception.
+- Old links must not break: specials.html, `index.html?view=specials` and
+  `product.html?special=<id>` (shared WhatsApp links) need a redirect or a
+  sensible landing page. api/p.js handles only `?id=`.
+- Storage and sync: the `${SPECIALS}_data` localStorage cache can stop being
+  read, but removing the key needs an owner exception (section 5). The
+  update-sync "specials" change type can go quiet; don't rename the
+  content_version sync.
+- The cart needs no change: a discounted product is a menu item, so
+  `validateCartItems` and the cart entry shape already cover it. Money goes
+  through `toMoney`. Define the chip's percentage (rounding) once.
+- Analytics: `search_no_results` metadata `specials_matches` (4c) loses its
+  meaning; the 4c "N specials match" hint becomes a discounted-products hint
+  or goes.
+- Knock-on effects for earlier phases: deferred item 1 (specials in the cart)
+  becomes moot. Visual B's "specials CTAs use a coral" item disappears with
+  the special card type. Phase 7 quick add covers discounted products for
+  free.
 
 ---
 
@@ -780,7 +831,9 @@ phase. Also unwritten: what the flash sale bar does.
   - So: never point default-theme card colours at `--primary`, and never
     hardcode the orange. Change the token. The only literals allowed in
     product-card.css are neutral white highlights and near-black shadows.
-- **D2 Specials.** Keep the separate `specials` table and its admin tab.
+- **D2 Specials.** *(Current build; superseded by Phase 8, which scraps
+  specials for a product discount + a deals surface. See the Phase 8 stub.)*
+  Keep the separate `specials` table and its admin tab.
   Show specials with the shared card in a storefront "Specials" row and behind
   a "Specials" chip (`index.html?view=specials`, the target of the
   specials.html redirect). They keep "Order now" via WhatsApp. Simple PDP at
@@ -825,7 +878,8 @@ phase. Also unwritten: what the flash sale bar does.
    also check the specials table by id. The cart entry shape stays
    unchanged. It's kept separate because it touches live customer carts and
    the owner wants that change isolated. Until then specials are "Order now"
-   only.
+   only. **Moot once Phase 8 lands** (specials are scrapped; discounted
+   products are normal menu items).
 2. **Drop `scripts/admin.js` from PRECACHE_URLS** so visitors stop
    precaching the admin bundle. This is **not** postponed beyond the
    refactor: it's scheduled in **Phase 6**, together with the admin CSS
@@ -835,8 +889,10 @@ phase. Also unwritten: what the flash sale bar does.
 Responsive image sizes are **not** a deferred item. They are a conditional
 inside Phase 6 ("if Supabase Storage allows it", see Phase 6).
 
-**Out of scope (flag, don't build):** merging specials into menu_items; any
-admin panel restructuring (it must keep working unchanged); `product_view` in
+**Out of scope (flag, don't build):** merging specials into menu_items
+(superseded: Phase 8 scraps specials instead, see its stub); any
+admin panel restructuring (it must keep working unchanged; Phase 8's
+specials/discount/deals changes are the approved exception); `product_view` in
 the admin stats (needs admin.js + SQL); separate "unavailable" vs "deleted"
 PDP states (needs an RLS change); payments or an orders table (bank transfer
 is its own project after the refactor, see D6); the missing
