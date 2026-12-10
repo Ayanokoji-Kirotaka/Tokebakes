@@ -6572,6 +6572,9 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 
 .storefront-catalogue #menu-container {
   margin-top: 0.75rem;
+  /* auto-fill (not auto-fit): with one or two search results the cards keep
+     their normal width instead of stretching across the whole row. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
 }
 
 .storefront-catalogue .storefront-empty {
@@ -6580,6 +6583,122 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 
 .storefront-clear {
   margin-top: 0.75rem;
+}
+
+/* Active filters (Phase 4b): one removable pill per filter. */
+.storefront-active {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.storefront-active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0.3rem 0.55rem 0.3rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--primary);
+  background: var(--primary-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.storefront-active-pill > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.storefront-active-x {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-light);
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.storefront-active-pill:hover .storefront-active-x {
+  color: var(--text);
+}
+
+.storefront-active-clear {
+  min-height: 36px;
+  padding: 0.3rem 0.6rem;
+  border: 0;
+  background: none;
+  color: var(--text-light);
+  font: inherit;
+  font-size: 0.88rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.storefront-active-pill:focus-visible,
+.storefront-active-clear:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* No results: message, browse chips, fallback cards, custom-order link. */
+.storefront-catalogue .storefront-empty {
+  padding: 2rem 1.25rem 1.25rem;
+}
+
+.storefront-catalogue .storefront-empty i {
+  font-size: 2.2rem;
+  margin-bottom: 0.75rem;
+}
+
+.storefront-catalogue .storefront-empty .storefront-empty-message {
+  font-size: 1.1rem;
+  color: var(--text);
+}
+
+.storefront-catalogue .storefront-empty .storefront-empty-label {
+  margin: 1.25rem 0 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-light);
+}
+
+.storefront-browse {
+  position: relative;
+  z-index: 1;
+}
+
+.storefront-custom-order {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem 1rem 0.5rem;
+  text-align: center;
+  color: var(--text-light);
+}
+
+.storefront-custom-order p {
+  margin: 0;
+}
+
+.storefront-custom-order-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .storefront-more-row {
@@ -6592,6 +6711,7 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 .storefront-featured[hidden],
 .storefront-tools[hidden],
 .storefront-chips[hidden],
+.storefront-active[hidden],
 .storefront-more-row [hidden] {
   display: none !important;
 }
@@ -6637,6 +6757,15 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 
   .storefront-chips::-webkit-scrollbar {
     display: none;
+  }
+
+  /* Inside the no-results box the browse chips wrap instead of scrolling. */
+  .storefront-chips.storefront-browse {
+    flex-wrap: wrap;
+    justify-content: center;
+    overflow: visible;
+    margin: 0;
+    padding: 0;
   }
 }
 

@@ -30,7 +30,7 @@ than pages.
 | 2 | Storefront on index.html | **Done**, commit a26777d (remaining 2b items moved to Phases 4/5) |
 | 3 | Product detail page | **Done**, commit e5b2582. See 3a |
 | 4a | Header, header search, URL state, menu.html redirect | **Done**, commit e04835d; keyed-grid fix after it (SW v32). See 4a below |
-| 4b | Search quality (matching, ranking, snippets, no-results) | Not started |
+| 4b | Search quality (matching, ranking, snippets, no-results) | **Built, awaiting owner test/commit** (SW v33). See 4b below |
 | 4c | Specials data + Specials chip + specials.html redirect | Not started |
 | 5 | Merchandising rows: related products + Specials row | Not started |
 | 6 | Efficiency and delivery | Not started |
@@ -46,6 +46,48 @@ SW_VERSION to v28, v29, v30.
 search quality, 4c specials. The specials.html redirect moved from 4a to 4c,
 because its target (`?view=specials`) only works once the Specials chip
 exists. Stop for approval after each.
+
+### 4b. Phase 4b: what was built (uncommitted)
+Files: scripts/script.js, styles/style.css, styles/product-card.css,
+index.html, service-worker.js (v32 → v33), this file. No admin files, no
+SQL, no storage keys added or removed.
+- **Matcher** (TBStorefront): per-field folded text (title, category, each
+  tag, description with a folded→original index map). Every token must
+  match. Word-prefix at any length; mid-word substring only for tokens of 4+
+  chars. Score per token: 1 title prefix, 2 title substring, 3 tag/category,
+  4 description; rows sorted by total, ties keep display_order. The
+  acceptance cases pass against mock data ("pe" none, "cho" brownie, "cake"
+  vanilla → cupcake → cheesecake, "creme" = "crème").
+- **Snippet**: `p.product-card-snippet` after the title, built with
+  textContent + `<mark>`, only when a token matched in the description
+  alone. It hides the card's `.product-card-desc` (CSS sibling rule) and
+  stays on the compact phone card (2-line clamp). Cards are cached, so
+  `applySnippet` sets/removes it on every render.
+- **Count**: "N products" / "N result(s) for 'q'".
+- **Active filters**: `[data-storefront-active]` pills (query ×, category ×,
+  "Clear all" when both). Category removal pushes; query removal replaces.
+- **No results**: `reconcileCards` takes `{before, after}` extra nodes. Grid
+  = message box (with "Browse a category" chips that **clear the query** and
+  set the category; owner-approved) → up to 4 fallback cards as direct grid
+  children (featured-linked first via the now top-level
+  `readFeaturedMenuIds`, then display_order, limited to the active category) →
+  "Ask about a custom order" wa.me link pre-filled with the query (same tab,
+  per 4dcf773).
+- **Chips sorted by count** (then label), per spec.
+- **Catalogue grid uses `auto-fill`** (storefront block only), so one or two
+  results keep card width instead of stretching across the row (an
+  `auto-fit` problem from before 4b, which search made common).
+- **`search_no_results` analytics** (owner addition): `trackSiteEvent`
+  with `metadata: {query, category}`. Fires after the query settles
+  (1200ms), immediately on submit, on a fresh view with `?q=`, and as a flush
+  when the field is cleared, the category changes, the view changes or the
+  tab is hidden. Deduped per query+category per storefront view, so
+  returning to the view (e.g. Back from another page) can log it again. **`log_site_event` stores metadata
+  unclamped**, so the client clamps: control chars stripped, whitespace
+  collapsed, 100 chars max, no trailing lone surrogate. Not shown in the
+  admin stats (would need admin.js + SQL). Query it in Supabase:
+  `select metadata->>'query', count(*) from site_events where
+  event_name='search_no_results' group by 1 order by 2 desc;`
 
 ### 4a. Phase 4a: what was built (commit e04835d, plus the keyed-grid fix)
 Files: index.html, menu.html, specials.html, order.html, product.html,
@@ -551,9 +593,9 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v32** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v33** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
-  v32 = the 4a keyed-grid fix).
+  v32 = the 4a keyed-grid fix, v33 = Phase 4b).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -725,7 +767,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v32 after the 4a keyed-grid fix) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v33 after Phase 4b) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the scripts (including admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
@@ -737,7 +779,8 @@ image files (section 7).
 `trackSiteEvent(name, options)` (≈866) and `trackCurrentPageView` (≈903) fire
 on every load. Since Phase 4a `menu_view` fires from TBStorefront, once per
 storefront view (menu.html is a redirect). The admin "Menu views" stat
-(admin.js ≈1252) reads it.
+(admin.js ≈1252) reads it. Since Phase 4b `search_no_results` (metadata
+`{query, category}`) logs failed searches; no admin view yet.
 
 ---
 

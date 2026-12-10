@@ -868,6 +868,40 @@ html[data-overlay-ready="0"] .product-card-cta {
   }
 }
 
+/* ---------- Search snippet (storefront, description matches only) ----------
+   Built by TBStorefront with a <mark> around the hit. Unlike the description
+   it stays on the compact phone card, clamped to two lines. */
+.product-card-snippet {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--tb-product-desc);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+/* The snippet already shows the relevant part of the description. */
+.product-card-snippet ~ .product-card-desc {
+  display: none;
+}
+
+html:not([data-theme="dark"]) .product-card-snippet {
+  color: var(--text-light);
+}
+
+.product-card-snippet mark {
+  background: color-mix(in srgb, var(--primary) 28%, transparent);
+  color: inherit;
+  font-weight: 700;
+  padding: 0 0.1em;
+}
+
 /* ---------- Compact card: storefront catalogue grid on phones ----------
    Two columns (grid set in style.css, "Storefront" block). Each card is about
    175px wide, so it shows image, title and price only, and the image is
@@ -941,6 +975,12 @@ html[data-overlay-ready="0"] .product-card-cta {
     line-height: 1.22;
     letter-spacing: -0.01em;
     min-height: calc(2 * 1.22em); /* two lines, so prices line up across a row */
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-snippet {
+    font-size: 0.78rem;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   /* !important: script.js injects a mobile line-clamp rule with !important. */

@@ -2329,6 +2329,23 @@ function readMenuItemsSnapshot() {
   return [];
 }
 
+// Menu item ids the featured row points at, from the featured cache (no
+// request). Used to put featured items first in suggestions and fallbacks.
+function readFeaturedMenuIds() {
+  try {
+    const parsed = JSON.parse(
+      localStorage.getItem(`${API_ENDPOINTS.FEATURED}_data`) || "null",
+    );
+    if (!parsed || !Array.isArray(parsed.data)) return [];
+    return normalizeFeaturedItems(parsed.data)
+      .filter(isFeaturedActive)
+      .map((item) => normalizeItemId(item.menu_item_id))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 // Featured rows have no price of their own: take price and product link from
 // the menu item they point at (menu_item_id), else from an exact title match.
 // Unmatched featured items stay view-only, with no price and no link.
@@ -2637,11 +2654,21 @@ window.TBStorefront = (function createStorefront() {
   const PAGE_SIZE = 24;
   const URL_DEBOUNCE_MS = 300;
   const ALL = "all";
+  // Search rules (REFACTOR_PLAN "Search: matching"): every token must match;
+  // word-prefix at any length, mid-word substring only from 4 characters.
+  const SUBSTRING_MIN_LENGTH = 4;
+  const SNIPPET_BEFORE = 40;
+  const SNIPPET_AFTER = 60;
+  const FALLBACK_LIMIT = 4;
+  // search_no_results: logged once the query has settled, not per keystroke.
+  const NO_RESULTS_SETTLE_MS = 1200;
+  const NO_RESULTS_QUERY_MAX = 100;
+  const COMBINING_MARKS = /[̀-ͯ]/g;
 
   const state = {
     container: null,
     signature: "",
-    entries: [], // { item, haystack, categoryKey }
+    entries: [], // { item, order, title, categoryKey, tags, description }
     categories: [], // { key, label, count }
     category: ALL,
     query: "",
@@ -2649,16 +2676,51 @@ window.TBStorefront = (function createStorefront() {
     viewContainer: null, // grid whose page view was set up (URL, menu_view)
     scrolledForQuery: false,
     cards: new Map(), // card key -> card element, for the current data
+    loggedNoResults: new Set(), // queries already logged in this page view
   };
   let urlTimer = null;
+  let noResultsTimer = null;
+  let noResultsPath = "";
 
   // Lowercase and strip accents, so "creme" finds "Crème".
   function fold(value) {
     let text = toSafeString(value).toLowerCase();
     try {
-      text = text.normalize("NFD").replace(/[̀-ͯ]/g, "");
+      text = text.normalize("NFD").replace(COMBINING_MARKS, "");
     } catch {}
     return text.replace(/\s+/g, " ").trim();
+  }
+
+  // Same folding, one character at a time, remembering where each folded
+  // character came from. Used for descriptions, so a snippet can be cut from
+  // the original text (accents intact) around a match found in folded text.
+  function foldWithMap(value) {
+    const source = toSafeString(value);
+    let text = "";
+    const map = [];
+    let pendingSpace = false;
+    for (let i = 0; i < source.length; i += 1) {
+      const ch = source[i];
+      if (/\s/.test(ch)) {
+        pendingSpace = text.length > 0;
+        continue;
+      }
+      let piece = ch.toLowerCase();
+      try {
+        piece = piece.normalize("NFD").replace(COMBINING_MARKS, "");
+      } catch {}
+      if (!piece) continue;
+      if (pendingSpace) {
+        text += " ";
+        map.push(i - 1);
+        pendingSpace = false;
+      }
+      for (let k = 0; k < piece.length; k += 1) {
+        text += piece[k];
+        map.push(i);
+      }
+    }
+    return { source, text, map };
   }
 
   function labelForCategory(raw) {
@@ -2672,16 +2734,16 @@ window.TBStorefront = (function createStorefront() {
   }
 
   function buildEntries(items) {
-    return items.map((item) => {
-      const tags = Array.isArray(item.tags) ? item.tags.join(" ") : "";
-      return {
-        item,
-        haystack: fold(
-          `${item.title} ${item.description} ${item.category} ${tags}`,
-        ),
-        categoryKey: fold(item.category),
-      };
-    });
+    return items.map((item, order) => ({
+      item,
+      order,
+      title: fold(item.title),
+      categoryKey: fold(item.category),
+      tags: Array.isArray(item.tags)
+        ? item.tags.map(fold).filter(Boolean)
+        : [],
+      description: foldWithMap(item.description),
+    }));
   }
 
   // Chip list comes from the data: the owner adds categories in the admin panel.
@@ -2700,20 +2762,145 @@ window.TBStorefront = (function createStorefront() {
         });
       }
     });
-    return Array.from(byKey.values()).sort((a, b) =>
-      a.label.localeCompare(b.label),
+    // Biggest categories first; equal counts alphabetically.
+    return Array.from(byKey.values()).sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label),
     );
   }
 
+  // ---------- Matching and ranking ----------
+  // A word starts at the start of a field or after anything that is not a
+  // letter or digit. No \p{L}: older browsers cannot parse it.
+  function isWordChar(ch) {
+    if (!ch) return false;
+    if ((ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9")) return true;
+    return ch > "\u007f" && ch.toLowerCase() !== ch.toUpperCase();
+  }
+
+  // "prefix" if the token starts a word in the folded field, else
+  // "substring" (4+ characters only), else null.
+  function matchField(text, token) {
+    if (!text) return null;
+    let firstIndex = -1;
+    let index = text.indexOf(token);
+    while (index !== -1) {
+      if (index === 0 || !isWordChar(text[index - 1])) {
+        return { kind: "prefix", index };
+      }
+      if (firstIndex === -1) firstIndex = index;
+      index = text.indexOf(token, index + 1);
+    }
+    if (firstIndex !== -1 && token.length >= SUBSTRING_MIN_LENGTH) {
+      return { kind: "substring", index: firstIndex };
+    }
+    return null;
+  }
+
+  // Each token scores its best field: 1 title word-prefix, 2 title
+  // substring, 3 tag or category, 4 description. Lower total ranks higher.
+  // A token found only in the description earns the card a snippet.
+  function matchEntry(entry, tokens) {
+    let score = 0;
+    let hit = null;
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      const inTitle = matchField(entry.title, token);
+      if (inTitle) {
+        score += inTitle.kind === "prefix" ? 1 : 2;
+        continue;
+      }
+      if (
+        matchField(entry.categoryKey, token) ||
+        entry.tags.some((tag) => matchField(tag, token))
+      ) {
+        score += 3;
+        continue;
+      }
+      const inDescription = matchField(entry.description.text, token);
+      if (!inDescription) return null; // every token must match
+      score += 4;
+      if (!hit) hit = { index: inDescription.index, length: token.length };
+    }
+    return { score, hit };
+  }
+
+  function getQueryTokens() {
+    return fold(state.query).split(" ").filter(Boolean);
+  }
+
+  // Rows for the grid: { item, entry, hit }. Ties keep the owner's order.
   function getFiltered() {
-    const tokens = fold(state.query).split(" ").filter(Boolean);
-    return state.entries
-      .filter(
-        (entry) =>
-          (state.category === ALL || entry.categoryKey === state.category) &&
-          tokens.every((token) => entry.haystack.includes(token)),
-      )
-      .map((entry) => entry.item);
+    const tokens = getQueryTokens();
+    const inCategory = state.entries.filter(
+      (entry) => state.category === ALL || entry.categoryKey === state.category,
+    );
+    if (tokens.length === 0) {
+      return inCategory.map((entry) => ({ item: entry.item, entry, hit: null }));
+    }
+    const rows = [];
+    inCategory.forEach((entry) => {
+      const match = matchEntry(entry, tokens);
+      if (match) {
+        rows.push({ item: entry.item, entry, hit: match.hit, score: match.score });
+      }
+    });
+    rows.sort((a, b) => a.score - b.score || a.entry.order - b.entry.order);
+    return rows;
+  }
+
+  // ---------- Snippets (description matches only) ----------
+  function buildSnippet(entry, hit) {
+    const { source, map } = entry.description;
+    const start = map[hit.index];
+    let end = map[hit.index + hit.length - 1] + 1;
+    // Keep accents that were separate combining marks with the hit.
+    while (end < source.length && /[̀-ͯ]/.test(source[end])) end += 1;
+
+    let from = Math.max(0, start - SNIPPET_BEFORE);
+    if (from > 0) {
+      const space = source.indexOf(" ", from);
+      if (space !== -1 && space < start) from = space + 1;
+    }
+    let to = Math.min(source.length, end + SNIPPET_AFTER);
+    if (to < source.length) {
+      const space = source.lastIndexOf(" ", to);
+      if (space > end) to = space;
+    }
+
+    const snippet = document.createElement("p");
+    snippet.className = "product-card-snippet";
+    snippet.dataset.snippetKey = `${hit.index}:${hit.length}`;
+    const mark = document.createElement("mark");
+    mark.textContent = source.slice(start, end);
+    snippet.append(
+      document.createTextNode(
+        `${from > 0 ? "…" : ""}${source.slice(from, start)}`,
+      ),
+      mark,
+      document.createTextNode(
+        `${source.slice(end, to)}${to < source.length ? "…" : ""}`,
+      ),
+    );
+    return snippet;
+  }
+
+  // Cards are reused across renders, so the snippet is set or removed on
+  // every render to match the current query.
+  function applySnippet(card, row) {
+    const existing = card.querySelector(".product-card-snippet");
+    if (!row.hit || !row.entry) {
+      existing?.remove();
+      return;
+    }
+    const key = `${row.hit.index}:${row.hit.length}`;
+    if (existing && existing.dataset.snippetKey === key) return;
+    const snippet = buildSnippet(row.entry, row.hit);
+    if (existing) {
+      existing.replaceWith(snippet);
+      return;
+    }
+    const title = card.querySelector(".product-card-title");
+    if (title) title.after(snippet);
   }
 
   function getSection() {
@@ -2759,26 +2946,105 @@ window.TBStorefront = (function createStorefront() {
       });
   }
 
-  function buildNoResults() {
+  // ---------- No results ----------
+  // Message, then categories to browse, then a few products to fall back on,
+  // then a WhatsApp link: a failed search at a bakery is often a custom order.
+  function buildNoResults(query) {
     const box = document.createElement("div");
     box.className = "empty-state storefront-empty";
     const icon = document.createElement("i");
     icon.className = "fas fa-search";
     icon.setAttribute("aria-hidden", "true");
     const message = document.createElement("p");
-    const query = state.query.trim();
+    message.className = "storefront-empty-message";
     message.textContent = query
-      ? `No products match "${query}".`
+      ? `No products match '${query}'.`
       : "No products in this category right now.";
-    const clear = document.createElement("button");
-    clear.type = "button";
-    clear.className = "btn btn-secondary storefront-clear";
-    clear.dataset.storefrontClear = "true";
-    clear.textContent = "Show all products";
-    box.append(icon, message, clear);
+    box.append(icon, message);
+
+    if (state.categories.length >= 2) {
+      // These chips start a fresh browse: they clear the search and pick the
+      // category (keeping the query would usually give no results again).
+      const label = document.createElement("p");
+      label.className = "storefront-empty-label";
+      label.textContent = "Browse a category";
+      const chips = document.createElement("div");
+      chips.className = "storefront-chips storefront-browse";
+      chips.setAttribute("role", "group");
+      chips.setAttribute("aria-label", "Browse a category");
+      const makeChip = (key, text) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "storefront-chip";
+        chip.dataset.storefrontBrowse = key;
+        chip.textContent = text;
+        return chip;
+      };
+      chips.appendChild(makeChip(ALL, "All products"));
+      state.categories.forEach(({ key, label: text }) => {
+        chips.appendChild(makeChip(key, text));
+      });
+      box.append(label, chips);
+    } else {
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "btn btn-secondary storefront-clear";
+      clear.dataset.storefrontClear = "true";
+      clear.textContent = "Show all products";
+      box.appendChild(clear);
+    }
+
+    const suggestions = document.createElement("p");
+    suggestions.className = "storefront-empty-label";
+    suggestions.textContent = "You might like";
+    box.appendChild(suggestions);
     return box;
   }
 
+  function buildCustomOrderPrompt(query) {
+    const box = document.createElement("div");
+    box.className = "storefront-custom-order";
+    const text = document.createElement("p");
+    text.textContent = "Can't find what you're looking for? We bake to order.";
+    const link = document.createElement("a");
+    link.className = "btn btn-secondary storefront-custom-order-link";
+    const message = `Hi Toke Bakes, I'm looking for "${query}". Can you make it?`;
+    link.href = `https://wa.me/${BUSINESS_PHONE_WAME}?text=${encodeURIComponent(
+      message,
+    )}`;
+    const icon = document.createElement("i");
+    icon.className = "fab fa-whatsapp";
+    icon.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.textContent = "Ask about a custom order";
+    link.append(icon, label);
+    box.append(text, link);
+    return box;
+  }
+
+  // Featured items first, then the owner's order; from the active category
+  // if there is one.
+  function getFallbackRows() {
+    const pool = state.entries.filter(
+      (entry) => state.category === ALL || entry.categoryKey === state.category,
+    );
+    const byId = new Map();
+    pool.forEach((entry) => {
+      const id = normalizeItemId(entry.item.id);
+      if (id) byId.set(id, entry);
+    });
+    const picked = [];
+    const add = (entry) => {
+      if (!entry || picked.length >= FALLBACK_LIMIT) return;
+      if (picked.includes(entry)) return;
+      picked.push(entry);
+    };
+    readFeaturedMenuIds().forEach((id) => add(byId.get(id)));
+    pool.forEach(add);
+    return picked.map((entry) => ({ item: entry.item, entry, hit: null }));
+  }
+
+  // ---------- Count, active filters, "Show more" ----------
   function updateFooter(filteredCount) {
     const section = getSection();
     if (!section) return;
@@ -2792,11 +3058,65 @@ window.TBStorefront = (function createStorefront() {
     const status = section.querySelector("[data-storefront-status]");
     if (status) {
       const query = state.query.trim();
-      const noun = filteredCount === 1 ? "product" : "products";
-      status.textContent = query
-        ? `${filteredCount} ${noun} found for "${query}"`
-        : `${filteredCount} ${noun}`;
+      if (query) {
+        const noun = filteredCount === 1 ? "result" : "results";
+        status.textContent = `${filteredCount} ${noun} for '${query}'`;
+      } else {
+        const noun = filteredCount === 1 ? "product" : "products";
+        status.textContent = `${filteredCount} ${noun}`;
+      }
     }
+  }
+
+  // Removable pills for the query and the category. Search and category
+  // combine, so each can be dropped on its own.
+  function renderActiveFilters() {
+    const box = getSection()?.querySelector("[data-storefront-active]");
+    if (!box) return;
+    const query = state.query.trim();
+    const category =
+      state.category === ALL
+        ? null
+        : state.categories.find(({ key }) => key === state.category) || null;
+    if (!query && !category) {
+      box.replaceChildren();
+      box.hidden = true;
+      return;
+    }
+    const makePill = (kind, text, ariaLabel) => {
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "storefront-active-pill";
+      pill.dataset.storefrontRemove = kind;
+      pill.setAttribute("aria-label", ariaLabel);
+      const label = document.createElement("span");
+      label.textContent = text;
+      const cross = document.createElement("span");
+      cross.className = "storefront-active-x";
+      cross.setAttribute("aria-hidden", "true");
+      cross.textContent = "×";
+      pill.append(label, cross);
+      return pill;
+    };
+    const pills = [];
+    if (query) {
+      pills.push(makePill("query", `'${query}'`, `Remove search '${query}'`));
+    }
+    if (category) {
+      pills.push(
+        makePill("category", category.label, `Remove category ${category.label}`),
+      );
+    }
+    if (query && category) {
+      const clearAll = document.createElement("button");
+      clearAll.type = "button";
+      clearAll.className = "storefront-active-clear";
+      clearAll.dataset.storefrontClear = "true";
+      clearAll.textContent = "Clear all";
+      pills.push(clearAll);
+    }
+    box.replaceChildren(...pills);
+    box.hidden = false;
   }
 
   // ---------- Keyed grid update ----------
@@ -2812,17 +3132,21 @@ window.TBStorefront = (function createStorefront() {
     return count === 1 ? base : `${base}#${count}`;
   }
 
-  function reconcileCards(container, items) {
+  // rows: { item, entry, hit }. extras.before / extras.after are non-card
+  // nodes placed around the cards (the no-results message and footer).
+  function reconcileCards(container, rows, extras = {}) {
     const seen = new Map();
-    const wanted = items.map((item, index) => {
-      const key = cardKeyFor(item, seen);
+    const cards = rows.map((row, index) => {
+      const key = cardKeyFor(row.item, seen);
       let card = state.cards.get(key);
       if (!card) {
-        card = renderProductCard(item, "menu", index);
+        card = renderProductCard(row.item, "menu", index);
         state.cards.set(key, card);
       }
+      applySnippet(card, row);
       return card;
     });
+    const wanted = [...(extras.before || []), ...cards, ...(extras.after || [])];
     const wantedSet = new Set(wanted);
     // Drop cards that left the results, plus any loading/empty state.
     Array.from(container.childNodes).forEach((node) => {
@@ -2831,19 +3155,19 @@ window.TBStorefront = (function createStorefront() {
     // A card already on screen must not replay its entry animation if it has
     // to move (re-inserting a node restarts CSS animations). Cards coming
     // (back) into the results animate in as usual.
-    wanted.forEach((card) => {
+    cards.forEach((card) => {
       if (card.parentNode === container) card.dataset.tbSettled = "true";
       else delete card.dataset.tbSettled;
     });
     // Walk the wanted order; touch the DOM only where it differs. When the
     // kept cards are already in order (plain filtering) none of them moves.
     let cursor = container.firstElementChild;
-    wanted.forEach((card) => {
-      if (card === cursor) {
+    wanted.forEach((node) => {
+      if (node === cursor) {
         cursor = cursor.nextElementSibling;
         return;
       }
-      container.insertBefore(card, cursor);
+      container.insertBefore(node, cursor);
     });
     schedulePostRenderEnhancements();
   }
@@ -2853,11 +3177,59 @@ window.TBStorefront = (function createStorefront() {
     if (!container || !container.isConnected) return;
     const filtered = getFiltered();
     if (filtered.length === 0) {
-      container.replaceChildren(buildNoResults());
+      const query = state.query.trim();
+      reconcileCards(container, getFallbackRows(), {
+        before: [buildNoResults(query)],
+        after: query ? [buildCustomOrderPrompt(query)] : [],
+      });
     } else {
       reconcileCards(container, filtered.slice(0, state.visibleCount));
     }
     updateFooter(filtered.length);
+    renderActiveFilters();
+  }
+
+  // ---------- search_no_results analytics ----------
+  // What shoppers searched for and didn't find tells the owner what to add.
+  // Logged once the query settles (or on submit), once per query per page
+  // view. log_site_event stores metadata as-is, so the text is clamped here.
+  function clampQueryForLog(query) {
+    return toSafeString(query)
+      .replace(/[\u0000-\u001f\u007f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, NO_RESULTS_QUERY_MAX)
+      .replace(/[\ud800-\udbff]$/, ""); // never send half a surrogate pair
+  }
+
+  function logNoResultsNow() {
+    clearTimeout(noResultsTimer);
+    noResultsTimer = null;
+    if (state.entries.length === 0) return;
+    const query = clampQueryForLog(state.query);
+    if (query.length < 2) return;
+    if (getFiltered().length > 0) return;
+    const category = state.category === ALL ? null : state.category;
+    const key = `${fold(query)}|${category || ""}`;
+    if (state.loggedNoResults.has(key)) return;
+    state.loggedNoResults.add(key);
+    if (typeof trackSiteEvent !== "function") return;
+    trackSiteEvent("search_no_results", {
+      pagePath: noResultsPath || window.location.pathname,
+      metadata: { query, category },
+    });
+  }
+
+  function scheduleNoResultsLog() {
+    clearTimeout(noResultsTimer);
+    noResultsTimer = null;
+    if (!state.query.trim()) return;
+    noResultsPath = toSafeString(window.location.pathname, "/") || "/";
+    noResultsTimer = setTimeout(logNoResultsNow, NO_RESULTS_SETTLE_MS);
+  }
+
+  function flushNoResultsLog() {
+    if (noResultsTimer) logNoResultsNow();
   }
 
   function showMore() {
@@ -2983,6 +3355,8 @@ window.TBStorefront = (function createStorefront() {
 
   function applyQuery(value) {
     const wasEmpty = !state.query.trim();
+    // Clearing the field right after a failed search still counts it.
+    if (!value.trim()) flushNoResultsLog();
     state.query = value;
     state.visibleCount = PAGE_SIZE;
     if (hasData()) render();
@@ -2993,6 +3367,7 @@ window.TBStorefront = (function createStorefront() {
       revealCatalogue();
     }
     scheduleUrlReplace();
+    scheduleNoResultsLog();
   }
 
   // Filters for a new storefront view (cold load or SPA navigation): text the
@@ -3031,7 +3406,10 @@ window.TBStorefront = (function createStorefront() {
       }
     }
     if (isFreshView) {
-      // Fresh page (cold load or SPA navigation to the storefront).
+      // Fresh page (cold load or SPA navigation to the storefront). A search
+      // still waiting to be logged belongs to the previous view.
+      flushNoResultsLog();
+      state.loggedNoResults = new Set();
       state.viewContainer = container;
       restoreFilters();
     }
@@ -3055,11 +3433,16 @@ window.TBStorefront = (function createStorefront() {
     renderChips();
     render();
     // menu_view: once per storefront page view, never on silent refreshes.
-    if (isFreshView) trackMenuView();
+    if (isFreshView) {
+      trackMenuView();
+      // A link like index.html?q=xyz is a search too.
+      scheduleNoResultsLog();
+    }
   }
 
   // Called when the loader replaces the grid with an empty or error state.
   function clear(container) {
+    flushNoResultsLog();
     if (container && container !== state.container) {
       state.container = container;
     }
@@ -3072,6 +3455,11 @@ window.TBStorefront = (function createStorefront() {
     if (more) more.hidden = true;
     const status = getSection()?.querySelector("[data-storefront-status]");
     if (status) status.textContent = "";
+    const active = getSection()?.querySelector("[data-storefront-active]");
+    if (active) {
+      active.replaceChildren();
+      active.hidden = true;
+    }
   }
 
   function isLive() {
@@ -3095,6 +3483,7 @@ window.TBStorefront = (function createStorefront() {
     if (input) input.blur();
     if (isStorefrontPage()) {
       writeUrl("replace");
+      logNoResultsNow();
       return;
     }
     const target = query
@@ -3123,29 +3512,75 @@ window.TBStorefront = (function createStorefront() {
     if (!hasData()) return;
     const chip = event.target.closest?.("[data-storefront-category]");
     if (chip) {
+      flushNoResultsLog();
       state.category = chip.dataset.storefrontCategory || ALL;
       state.visibleCount = PAGE_SIZE;
       syncChipPressedState();
       render();
       writeUrl("push");
+      scheduleNoResultsLog();
       return;
     }
     if (event.target.closest?.("[data-storefront-more]")) {
       showMore();
       return;
     }
-    if (event.target.closest?.("[data-storefront-clear]")) {
+    // No-results "Browse a category": a fresh browse, so the search goes.
+    const browse = event.target.closest?.("[data-storefront-browse]");
+    if (browse) {
+      const key = browse.dataset.storefrontBrowse || ALL;
+      flushNoResultsLog();
       resetFilters();
       state.scrolledForQuery = false;
-      const input = getHeaderInput();
-      if (input) {
-        input.value = "";
-        syncClearButton(input);
+      state.category = state.categories.some((c) => c.key === key) ? key : ALL;
+      clearHeaderInput();
+      syncChipPressedState();
+      render();
+      writeUrl("push");
+      return;
+    }
+    // Active-filter pills: drop one filter, keep the other.
+    const remove = event.target.closest?.("[data-storefront-remove]");
+    if (remove) {
+      if (remove.dataset.storefrontRemove === "category") {
+        flushNoResultsLog();
+        state.category = ALL;
+        state.visibleCount = PAGE_SIZE;
+        syncChipPressedState();
+        render();
+        writeUrl("push");
+      } else {
+        clearHeaderInput();
+        applyQuery("");
+        writeUrl("replace");
       }
+      // The pill is gone; keep keyboard focus in the filter row if possible.
+      getSection()?.querySelector("[data-storefront-active] button")?.focus();
+      return;
+    }
+    if (event.target.closest?.("[data-storefront-clear]")) {
+      flushNoResultsLog();
+      resetFilters();
+      state.scrolledForQuery = false;
+      clearHeaderInput();
       syncChipPressedState();
       render();
       writeUrl("replace");
     }
+  });
+
+  function clearHeaderInput() {
+    const input = getHeaderInput();
+    if (input) {
+      input.value = "";
+      syncClearButton(input);
+    }
+  }
+
+  // Closing or hiding the tab right after a failed search still logs it
+  // (trackSiteEvent uses keepalive).
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushNoResultsLog();
   });
 
   // Back/Forward between filter states of the storefront: re-filter in place.
@@ -3170,6 +3605,7 @@ window.TBStorefront = (function createStorefront() {
     }
     syncChipPressedState();
     render();
+    scheduleNoResultsLog();
   });
 
   return { setItems, clear, labelForCategory };
@@ -3293,21 +3729,6 @@ window.TBProductPage = (function createProductPage() {
   async function loadMenuGroups(id, forceRefresh) {
     await getMenuOptionMap(forceRefresh);
     return getOptionsForMenuItem(id);
-  }
-
-  function readFeaturedMenuIds() {
-    try {
-      const parsed = JSON.parse(
-        localStorage.getItem(`${API_ENDPOINTS.FEATURED}_data`) || "null",
-      );
-      if (!parsed || !Array.isArray(parsed.data)) return [];
-      return normalizeFeaturedItems(parsed.data)
-        .filter(isFeaturedActive)
-        .map((item) => normalizeItemId(item.menu_item_id))
-        .filter(Boolean);
-    } catch {
-      return [];
-    }
   }
 
   // Featured items first, then the owner's display order. Capped at 4.
