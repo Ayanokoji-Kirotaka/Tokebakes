@@ -71,6 +71,13 @@
   perspective: 1800px;
 }
 
+/* Storefront filtering keeps cards that stay in the results; if one has to
+   move, re-inserting it would restart the entry animation (a flicker).
+   The keyed grid update in script.js marks such cards as settled. */
+.product-card[data-tb-settled="true"] {
+  animation: none;
+}
+
 [data-theme="dark"] .product-card {
   --tb-card-shell-top: rgba(255, 255, 255, 0.09);
   --tb-card-frame-top: rgba(255, 255, 255, 0.1);

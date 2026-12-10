@@ -2648,6 +2648,7 @@ window.TBStorefront = (function createStorefront() {
     visibleCount: PAGE_SIZE,
     viewContainer: null, // grid whose page view was set up (URL, menu_view)
     scrolledForQuery: false,
+    cards: new Map(), // card key -> card element, for the current data
   };
   let urlTimer = null;
 
@@ -2798,6 +2799,55 @@ window.TBStorefront = (function createStorefront() {
     }
   }
 
+  // ---------- Keyed grid update ----------
+  // Filtering must not churn the grid: a card that stays in the results keeps
+  // its element (no re-creation, no replayed entry animation). Cards that
+  // dropped out are removed, and only genuinely new ones are built. Built
+  // cards are cached by product id until the data itself changes.
+  function cardKeyFor(item, seen) {
+    const base =
+      normalizeItemId(item?.id) || `title:${toSafeString(item?.title)}`;
+    const count = (seen.get(base) || 0) + 1;
+    seen.set(base, count);
+    return count === 1 ? base : `${base}#${count}`;
+  }
+
+  function reconcileCards(container, items) {
+    const seen = new Map();
+    const wanted = items.map((item, index) => {
+      const key = cardKeyFor(item, seen);
+      let card = state.cards.get(key);
+      if (!card) {
+        card = renderProductCard(item, "menu", index);
+        state.cards.set(key, card);
+      }
+      return card;
+    });
+    const wantedSet = new Set(wanted);
+    // Drop cards that left the results, plus any loading/empty state.
+    Array.from(container.childNodes).forEach((node) => {
+      if (!wantedSet.has(node)) node.remove();
+    });
+    // A card already on screen must not replay its entry animation if it has
+    // to move (re-inserting a node restarts CSS animations). Cards coming
+    // (back) into the results animate in as usual.
+    wanted.forEach((card) => {
+      if (card.parentNode === container) card.dataset.tbSettled = "true";
+      else delete card.dataset.tbSettled;
+    });
+    // Walk the wanted order; touch the DOM only where it differs. When the
+    // kept cards are already in order (plain filtering) none of them moves.
+    let cursor = container.firstElementChild;
+    wanted.forEach((card) => {
+      if (card === cursor) {
+        cursor = cursor.nextElementSibling;
+        return;
+      }
+      container.insertBefore(card, cursor);
+    });
+    schedulePostRenderEnhancements();
+  }
+
   function render() {
     const container = state.container;
     if (!container || !container.isConnected) return;
@@ -2805,11 +2855,7 @@ window.TBStorefront = (function createStorefront() {
     if (filtered.length === 0) {
       container.replaceChildren(buildNoResults());
     } else {
-      renderProductCards(
-        container,
-        filtered.slice(0, state.visibleCount),
-        "menu",
-      );
+      reconcileCards(container, filtered.slice(0, state.visibleCount));
     }
     updateFooter(filtered.length);
   }
@@ -2820,13 +2866,8 @@ window.TBStorefront = (function createStorefront() {
     const filtered = getFiltered();
     const start = state.visibleCount;
     state.visibleCount += PAGE_SIZE;
-    const fragment = document.createDocumentFragment();
-    filtered.slice(start, state.visibleCount).forEach((item, offset) => {
-      fragment.appendChild(renderProductCard(item, "menu", start + offset));
-    });
-    const firstNew = fragment.firstElementChild;
-    container.appendChild(fragment);
-    schedulePostRenderEnhancements();
+    reconcileCards(container, filtered.slice(0, state.visibleCount));
+    const firstNew = container.children[start] || null;
     updateFooter(filtered.length);
     // Keep keyboard users in place: the button may have just been hidden.
     if (firstNew && typeof firstNew.focus === "function") {
@@ -2994,6 +3035,10 @@ window.TBStorefront = (function createStorefront() {
       state.viewContainer = container;
       restoreFilters();
     }
+    if (isNewContainer || signature !== state.signature) {
+      // New grid or changed data: cached cards would show stale content.
+      state.cards = new Map();
+    }
     state.container = container;
     state.signature = signature;
     state.entries = buildEntries(items);
@@ -3021,6 +3066,7 @@ window.TBStorefront = (function createStorefront() {
     state.signature = "";
     state.entries = [];
     state.categories = [];
+    state.cards = new Map();
     setTools(false);
     const more = getSection()?.querySelector("[data-storefront-more]");
     if (more) more.hidden = true;

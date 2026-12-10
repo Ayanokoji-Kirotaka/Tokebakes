@@ -29,7 +29,7 @@ than pages.
 | 1 | One shared product card | **Done**, commit 3463636 |
 | 2 | Storefront on index.html | **Done**, commit a26777d (remaining 2b items moved to Phases 4/5) |
 | 3 | Product detail page | **Done**, commit e5b2582. See 3a |
-| 4a | Header, header search, URL state, menu.html redirect | **Built, awaiting owner test + commit.** See 4a below |
+| 4a | Header, header search, URL state, menu.html redirect | **Done**, commit e04835d; keyed-grid fix after it (SW v32). See 4a below |
 | 4b | Search quality (matching, ranking, snippets, no-results) | Not started |
 | 4c | Specials data + Specials chip + specials.html redirect | Not started |
 | 5 | Merchandising rows: related products + Specials row | Not started |
@@ -47,7 +47,7 @@ search quality, 4c specials. The specials.html redirect moved from 4a to 4c,
 because its target (`?view=specials`) only works once the Specials chip
 exists. Stop for approval after each.
 
-### 4a. Phase 4a: what was built (uncommitted)
+### 4a. Phase 4a: what was built (commit e04835d, plus the keyed-grid fix)
 Files: index.html, menu.html, specials.html, order.html, product.html,
 privacy.html, terms-of-use.html, scripts/script.js, scripts/spa-manager.js,
 styles/style.css, service-worker.js (v30 → v31), sitemap.xml, this file.
@@ -82,6 +82,17 @@ No admin files, no SQL, no storage keys added or removed.
 - **menu_view** fires from TBStorefront once per storefront view, when the
   catalogue first renders; the menu.html branch in `trackCurrentPageView` is
   gone. If the catalogue fails to load, no menu_view is logged for that view.
+- **Keyed grid update (fix after e04835d, SW v31 → v32).** The grid used to
+  be rebuilt with `replaceChildren` on every keystroke, so every card was
+  re-created and replayed `tbCardEnter` (a flicker). `TBStorefront` now
+  reconciles: `state.cards` caches card elements by product id (fallback
+  `title:<title>`); a render removes only the cards that dropped out,
+  inserts only new or returning ones, and leaves kept cards in place.
+  Kept cards that must move get `data-tb-settled="true"`, which turns off
+  the entry animation (product-card.css), because re-inserting a node
+  restarts it. The cache resets when the data signature or the grid
+  element changes. "Show more" goes through the same path. 4b's ranking
+  will reorder cards; the reconciler already handles that.
 - Headless gotcha: after a smooth scroll starts, `--dump-dom` stops
   producing frames, so the test script must shim `requestAnimationFrame` with
   `setTimeout` before any SPA navigation. Use `--force-prefers-reduced-motion`
@@ -540,8 +551,9 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v31** (v25 = Phase 2, v26 = the mobile-nav
-  auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a).
+  keep the old ones. Currently **v32** (v25 = Phase 2, v26 = the mobile-nav
+  auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
+  v32 = the 4a keyed-grid fix).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -713,7 +725,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v31 after Phase 4a) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v32 after the 4a keyed-grid fix) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the scripts (including admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
