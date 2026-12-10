@@ -671,6 +671,11 @@ mini-bar driven by `cart:updated`. An availability label.
   exist yet. So:
   - **Remove the "about" block entirely.** Don't rewrite it and don't
     replace it with filler.
+  - **Its eventual replacement is a compact fact row, not prose:** three
+    items with icons (delivery area, notice required for custom cakes, how
+    to order). Blocked on the business facts. Built in Phase 8 and
+    owner-editable from the admin panel, because delivery areas and notice
+    periods change seasonally.
 - When those facts exist, the owner edits them in the admin panel; they
   are not hardcoded. Folded into Phase 8 together with the flash sale bar:
   both are owner-editable text, one piece of work.
@@ -685,8 +690,11 @@ mini-bar driven by `cart:updated`. An availability label.
   the colour in Visual A once the hero has photos and the dark wash.
 
 **Phase 8 (stub, not specified yet)**
-Owner-editable text: the business facts above and the flash sale bar,
-both owner-editable text, done as one piece of work. The owner has also
+Owner-editable text, done as one piece of work: the flash sale bar, plus
+the three-item fact row with icons that replaces the about block (delivery
+area, notice required for custom cakes, how to order; see Visual Pass,
+COPY). Both are edited by the owner in the admin panel, because delivery
+areas and notice periods change seasonally. The owner has also
 called Phase 8 "specials merge". Note that section 4 lists merging specials
 into menu_items as out of scope; settle which it is before writing this
 phase. Also unwritten: what the flash sale bar does.
