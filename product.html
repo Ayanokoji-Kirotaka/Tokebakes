@@ -308,9 +308,15 @@
       <section class="pdp-section">
         <!-- Filled by TBProductPage (scripts/script.js) from ?id= or ?special= -->
         <div id="pdp-root" aria-busy="true">
-          <div class="loading-message">
-            <div class="loading-spinner"></div>
-            <p>Loading product...</p>
+          <!-- Skeleton until script.js renders (same markup as TBProductPage showLoading). -->
+          <div class="pdp-skeleton" aria-hidden="true" data-tb-skeleton>
+            <span class="tb-skel tb-skel--media"></span>
+            <div class="pdp-skeleton-info">
+              <span class="tb-skel tb-skel--title"></span>
+              <span class="tb-skel tb-skel--line"></span>
+              <span class="tb-skel tb-skel--line"></span>
+              <span class="tb-skel tb-skel--line tb-skel--short"></span>
+            </div>
           </div>
         </div>
       </section>

@@ -1035,3 +1035,106 @@ html:not([data-theme="dark"]) .product-card-snippet {
     filter: none !important;
   }
 }
+
+/* ---------- Skeletons (Phase 6) ----------
+   Placeholder cards while a section loads (script.js buildSkeletonCards,
+   TBProductPage showLoading, and the same markup in index.html and
+   product.html). Same box as a card, theme tokens only, so every theme and
+   both modes colour them. aria-hidden in the markup. Cached data never shows
+   them. No shimmer under reduced motion. */
+.product-card-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-height: 100%;
+  padding: 1rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.tb-skel {
+  display: block;
+  border-radius: var(--radius-md);
+  background: linear-gradient(
+    90deg,
+    var(--surface-2) 0%,
+    color-mix(in srgb, var(--surface-2) 45%, var(--border)) 50%,
+    var(--surface-2) 100%
+  );
+  background-size: 200% 100%;
+  animation: tbSkelShimmer 1.4s ease-in-out infinite;
+}
+
+.tb-skel--media {
+  aspect-ratio: 4 / 4.85;
+}
+
+.tb-skel--title {
+  width: 70%;
+  height: 2rem;
+}
+
+.tb-skel--line {
+  width: 85%;
+  height: 0.95rem;
+}
+
+.tb-skel--short {
+  width: 45%;
+}
+
+@keyframes tbSkelShimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* Product page: the same two-column layout as .pdp (style.css). */
+.pdp-skeleton {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.pdp-skeleton .tb-skel--media {
+  aspect-ratio: 1 / 1;
+}
+
+.pdp-skeleton-info {
+  display: grid;
+  gap: 0.85rem;
+}
+
+@media (min-width: 900px) {
+  .pdp-skeleton {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2.5rem;
+  }
+}
+
+/* Compact catalogue card on phones (mirrors "Compact card" above). */
+@media (max-width: 768px) {
+  [data-catalogue="true"] > .product-card-skeleton {
+    gap: 0.45rem;
+    padding: 0.4rem;
+    border-radius: var(--radius-md);
+  }
+
+  [data-catalogue="true"] > .product-card-skeleton .tb-skel--media {
+    aspect-ratio: 1 / 1;
+    border-radius: calc(var(--radius-md) / 2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tb-skel {
+    animation: none;
+    background: var(--surface-2);
+  }
+}

@@ -33,7 +33,9 @@ than pages.
 | 4b | Search quality (matching, ranking, snippets, no-results) | **Done**, commit c593062 (SW v33). See 4b below |
 | 4c | Specials data + Specials chip + specials.html redirect | **Done**, commit 1dc1bf5 (SW v34). See 4c below |
 | 5 | Merchandising rows: related products + Specials row | **Done**, commit 027a01a (SW v35). See 5 below |
-| 6 | Efficiency and delivery | Not started |
+| 6a | Efficiency: gates, skeletons, loaders | **Built, awaiting owner test/commit** (SW v38). See 6a below |
+| 6b | Efficiency: admin CSS split + drop admin.js from precache | Not started |
+| 6c | Efficiency: icons, images, polling, perf mode, final metrics | Not started |
 | 7 | Conversion details | Not started |
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
 | — | Interim hero copy (outside the phases) | **Built, awaiting owner test/commit** (SW v37). See Visual Pass, COPY |
@@ -50,6 +52,62 @@ SW_VERSION to v28, v29, v30.
 search quality, 4c specials. The specials.html redirect moved from 4a to 4c,
 because its target (`?view=specials`) only works once the Specials chip
 exists. Stop for approval after each.
+
+**Phase 6 split (owner-approved, 2026-12-10):** 6a gates + skeletons +
+loaders; 6b admin CSS split (D3) + admin.js out of PRECACHE_URLS; 6c Font
+Awesome → sprite, ThemeManager interval, conservative perf mode, image hints
+offset, srcset go/no-go, final metrics. Stop for approval after each. Known
+risks: 6b, `#theme-stylesheet` loads style.css a second time after the static
+links, so admin rules moved to admin.css may lose to it (check the link order
+on admin-panel.html before moving anything); 6c, theme-manager.js is also
+loaded by admin-panel.html; the srcset check needs a read request to
+production (ask first).
+
+### 6a. Phase 6a: what was built (not committed yet)
+Files: index.html, product.html, scripts/script.js, styles/style.css,
+styles/product-card.css, service-worker.js (v37 → v38), this file. No admin
+files, no SQL, no storage keys.
+- **Gate:** the #loader splash is gone (element, `#loader-critical`, its
+  style.css rules, `initHomeLoader` with `MIN_VISIBLE_MS`/`MAX_VISIBLE_MS`,
+  `__tbInitialContentReady`, `__tbInitialLoaderLogo`, the
+  `tb:initial-content-ready` event). index.html's `finalizeThemeReady` now
+  sets `app-ready` (+ `data-app-ready`/`data-loader-seen`); the inline
+  failsafe is 4s (was 20s) and doesn't need #loader. Class names unchanged.
+  `loadDynamicContent` no longer awaits the theme (`waitForThemeReady`
+  deleted). The `--tb-loader-bg` preload background stays (pre-paint colour).
+- **Skeletons:** `buildSkeletonCards` / `showSkeletonCards` /
+  `isContainerPlaceholder` (top level, script.js "SKELETONS"). The same
+  markup is static in index.html (3 featured, 8 catalogue) and product.html
+  (`.pdp-skeleton`), so first paint has them. CSS "Skeletons (Phase 6)" at
+  the end of product-card.css: theme tokens only, compact on phones, no
+  shimmer under reduced motion. **Skeleton containers never get
+  `data-loading`**: the old loading CSS sets `opacity:0` on every child of a
+  data-loading container. For the same reason spa-manager's
+  `primeCmsLoadingState` was left alone (it only marks `.loading-message`).
+  Phone grid: `#menu-container > :not(.product-card)` spans full width, so
+  the selector now also excludes `.product-card-skeleton`.
+- **15s failsafe** (`SECTION_LOAD_FAILSAFE_MS`) replaces the fake 5s "empty"
+  timers. Catalogue → `showMenuErrorState` (error + "Try again", which calls
+  `loadMenuItems(true)`; also used for a real error with no cache). Featured →
+  hidden. PDP → `renderLoadError`. A late success renders over it.
+- **Dead code removed:** `loadSpecialItems`, `renderSpecialItems`, the
+  "specials" page loader; `runContentRefresh("specials")` now refreshes only
+  the storefront specials + PDP.
+- Not changed: the hero carousel's own loading state; the `#loader img`
+  selectors in other pages' inline `#logo-critical` and in theme-manager.js
+  (they match nothing; the pages are edited in 6c, theme-manager is shared
+  with the admin).
+- **Measured** (headless, 390×844, mock data, virtual time; Google Fonts and
+  cdnjs answered by the mock): requests 41 → 41, bytes 1,306 → 1,294 KB
+  (cold). Page visible: cold ~1.7-2.9s behind the splash → ~1.4-1.8s with
+  skeletons; first card in the DOM ~1.7-3.0s both before and after (run-to-run
+  noise is larger than any difference; the data path is unchanged). Warm
+  (cached) load: cards at ~60ms and now visible at ~60ms; before, the splash
+  kept them hidden for at least `MIN_VISIBLE_MS` (1.8s), and in headless until
+  its 12s cap (no frames → carousel never "ready").
+- Headless gotcha: a slow mock server doesn't test the failsafe, because
+  virtual time pauses while a real fetch is pending. Stub `window.fetch` in
+  the test script with a never-settling promise instead.
 
 ### Header brand art + cart ring (outside the phases, commit 7a42649)
 Files: index.html, order.html, product.html, privacy.html,
@@ -815,7 +873,7 @@ image files (section 7).
   keep the old ones. Currently **v35** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
-  v36 = header brand art + cart ring, v37 = interim hero copy).
+  v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -915,6 +973,10 @@ image files (section 7).
 - `theme-loading` is removed when the theme stylesheet loads (3.2s failsafe).
   Outside the home page it hides nothing, because those pages set
   `data-loader-seen=1` right away.
+- **Since Phase 6a:** there is no splash. index.html's `finalizeThemeReady`
+  sets `app-ready` (the 3.2s theme failsafe and a 4s inline failsafe cover
+  stalls); sections fill in behind skeletons. The rest of this entry
+  describes the old gate.
 - `home-shell-gated` hides the whole body on index until `html.app-ready`.
   **Only the #loader splash sets `app-ready`.** It waits for document
   complete, `__tbInitialContentReady` (which `loadDynamicContent` sets once it
@@ -987,7 +1049,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v37 after the interim hero copy) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v38 after Phase 6a) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the scripts (including admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.

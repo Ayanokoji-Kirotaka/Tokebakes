@@ -17,9 +17,6 @@ if (typeof initThemeToggle === "undefined") {
     /* Function removed - handled by theme-manager.js */
   };
 }
-if (typeof window !== "undefined" && window.__tbInitialContentReady !== true) {
-  window.__tbInitialContentReady = false;
-}
 
 function syncAutoYearBadges() {
   const currentYear = String(new Date().getFullYear());
@@ -215,9 +212,8 @@ class WebsiteAutoUpdater {
         if (window.TBProductPage) await window.TBProductPage.refresh("menu");
         return;
       }
-      if (target === "specials" && typeof loadSpecialItems === "function") {
-        await loadSpecialItems(true, true);
-        // The storefront shows specials behind its "Specials" chip.
+      if (target === "specials") {
+        // The storefront shows specials in its row and behind the chip.
         if (document.querySelector('#menu-container[data-catalogue="true"]')) {
           await loadStorefrontSpecials(true, true);
         }
@@ -1502,6 +1498,49 @@ async function getMenuItems(forceRefresh = false) {
   }
 }
 
+// ================== SKELETONS (Phase 6) ==================
+// Placeholder cards while a section has nothing to show yet: the same box as a
+// product card, built from theme tokens (product-card.css, "Skeletons").
+// aria-hidden, so screen readers skip them. Cached data renders straight away
+// and never shows them. index.html and product.html ship the same markup
+// statically, so the first paint already has them.
+const SECTION_LOAD_FAILSAFE_MS = 15000;
+
+function buildSkeletonCards(count) {
+  const cards = [];
+  for (let i = 0; i < count; i += 1) {
+    const card = document.createElement("div");
+    card.className = "product-card-skeleton";
+    card.setAttribute("aria-hidden", "true");
+    card.setAttribute("data-tb-skeleton", "");
+    ["tb-skel tb-skel--media", "tb-skel tb-skel--line", "tb-skel tb-skel--line tb-skel--short"].forEach(
+      (className) => {
+        const part = document.createElement("span");
+        part.className = className;
+        card.appendChild(part);
+      },
+    );
+    cards.push(card);
+  }
+  return cards;
+}
+
+function showSkeletonCards(container, count) {
+  if (!container) return;
+  // No data-loading here: the old loading CSS hides every child of a
+  // data-loading container, skeletons included.
+  container.removeAttribute("data-loading");
+  container.replaceChildren(...buildSkeletonCards(count));
+}
+
+// True while a container still shows a loading placeholder (the old spinner
+// box or skeletons), i.e. it has not rendered data yet.
+function isContainerPlaceholder(container) {
+  return Boolean(
+    container && container.querySelector(".loading-message, [data-tb-skeleton]"),
+  );
+}
+
 // ================== PUBLIC EMPTY STATES ==================
 // Customers see these. Never put admin or developer instructions here.
 
@@ -1516,6 +1555,34 @@ function showFeaturedEmptyState(container) {
   if (!container) return;
   container.replaceChildren();
   setFeaturedSectionVisible(container, false);
+}
+
+// The catalogue could not load and there is nothing cached to show.
+function showMenuErrorState(container) {
+  if (!container) return;
+  const box = document.createElement("div");
+  box.className = "empty-state error";
+  const icon = document.createElement("i");
+  icon.className = "fas fa-exclamation-triangle";
+  icon.setAttribute("aria-hidden", "true");
+  const title = document.createElement("p");
+  title.textContent = "We couldn't load the menu.";
+  const hint = document.createElement("p");
+  hint.className = "small";
+  hint.textContent = "Please check your connection and try again.";
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "btn btn-secondary";
+  retry.textContent = "Try again";
+  retry.addEventListener("click", () => {
+    loadMenuItems(true).catch(() => {});
+  });
+  box.append(icon, title, hint, retry);
+  container.removeAttribute("data-loading");
+  container.replaceChildren(box);
+  if (container.dataset.catalogue === "true" && window.TBStorefront) {
+    window.TBStorefront.clear(container);
+  }
 }
 
 function showMenuEmptyState(container) {
@@ -1540,7 +1607,7 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
   // Check if we already have content to prevent flash
   if (
     container.children.length > 0 &&
-    !container.querySelector(".loading-message") &&
+    !isContainerPlaceholder(container) &&
     !forceReload
   ) {
     debugLog("Featured items already loaded, skipping");
@@ -1582,21 +1649,16 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
 
   // Only show loading if no cache
   if (shouldShowLoading) {
-    setContainerLoading(container, true);
-    container.innerHTML = `
-      <div class="loading-message">
-        <div class="loading-spinner"></div>
-        <p>Loading featured creations...</p>
-      </div>
-    `;
+    setFeaturedSectionVisible(container, true);
+    showSkeletonCards(container, 3);
 
-    // Show empty state after 5 seconds if data hasn't loaded
+    // Failsafe: a request that never settles must not leave skeletons up.
+    // The row is optional, so it hides (a late success shows it again).
     loadingTimeout = setTimeout(() => {
-      if (container.querySelector(".loading-message")) {
+      if (isContainerPlaceholder(container)) {
         showFeaturedEmptyState(container);
-        setContainerLoading(container, false);
       }
-    }, 5000);
+    }, SECTION_LOAD_FAILSAFE_MS);
   }
 
   try {
@@ -1677,7 +1739,7 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
   // Check if we already have content to prevent flash
   if (
     container.children.length > 0 &&
-    !container.querySelector(".loading-message") &&
+    !isContainerPlaceholder(container) &&
     !forceReload
   ) {
     debugLog("Menu items already loaded, skipping");
@@ -1733,21 +1795,15 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
 
   // Only show loading if no cache
   if (shouldShowLoading) {
-    setContainerLoading(container, true);
-    container.innerHTML = `
-      <div class="loading-message">
-        <div class="loading-spinner"></div>
-        <p>Loading menu items...</p>
-      </div>
-    `;
+    showSkeletonCards(container, 8);
 
-    // Show empty state after 5 seconds if data hasn't loaded
+    // Failsafe: a request that never settles ends in the error state with a
+    // retry, not endless skeletons. A late success still replaces it.
     loadingTimeout = setTimeout(() => {
-      if (container.querySelector(".loading-message")) {
-        showMenuEmptyState(container);
-        setContainerLoading(container, false);
+      if (isContainerPlaceholder(container)) {
+        showMenuErrorState(container);
       }
-    }, 5000);
+    }, SECTION_LOAD_FAILSAFE_MS);
   }
 
   try {
@@ -1807,179 +1863,7 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
         showMenuEmptyState(container);
       }
     } else {
-      container.innerHTML = `
-        <div class="empty-state error">
-          <i class="fas fa-exclamation-triangle"></i>
-          <p>Unable to load menu.</p>
-          <p class="small">Please try again later</p>
-        </div>
-      `;
-      if (container.dataset.catalogue === "true" && window.TBStorefront) {
-        window.TBStorefront.clear(container);
-      }
-    }
-  } finally {
-    if (shouldShowLoading) {
-      setContainerLoading(container, false);
-    }
-  }
-}
-
-// ================== LOAD SPECIALS - FIXED VERSION ==================
-async function loadSpecialItems(forceReload = false, silentRefresh = false) {
-  const container = document.getElementById("specials-container");
-  if (!container) return;
-
-  // Check if we already have content to prevent flash
-  if (
-    container.children.length > 0 &&
-    !container.querySelector(".loading-message") &&
-    !forceReload
-  ) {
-    debugLog("Specials already loaded, skipping");
-    return;
-  }
-
-  // Check cache first
-  const specialsEndpoint =
-    window.API_ENDPOINTS?.SPECIALS || "/rest/v1/specials";
-  if (!specialsEndpoint) {
-    container.innerHTML = `
-      <div class="empty-state error">
-        <i class="fas fa-exclamation-triangle"></i>
-        <p>Specials are unavailable right now.</p>
-        <p class="small">Please try again later.</p>
-      </div>
-    `;
-    return;
-  }
-  const dataCacheKey =
-    specialsEndpoint && specialsEndpoint.length > 0
-      ? `${specialsEndpoint}_data`
-      : SPECIALS_CACHE_KEY;
-  let cachedData = null;
-
-  const allowCachedView = !forceReload || silentRefresh;
-  if (allowCachedView) {
-    try {
-      const cached = localStorage.getItem(dataCacheKey);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Date.now() - parsed.timestamp < CACHE_DURATION_GENERAL) {
-          cachedData = normalizeSpecialItems(parsed.data).filter(
-            isSpecialItemActive,
-          );
-          debugLog("Using cached specials");
-        }
-      }
-    } catch (e) {}
-  }
-
-  if (cachedData !== null) {
-    if (cachedData.length > 0) {
-      renderSpecialItems(container, cachedData);
-    } else {
-      container.innerHTML = `
-        <div class="empty-state">
-          <i class="fas fa-tag"></i>
-          <p>No specials right now.</p>
-          <p class="small">Check back soon for fresh offers.</p>
-        </div>
-      `;
-    }
-    setContainerLoading(container, false);
-    if (!forceReload) return;
-  }
-
-  const shouldShowLoading = cachedData === null && !silentRefresh;
-
-  let loadingTimeout = null;
-
-  // Only show loading if no cache
-  if (shouldShowLoading) {
-    setContainerLoading(container, true);
-    container.innerHTML = `
-      <div class="loading-message">
-        <div class="loading-spinner"></div>
-        <p>Loading specials...</p>
-      </div>
-    `;
-
-    // Show empty state after 5 seconds if data hasn't loaded
-    loadingTimeout = setTimeout(() => {
-      if (container.querySelector(".loading-message")) {
-        container.innerHTML = `
-          <div class="empty-state">
-            <i class="fas fa-tag"></i>
-            <p>No specials right now.</p>
-            <p class="small">Check back soon for fresh offers.</p>
-          </div>
-        `;
-        setContainerLoading(container, false);
-      }
-    }, 5000);
-  }
-
-  try {
-    // Try to load fresh data
-    const items = normalizeSpecialItems(
-      await loadFromSupabase(specialsEndpoint, buildSpecialsQuery(), {
-        forceRefresh: forceReload,
-      }),
-    ).filter(isSpecialItemActive);
-
-    // Clear loading timeout since data arrived
-    if (loadingTimeout) clearTimeout(loadingTimeout);
-
-    // Cache successful response (even if empty) so stale content doesn't linger.
-    try {
-      localStorage.setItem(
-        dataCacheKey,
-        JSON.stringify({ data: items, timestamp: Date.now() }),
-      );
-    } catch (e) {}
-
-    if (!items || items.length === 0) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <i class="fas fa-tag"></i>
-          <p>No specials right now.</p>
-          <p class="small">Check back soon for fresh offers.</p>
-        </div>
-      `;
-      setContainerLoading(container, false);
-      return;
-    }
-
-    renderSpecialItems(container, items);
-    setContainerLoading(container, false);
-  } catch (error) {
-    // Clear loading timeout on error
-    if (loadingTimeout) clearTimeout(loadingTimeout);
-
-    console.error("Error loading specials:", error);
-
-    // If error but we have cached data, keep showing it (including empty-state).
-    if (cachedData !== null) {
-      if (cachedData.length > 0) {
-        renderSpecialItems(container, cachedData);
-      } else {
-        container.innerHTML = `
-          <div class="empty-state">
-            <i class="fas fa-tag"></i>
-            <p>No specials right now.</p>
-            <p class="small">Check back soon for fresh offers.</p>
-          </div>
-        `;
-      }
-    } else {
-      container.innerHTML = `
-        <div class="empty-state error">
-          <i class="fas fa-exclamation-triangle"></i>
-          <p>Unable to load specials.</p>
-          <p class="small">Please check your connection</p>
-        </div>
-      `;
+      showMenuErrorState(container);
     }
   } finally {
     if (shouldShowLoading) {
@@ -2066,7 +1950,6 @@ async function loadStorefrontSpecials(forceReload = false, silentRefresh = false
 
 // ================== LOAD DYNAMIC CONTENT - FIXED VERSION ==================
 async function loadDynamicContent(forceReload = false, silentRefresh = false) {
-  await waitForThemeReady();
   const currentPage = window.location.pathname.split("/").pop() || "index.html";
 
   debugLog("Loading content for page:", currentPage);
@@ -2114,11 +1997,6 @@ async function loadDynamicContent(forceReload = false, silentRefresh = false) {
         label: "menu items",
         handler: loadMenuItems,
       },
-      {
-        matches: (page) => page.includes("specials"),
-        label: "specials",
-        handler: loadSpecialItems,
-      },
     ];
 
     const activeLoader = pageLoaders.find(({ matches }) =>
@@ -2156,42 +2034,22 @@ function clearLoadingStates() {
   CONTENT_CONTAINER_IDS.forEach((containerId) => {
     const container = document.getElementById(containerId);
     if (container) {
-      const existingLoader = container.querySelector(".loading-message");
+      const placeholders = Array.from(container.children).filter((child) =>
+        child.matches(".loading-message, [data-tb-skeleton]"),
+      );
 
-      // If this container is still on its initial stub loader, keep it masked to prevent flashing.
-      const hasOnlyLoader =
-        existingLoader && container.children && container.children.length === 1;
-
-      if (hasOnlyLoader) {
-        container.setAttribute("data-loading", "true");
+      // Still on its initial placeholder: leave it for the loader to replace.
+      // Only the old spinner box is masked; skeletons stay visible.
+      if (placeholders.length > 0 && placeholders.length === container.children.length) {
+        if (placeholders.some((child) => child.matches(".loading-message"))) {
+          container.setAttribute("data-loading", "true");
+        }
         return;
       }
 
       container.removeAttribute("data-loading");
-      if (existingLoader) existingLoader.remove();
+      placeholders.forEach((child) => child.remove());
     }
-  });
-}
-
-function waitForThemeReady(timeoutMs = 1200) {
-  return new Promise((resolve) => {
-    const link = document.getElementById("theme-stylesheet");
-    const alreadyReady =
-      !document.documentElement.classList.contains("theme-loading") ||
-      (link && link.dataset.loaded === "true");
-
-    if (alreadyReady) {
-      resolve();
-      return;
-    }
-
-    const done = () => {
-      window.removeEventListener("theme:ready", done);
-      resolve();
-    };
-
-    window.addEventListener("theme:ready", done, { once: true });
-    setTimeout(done, timeoutMs);
   });
 }
 
@@ -2761,21 +2619,6 @@ function renderMenuItems(container, items) {
   }
   renderProductCards(container, safeItems, "menu");
   warmImagesFromItems(safeItems, 14);
-}
-
-function renderSpecialItems(container, items) {
-  const safeItems = normalizeSpecialItems(items).filter(isSpecialItemActive);
-  const signature = buildItemsRenderSignature(safeItems);
-  if (shouldSkipRenderForSignature(container, "specials", signature)) {
-    return;
-  }
-  renderedSpecialItemLookup = new Map();
-  safeItems.forEach((item) => {
-    const itemId = normalizeItemId(item.id);
-    if (itemId) renderedSpecialItemLookup.set(itemId, item);
-  });
-  renderProductCards(container, safeItems, "specials");
-  warmImagesFromItems(safeItems, 12);
 }
 
 // ================== STOREFRONT CATALOGUE ==================
@@ -4339,13 +4182,19 @@ window.TBProductPage = (function createProductPage() {
   }
 
   // ---------- states ----------
+  // Same markup as product.html's static placeholder.
   function showLoading(root) {
     renderedSignature = "";
-    root.replaceChildren();
-    const box = el("div", "loading-message");
-    box.appendChild(el("div", "loading-spinner"));
-    box.appendChild(el("p", "", "Loading product..."));
-    root.appendChild(box);
+    const skeleton = el("div", "pdp-skeleton");
+    skeleton.setAttribute("aria-hidden", "true");
+    skeleton.setAttribute("data-tb-skeleton", "");
+    skeleton.appendChild(el("span", "tb-skel tb-skel--media"));
+    const info = el("div", "pdp-skeleton-info");
+    ["tb-skel tb-skel--title", "tb-skel tb-skel--line", "tb-skel tb-skel--line", "tb-skel tb-skel--line tb-skel--short"].forEach(
+      (className) => info.appendChild(el("span", className)),
+    );
+    skeleton.appendChild(info);
+    root.replaceChildren(skeleton);
     root.setAttribute("aria-busy", "true");
   }
 
@@ -4576,6 +4425,14 @@ window.TBProductPage = (function createProductPage() {
       showLoading(root);
     }
 
+    // Failsafe: a request that never settles ends in the error state with a
+    // retry. A late result still renders over it (same token).
+    const failsafe = setTimeout(() => {
+      if (isCurrent() && root.querySelector("[data-tb-skeleton]")) {
+        renderLoadError(root, token);
+      }
+    }, SECTION_LOAD_FAILSAFE_MS);
+
     try {
       if (isSpecial) {
         const item = await fetchSpecialRow(id, forceReload);
@@ -4604,6 +4461,8 @@ window.TBProductPage = (function createProductPage() {
       // Keep showing what is already on screen (cached copy or last render).
       if (cached || (silent && renderedSignature)) return;
       renderLoadError(root, token);
+    } finally {
+      clearTimeout(failsafe);
     }
   }
 
@@ -5321,307 +5180,6 @@ function showNotification(message, type = "success") {
   };
   setTimeout(dismiss, timeoutByType[normalizedType] || 3000);
 }
-
-/* ================== HOME LOADER (CAROUSEL-READY) ================== */
-(function initHomeLoader() {
-  if (window.__tbHomeLoaderInitialized) return;
-  window.__tbHomeLoaderInitialized = true;
-
-  const loader = document.getElementById("loader");
-  if (!loader) return;
-
-  const loaderImage = loader.querySelector("img");
-  const resolveStoredThemeLogo = () => {
-    try {
-      const saved =
-        localStorage.getItem("toke_bakes_global_theme_logo") ||
-        localStorage.getItem("toke_bakes_theme_logo") ||
-        "";
-      return normalizeAssetPath(saved);
-    } catch {
-      return "";
-    }
-  };
-  const getLoaderLogo = () => {
-    return (
-      normalizeAssetPath(window.__tbInitialLoaderLogo) ||
-      resolveStoredThemeLogo() ||
-      normalizeAssetPath(window.ThemeManager?.currentLogo) ||
-      "images/logos/logo.webp"
-    );
-  };
-  let DEFAULT_LOADER_LOGO = getLoaderLogo();
-  const MIN_VISIBLE_MS = 1800; // Match full animation cycle + buffer to ensure carousel renders
-  const MAX_VISIBLE_MS = 12000;
-  const LOGO_READY_TIMEOUT_MS = 1800;
-  let hidden = false;
-  let loaderHideScheduled = false;
-  let hideLoaderTimer = null;
-  let imagePaintFlushed = false;
-
-  const setAppReadyState = (isReady) => {
-    try {
-      document.documentElement.setAttribute(
-        "data-app-ready",
-        isReady ? "1" : "0",
-      );
-      document.documentElement.classList.toggle("app-ready", Boolean(isReady));
-    } catch {}
-  };
-
-  const isHomePage = () => {
-    const page = window.location.pathname.split("/").pop() || "";
-    return page === "" || page === "index.html" || page === "index";
-  };
-
-  const tryHideLoader = () => {
-    if (hidden || loaderHideScheduled) return;
-
-    // Check readiness conditions
-    const isReady =
-      document.readyState === "complete" &&
-      window.__tbInitialContentReady === true &&
-      (!document.querySelector(".hero-carousel") ||
-        window.__tokeCarouselReady === true) &&
-      !document.documentElement.classList.contains("theme-loading");
-
-    if (!isReady) return;
-
-    loaderHideScheduled = true;
-    setAppReadyState(true);
-    const shownAt = parseInt(loader.getAttribute("data-loader-shown") || "0");
-    const elapsed = Date.now() - shownAt;
-    const minRemaining = Math.max(0, MIN_VISIBLE_MS - elapsed);
-
-    if (minRemaining > 0) {
-      hideLoaderTimer = setTimeout(() => {
-        hidden = true;
-        hideLoaderTimer = null;
-        loaderHideScheduled = false;
-        loader.classList.add("fade-out");
-        loader.style.opacity = "0";
-        loader.style.pointerEvents = "none";
-
-        const finish = () => {
-          loader.style.display = "none";
-          loader.classList.remove("fade-out");
-        };
-
-        loader.addEventListener("transitionend", finish, { once: true });
-        setTimeout(finish, 360);
-      }, minRemaining);
-    } else {
-      hidden = true;
-      loaderHideScheduled = false;
-      loader.classList.add("fade-out");
-      loader.style.opacity = "0";
-      loader.style.pointerEvents = "none";
-
-      const finish = () => {
-        loader.style.display = "none";
-        loader.classList.remove("fade-out");
-      };
-
-      loader.addEventListener("transitionend", finish, { once: true });
-      setTimeout(finish, 360);
-    }
-
-    try {
-      document.documentElement.setAttribute("data-loader-seen", "1");
-    } catch {}
-  };
-
-  const ensureLoaderImageLoaded = () => {
-    if (!loaderImage) {
-      imagePaintFlushed = true;
-      return Promise.resolve();
-    }
-
-    let settled = false;
-    const currentSrc = (loaderImage.getAttribute("src") || "").trim();
-    DEFAULT_LOADER_LOGO = getLoaderLogo();
-
-    if (!currentSrc) {
-      loaderImage.setAttribute("src", DEFAULT_LOADER_LOGO);
-    }
-
-    return new Promise((resolve) => {
-      let timeoutId = null;
-
-      const cleanup = () => {
-        if (loaderImage) {
-          loaderImage.removeEventListener("load", onLoad);
-          loaderImage.removeEventListener("error", onError);
-        }
-        if (timeoutId) {
-          clearTimeout(timeoutId);
-          timeoutId = null;
-        }
-      };
-
-      const markImageReady = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-
-        // Force paint of image before starting animation
-        if (loaderImage) {
-          loaderImage.style.opacity = "1";
-          // Flush DOM to ensure image is rendered
-          loaderImage.offsetHeight;
-        }
-        imagePaintFlushed = true;
-        resolve();
-      };
-
-      const onLoad = () => {
-        if (typeof loaderImage?.decode === "function") {
-          loaderImage
-            .decode()
-            .catch(() => {})
-            .finally(markImageReady);
-          return;
-        }
-        markImageReady();
-      };
-
-      const onError = () => {
-        const current = (loaderImage?.getAttribute("src") || "").trim();
-        if (current && current !== DEFAULT_LOADER_LOGO) {
-          loaderImage.setAttribute("src", DEFAULT_LOADER_LOGO);
-          return;
-        }
-        markImageReady();
-      };
-
-      loaderImage.addEventListener("load", onLoad);
-      loaderImage.addEventListener("error", onError);
-      timeoutId = setTimeout(markImageReady, LOGO_READY_TIMEOUT_MS);
-
-      // Check if already loaded
-      if (loaderImage.complete && loaderImage.naturalWidth > 0) {
-        onLoad();
-      }
-    });
-  };
-
-  const clearRevealCheck = () => {
-    // Removed - no longer used
-  };
-
-  const clearHardTimeout = () => {
-    // Removed - no longer used
-  };
-
-  const hideLoader = () => {
-    // Removed - use tryHideLoader instead
-  };
-
-  const maybeHideLoader = () => {
-    // Removed - no longer used
-  };
-
-  const queueRevealCheck = () => {
-    // Removed - no longer used
-  };
-
-  const showLoader = () => {
-    // Removed - use initLoader instead
-  };
-
-  const initLoader = async () => {
-    // Only run on home page
-    if (!isHomePage()) {
-      hidden = true;
-      setAppReadyState(true);
-      loader.style.display = "none";
-      return;
-    }
-
-    setAppReadyState(false);
-
-    // Mark loader shown time
-    loader.setAttribute("data-loader-shown", String(Date.now()));
-
-    // Initialize image
-    await ensureLoaderImageLoaded();
-
-    // Loader image is now ready - animation can start
-    if (loaderImage) {
-      loaderImage.style.transition = "";
-      loaderImage.style.opacity = "1";
-    }
-  };
-
-  // Initialize loader on script load
-  initLoader().catch(() => {});
-
-  // Try to hide loader when DOMContentLoaded fires
-  if (document.readyState === "loading") {
-    document.addEventListener(
-      "DOMContentLoaded",
-      () => {
-        setTimeout(() => {
-          tryHideLoader();
-        }, 0);
-      },
-      { once: true },
-    );
-  } else {
-    // Already loaded
-    setTimeout(() => {
-      tryHideLoader();
-    }, 0);
-  }
-
-  // Try to hide when assets are ready
-  window.addEventListener("carousel:ready", () => {
-    window.__tokeCarouselReady = true;
-    setTimeout(() => tryHideLoader(), 0);
-  });
-
-  window.addEventListener("theme:ready", () => {
-    setTimeout(() => tryHideLoader(), 0);
-  });
-
-  window.addEventListener("tb:initial-content-ready", () => {
-    setTimeout(() => tryHideLoader(), 0);
-  });
-
-  window.addEventListener("spa:navigated", () => {
-    if (!isHomePage()) {
-      hidden = true;
-      setAppReadyState(true);
-      loaderHideScheduled = false;
-      if (hideLoaderTimer) {
-        clearTimeout(hideLoaderTimer);
-        hideLoaderTimer = null;
-      }
-      loader.style.display = "none";
-      loader.classList.remove("fade-out");
-    }
-  });
-
-  // Hard fail-safe: never keep loader past MAX_VISIBLE_MS
-  setTimeout(() => {
-    if (!hidden) {
-      hidden = true;
-      setAppReadyState(true);
-      loaderHideScheduled = false;
-      if (hideLoaderTimer) {
-        clearTimeout(hideLoaderTimer);
-        hideLoaderTimer = null;
-      }
-      loader.classList.add("fade-out");
-      loader.style.opacity = "0";
-      loader.style.pointerEvents = "none";
-      setTimeout(() => {
-        loader.style.display = "none";
-        loader.classList.remove("fade-out");
-      }, 360);
-    }
-  }, MAX_VISIBLE_MS);
-})();
 
 /* ================== BULLETPROOF NAV HIGHLIGHT ================== */
 (function highlightNav() {
@@ -8461,7 +8019,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   ensureContentCacheVersion();
   warmImageInBackground("images/logos/logo.webp", "high");
   document
-    .querySelectorAll("img.logo-sm, img.hero-logo, #loader img")
+    .querySelectorAll("img.logo-sm, img.hero-logo")
     .forEach((img) => {
       if (img?.src) {
         warmImageInBackground(img.src, "high");
@@ -8515,11 +8073,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     await loadDynamicContent();
   } catch (error) {
     console.error("Failed to load initial content:", error);
-  } finally {
-    window.__tbInitialContentReady = true;
-    try {
-      window.dispatchEvent(new CustomEvent("tb:initial-content-ready"));
-    } catch {}
   }
 
   schedulePostRenderEnhancements();

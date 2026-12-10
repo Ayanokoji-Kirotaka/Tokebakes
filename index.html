@@ -37,68 +37,15 @@
     />
     <meta property="og:image:alt" content="Toke Bakes logo" />
     <meta name="twitter:card" content="summary_large_image" />
-    <style id="loader-critical">
-      #loader {
-        position: fixed;
-        inset: 0;
-        width: 100vw;
-        height: 100vh;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: var(--tb-loader-bg, var(--background, #1b140f));
-        z-index: 9999;
-        transition: opacity 0.6s ease;
-      }
-      #loader img {
-        width: 120px;
-        height: 120px;
-        border-radius: 50%;
-        display: block;
-        background: var(--tb-loader-img-bg, rgba(230, 122, 0, 0.08));
-        box-shadow: 0 0 32px var(--tb-loader-glow, rgba(230, 122, 0, 0.38));
-        animation: loaderPulse 1.6s ease-in-out infinite;
-        opacity: 1;
-        transition: opacity 180ms ease;
-      }
-      #loader[data-logo-ready="0"] img {
-        opacity: 0;
-      }
-      #loader[data-logo-ready="1"] img {
-        opacity: 1;
-      }
-      #loader.fade-out {
-        transition: opacity 0.35s ease;
-      }
-      #loader.fade-out img {
-        animation-duration: 1.05s;
-        box-shadow: 0 0 26px var(--tb-loader-glow, rgba(230, 122, 0, 0.38));
-      }
-      @keyframes loaderPulse {
-        0%,
-        100% {
-          transform: scale(1);
-          opacity: 0.92;
-          box-shadow: 0 0 28px var(--tb-loader-glow, rgba(230, 122, 0, 0.4));
-        }
-        50% {
-          transform: scale(1.16);
-          opacity: 1;
-          box-shadow: 0 0 50px
-            var(--tb-loader-glow-strong, rgba(230, 122, 0, 0.6));
-        }
-      }
-    </style>
     <style id="app-critical">
-      html.home-shell-gated:not(.app-ready) body > :not(#loader):not(#sync-status-indicator) {
+      html.home-shell-gated:not(.app-ready) body > :not(#sync-status-indicator) {
         visibility: hidden !important;
       }
     </style>
     <style id="logo-critical">
       img.logo-sm,
       img.hero-logo,
-      img.admin-logo,
-      #loader img {
+      img.admin-logo {
         display: block;
         width: auto;
         height: auto;
@@ -106,9 +53,6 @@
         object-fit: cover;
         border-radius: 50%;
         background: rgba(230, 122, 0, 0.08);
-      }
-      #loader img {
-        background: var(--tb-loader-img-bg, rgba(230, 122, 0, 0.08));
       }
       img.logo-sm {
         width: 48px;
@@ -129,10 +73,6 @@
       img.admin-logo {
         width: 100px;
         height: 100px;
-      }
-      #loader img {
-        width: 120px;
-        height: 120px;
       }
     </style>
     <script>
@@ -163,25 +103,6 @@
             return null;
           }
         };
-        const hexToRgb = (hex) => {
-          const raw = String(hex || "").trim().replace("#", "");
-          if (!raw) return null;
-          const expanded =
-            raw.length === 3
-              ? raw
-                  .split("")
-                  .map((ch) => ch + ch)
-                  .join("")
-              : raw;
-          if (expanded.length !== 6) return null;
-          const n = Number.parseInt(expanded, 16);
-          if (!Number.isFinite(n)) return null;
-          const r = (n >> 16) & 255;
-          const g = (n >> 8) & 255;
-          const b = n & 255;
-          return [r, g, b];
-        };
-
         const savedModeRaw = lsGet("toke_bakes_theme_mode");
         const systemMode =
           window.matchMedia &&
@@ -231,21 +152,8 @@
         const colors = palette ? palette[mode] || palette.light : null;
         if (!colors) return;
 
-        const rgb = hexToRgb(colors.primary) || [230, 122, 0];
         const css = document.documentElement.style;
         css.setProperty("--tb-loader-bg", colors.background);
-        css.setProperty(
-          "--tb-loader-img-bg",
-          `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.08)`
-        );
-        css.setProperty(
-          "--tb-loader-glow",
-          `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.38)`
-        );
-        css.setProperty(
-          "--tb-loader-glow-strong",
-          `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.6)`
-        );
         try {
           document.documentElement.style.backgroundColor = colors.background;
         } catch {}
@@ -332,12 +240,6 @@
         const savedThemeRaw = lsGet("toke_bakes_global_theme_css") || lsGet("toke_bakes_css_theme") || "styles/style.css";
         const savedTheme = fixLegacyThemePath(savedThemeRaw);
         const themeVersion = lsGet("toke_bakes_global_theme_updated_at") || lsGet("toke_bakes_theme_last_update") || "";
-        const savedLogoRaw =
-          lsGet("toke_bakes_global_theme_logo") ||
-          lsGet("toke_bakes_theme_logo") ||
-          "images/logos/logo.webp";
-        const savedLogo = normalizeAssetPath(savedLogoRaw) || "images/logos/logo.webp";
-        window.__tbInitialLoaderLogo = savedLogo;
 
         if (savedThemeRaw !== savedTheme) {
           lsSet("toke_bakes_css_theme", savedTheme);
@@ -369,7 +271,7 @@
           preloadStyle = document.createElement("style");
           preloadStyle.id = "theme-preload-style";
           preloadStyle.textContent =
-            "html.theme-loading:not([data-loader-seen=1]) body > :not(#loader):not(#sync-status-indicator){visibility:hidden!important;}html.home-shell-gated:not(.app-ready) body > :not(#loader):not(#sync-status-indicator){visibility:hidden!important;}";
+            "html.theme-loading:not([data-loader-seen=1]) body > :not(#sync-status-indicator){visibility:hidden!important;}html.home-shell-gated:not(.app-ready) body > :not(#sync-status-indicator){visibility:hidden!important;}";
           document.head.appendChild(preloadStyle);
         }
         document.documentElement.classList.add("theme-loading");
@@ -387,6 +289,11 @@
           link.dataset.loaded = "true";
           document.documentElement.classList.remove("theme-loading");
           document.documentElement.setAttribute("data-overlay-ready", "1");
+          // The theme is the only gate: once it is ready the page shows, and
+          // each section fills in behind its own skeleton (Phase 6).
+          document.documentElement.setAttribute("data-loader-seen", "1");
+          document.documentElement.setAttribute("data-app-ready", "1");
+          document.documentElement.classList.add("app-ready");
           requestAnimationFrame(() => {
             document.documentElement.classList.remove("preload-no-transitions");
           });
@@ -478,17 +385,6 @@
     <script src="scripts/theme-manager.js" defer></script>
   </head>
   <body>
-    <div id="loader" data-logo-ready="1">
-      <img
-        src="images/logos/logo.webp"
-        alt="Toke Bakes"
-        width="120"
-        height="120"
-        decoding="async"
-        loading="eager"
-        fetchpriority="high"
-      />
-    </div>
     <header id="site-header">
       <div class="header-inner">
         <a class="brand brand-home" href="index.html" aria-label="Toke Bakes shop home">
@@ -626,8 +522,10 @@
           everyday indulgence, and gift-worthy treats.
         </p>
         <div id="featured-container" class="featured-grid">
-          <!-- Content will be loaded dynamically by JavaScript -->
-          <div class="loading-message">Loading featured items...</div>
+          <!-- Filled by script.js; skeletons until then (same markup as buildSkeletonCards). -->
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
         </div>
       </section>
 
@@ -674,8 +572,15 @@
         </div>
         <p class="storefront-status" data-storefront-status aria-live="polite"></p>
         <div id="menu-container" class="menu-grid" data-catalogue="true">
-          <!-- Content will be loaded dynamically by JavaScript -->
-          <div class="loading-message">Loading products...</div>
+          <!-- Filled by script.js; skeletons until then (same markup as buildSkeletonCards). -->
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
         </div>
         <div class="storefront-more-row">
           <button type="button" class="btn btn-secondary" data-storefront-more hidden>
@@ -777,30 +682,17 @@
     <script src="scripts/carousel.js" defer></script>
     <script src="scripts/spa-manager.js" defer></script>
     <script>
-      (function hardFailSafeLoaderExit() {
-        const loader = document.getElementById("loader");
-        if (!loader) return;
-        const forceHide = () => {
-          if (loader.style.display === "none") return;
-          try {
-            document.documentElement.setAttribute("data-loader-seen", "1");
-            document.documentElement.setAttribute("data-app-ready", "1");
-            document.documentElement.classList.add("app-ready");
-          } catch {}
-          try {
-            document.documentElement.classList.remove("theme-loading");
-            document.documentElement.setAttribute("data-overlay-ready", "1");
-          } catch {}
-          loader.classList.add("fade-out");
-          loader.style.opacity = "0";
-          loader.style.pointerEvents = "none";
-          setTimeout(() => {
-            loader.style.display = "none";
-            loader.classList.remove("fade-out");
-          }, 380);
-        };
-        setTimeout(forceHide, 20000);
-      })();
+      // Failsafe: never leave the home page hidden if the theme step stalls.
+      setTimeout(function () {
+        try {
+          var root = document.documentElement;
+          root.setAttribute("data-loader-seen", "1");
+          root.setAttribute("data-app-ready", "1");
+          root.classList.add("app-ready");
+          root.classList.remove("theme-loading");
+          root.setAttribute("data-overlay-ready", "1");
+        } catch (e) {}
+      }, 4000);
     </script>
     <script src="scripts/script.js" defer></script>
     <script src="scripts/sw-register.js" defer></script>
