@@ -7283,15 +7283,19 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 }
 
 /* Cart button: no ring or pill. The old .navbar a / .cart-link border
-   overlapped the count badge and clipped the number. */
+   overlapped the count badge and clipped the number. The badge sits outside
+   the link box (top/right -6px), so the link must never clip: the cursor
+   glow used to set overflow:hidden on it (mouse devices only). */
 #site-header .cart-link,
 #site-header .cart-link:hover,
 [data-theme="dark"] #site-header .cart-link {
   border: 0;
   background: transparent;
   box-shadow: none;
+  overflow: visible;
 }
 
-#site-header .cart-link::before {
+#site-header .cart-link::before,
+#site-header .cart-link::after {
   content: none;
 }

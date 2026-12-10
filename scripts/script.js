@@ -7535,7 +7535,8 @@ function markCursorGlowTargets(root = document) {
     ".btn",
     ".btn-secondary",
     ".btn-admin",
-    ".cart-link",
+    // Not .cart-link: the glow sets overflow:hidden, which clips the count
+    // badge, and its hover halo reads as a ring around the icon.
     ".theme-toggle",
     ".carousel-nav button",
   ];
