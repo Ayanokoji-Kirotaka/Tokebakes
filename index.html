@@ -603,6 +603,25 @@
         </div>
       </section>
 
+      <!-- Specials row: filled by script.js (updateStorefrontSpecialsRow),
+           hidden when there are no active specials. -->
+      <section
+        class="product-row storefront-specials-row"
+        data-specials-row
+        aria-labelledby="specials-row-heading"
+        hidden
+      >
+        <div class="product-row-head">
+          <h2 id="specials-row-heading" class="product-row-title">Specials</h2>
+          <a
+            class="product-row-more"
+            href="index.html?view=specials"
+            data-storefront-view="specials"
+          >See all</a>
+        </div>
+        <div class="product-row-track" data-catalogue="true"></div>
+      </section>
+
       <section
         class="menu-section storefront-catalogue"
         id="catalogue"

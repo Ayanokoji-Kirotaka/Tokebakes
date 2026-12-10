@@ -31,8 +31,8 @@ than pages.
 | 3 | Product detail page | **Done**, commit e5b2582. See 3a |
 | 4a | Header, header search, URL state, menu.html redirect | **Done**, commit e04835d; keyed-grid fix after it (SW v32). See 4a below |
 | 4b | Search quality (matching, ranking, snippets, no-results) | **Done**, commit c593062 (SW v33). See 4b below |
-| 4c | Specials data + Specials chip + specials.html redirect | **Built, awaiting owner test/commit** (SW v34). See 4c below |
-| 5 | Merchandising rows: related products + Specials row | Not started |
+| 4c | Specials data + Specials chip + specials.html redirect | **Done**, commit 1dc1bf5 (SW v34). See 4c below |
+| 5 | Merchandising rows: related products + Specials row | **Built, awaiting owner test/commit** (SW v35). See 5 below |
 | 6 | Efficiency and delivery | Not started |
 | 7 | Conversion details | Not started |
 
@@ -47,7 +47,47 @@ search quality, 4c specials. The specials.html redirect moved from 4a to 4c,
 because its target (`?view=specials`) only works once the Specials chip
 exists. Stop for approval after each.
 
-### 4c. Phase 4c: what was built (uncommitted)
+### 5. Phase 5: what was built (uncommitted)
+Files: scripts/script.js, index.html, styles/style.css, service-worker.js
+(v34 → v35), this file. No admin files, no SQL, no storage keys, no new
+analytics events.
+- **Row helper** (top level, after `renderProductCards`):
+  `createProductRow({title, className})` builds
+  `section.product-row[hidden]` > `.product-row-head` > `h2.product-row-title`,
+  then `.product-row-track[data-catalogue="true"]` (so phones get the compact
+  card). `fillProductRow(section, items, context)`: empty → hide, no message;
+  same items as last time (signature in `data-row-signature`) → no re-render.
+- **Specials row** (index.html, static markup between the featured row and
+  `#catalogue`, `[data-specials-row]`, heading "Specials", "See all" =
+  `a[data-storefront-view="specials"]`, which 4c's capture handler switches
+  in place). Filled from `setStorefrontSpecials` via
+  `updateStorefrontSpecialsRow` (first 8, display order, "specials" cards
+  with "Order now"). Load error with nothing cached → hidden; a failed silent
+  refresh leaves it alone. **Hidden while the Specials view is on** (owner
+  plan approval): TBStorefront's `syncChipPressedState` toggles
+  `data-view-suppressed` and sets `data-view-synced`; before that the row
+  follows `?view=` from the URL, so a cold `?view=specials` load never flashes it.
+- **Related products** (TBProductPage): `getRelatedItems(item, force)` =
+  same category (in display order), then shared tags (most shared first),
+  then newest `created_at`; max 4; current item excluded. Keys go through
+  TBStorefront's `fold` (now exported as `foldKey`), so "Cakes" = "cakes" and
+  accents fold like the chips. `updateRelated` runs on every
+  `renderMenuProduct`, **including the unchanged-signature early return**,
+  so a live menu edit refreshes the row; a silent refresh passes `force`
+  (fresh `getMenuItems(true)`). Shared menu-list code: `getMenuList`.
+  Special pages have no related row (specials have no category/tags).
+- **PDP suggestions** (not found / no longer available) now use the same
+  row instead of the 2-column grid; old `.pdp-suggestions-*` CSS removed.
+- CSS: "Product rows (Phase 5)" block at the end of style.css. Horizontal
+  scroll-snap row at all widths (220-260px cards on desktop; on phones
+  `minmax(150px, 44%)`, bleeding to the screen edge). Link colour
+  `--primary-strong`, `--primary` in dark mode (dark doesn't redefine
+  `--primary-strong`).
+- Known, not changed: row images use `getAdaptiveImageHints(index)`, so the
+  first row cards are eager/high priority even below the fold. Phase 6
+  (images) should pass a below-the-fold offset.
+
+### 4c. Phase 4c: what was built (commit 1dc1bf5)
 Files: scripts/script.js, scripts/spa-manager.js, specials.html, index.html,
 styles/product-card.css, styles/style.css, sitemap.xml, service-worker.js
 (v33 → v34), this file. No admin files, no SQL, no storage keys added or
@@ -649,9 +689,9 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v34** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v35** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
-  v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c).
+  v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -823,7 +863,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v34 after Phase 4c) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v35 after Phase 5) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the scripts (including admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.

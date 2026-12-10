@@ -2010,6 +2010,7 @@ function setStorefrontSpecials(items, status) {
       if (itemId) renderedSpecialItemLookup.set(itemId, item);
     });
   }
+  updateStorefrontSpecialsRow(items);
   if (window.TBStorefront) window.TBStorefront.setSpecials(items, status);
 }
 
@@ -2647,6 +2648,69 @@ function renderProductCards(container, items, context) {
   schedulePostRenderEnhancements();
 }
 
+// ================== PRODUCT ROWS ==================
+// One horizontal row of shared cards: the storefront's Specials row and the
+// product page's related/suggested items. index.html carries the Specials row
+// as static markup with the same classes; the product page builds its rows
+// here. A row is merchandising: with no items it hides, with no message.
+function createProductRow({ title, className } = {}) {
+  const section = document.createElement("section");
+  section.className = `product-row${className ? ` ${className}` : ""}`;
+  section.hidden = true;
+  const head = document.createElement("div");
+  head.className = "product-row-head";
+  const heading = document.createElement("h2");
+  heading.className = "product-row-title";
+  heading.textContent = toSafeString(title, "");
+  head.appendChild(heading);
+  section.appendChild(head);
+  const track = document.createElement("div");
+  track.className = "product-row-track";
+  track.dataset.catalogue = "true"; // compact card on phones (product-card.css)
+  section.appendChild(track);
+  return section;
+}
+
+function fillProductRow(section, items, context) {
+  const track = section?.querySelector(".product-row-track");
+  if (!track) return;
+  const list = toArray(items);
+  if (list.length === 0) {
+    track.replaceChildren();
+    section.dataset.rowSignature = "";
+    section.hidden = true;
+    return;
+  }
+  // Same items as last time: keep the cards (no flicker on live refresh).
+  const signature = `${context}|${buildItemsRenderSignature(list)}`;
+  if (section.dataset.rowSignature === signature && track.children.length) {
+    section.hidden = false;
+    return;
+  }
+  section.dataset.rowSignature = signature;
+  renderProductCards(track, list, context);
+  section.hidden = false;
+}
+
+const STOREFRONT_SPECIALS_ROW_LIMIT = 8;
+
+// items null = the load failed with nothing cached: hide the row.
+function updateStorefrontSpecialsRow(items) {
+  const row = document.querySelector("[data-specials-row]");
+  if (!row) return;
+  // Until the storefront has drawn (it then owns this flag), follow the URL,
+  // so a cold load of ?view=specials doesn't flash the row.
+  if (!row.hasAttribute("data-view-synced")) {
+    const view = new URLSearchParams(window.location.search).get("view");
+    row.toggleAttribute("data-view-suppressed", view === "specials");
+  }
+  fillProductRow(
+    row,
+    Array.isArray(items) ? items.slice(0, STOREFRONT_SPECIALS_ROW_LIMIT) : [],
+    "specials",
+  );
+}
+
 function renderFeaturedItems(container, items, menuItems) {
   const safeItems = resolveFeaturedMenuLinks(
     normalizeFeaturedItems(items).filter(isFeaturedActive),
@@ -3073,6 +3137,12 @@ window.TBStorefront = (function createStorefront() {
     // The section heading follows the view.
     const heading = section.querySelector("#catalogue-heading");
     if (heading) heading.textContent = isSpecialsView() ? "Specials" : "Shop all";
+    // The Specials row would repeat the grid right below it.
+    const specialsRow = document.querySelector("[data-specials-row]");
+    if (specialsRow) {
+      specialsRow.toggleAttribute("data-view-suppressed", isSpecialsView());
+      specialsRow.setAttribute("data-view-synced", "");
+    }
   }
 
   // ---------- No results ----------
@@ -3965,7 +4035,7 @@ window.TBStorefront = (function createStorefront() {
     scheduleNoResultsLog();
   });
 
-  return { setItems, setSpecials, clear, labelForCategory };
+  return { setItems, setSpecials, clear, labelForCategory, foldKey: fold };
 })();
 
 // ================== PRODUCT PAGE (product.html) ==================
@@ -4088,20 +4158,26 @@ window.TBProductPage = (function createProductPage() {
     return getOptionsForMenuItem(id);
   }
 
-  // Featured items first, then the owner's display order. Capped at 4.
-  async function getPopularItems(excludeId) {
-    let items = readMenuItemsSnapshot();
+  // Available menu items, without the excluded id. force (live refresh)
+  // skips the snapshot so a menu edit shows up.
+  async function getMenuList(excludeId, force = false) {
+    let items = force ? [] : readMenuItemsSnapshot();
     if (!items.length) {
       try {
-        items = await getMenuItems(false);
+        items = await getMenuItems(force);
       } catch {
         items = readMenuItemsSnapshot();
       }
     }
-    const available = normalizeMenuItems(items).filter(
+    return normalizeMenuItems(items).filter(
       (item) =>
         isMenuItemAvailable(item) && normalizeItemId(item.id) !== excludeId,
     );
+  }
+
+  // Featured items first, then the owner's display order. Capped at 4.
+  async function getPopularItems(excludeId) {
+    const available = await getMenuList(excludeId);
     const byId = new Map(available.map((item) => [normalizeItemId(item.id), item]));
     const picked = [];
     const seen = new Set();
@@ -4114,6 +4190,72 @@ window.TBProductPage = (function createProductPage() {
     readFeaturedMenuIds().forEach(add);
     available.forEach((item) => add(normalizeItemId(item.id)));
     return picked.slice(0, SUGGESTION_LIMIT);
+  }
+
+  function matchKey(value) {
+    const fold = window.TBStorefront?.foldKey;
+    return typeof fold === "function" ? fold(value) : normalizeItemName(value);
+  }
+
+  // Related products (REFACTOR_PLAN Phase 5): same category in display order,
+  // topped up by shared tags (most shared first), then by newest. Capped at 4.
+  async function getRelatedItems(item, force = false) {
+    const itemId = normalizeItemId(item.id);
+    const others = await getMenuList(itemId, force);
+    const categoryKey = matchKey(item.category);
+    const tagKeys = new Set(toArray(item.tags).map(matchKey).filter(Boolean));
+
+    const sameCategory = [];
+    const byTags = [];
+    const rest = [];
+    others.forEach((other, order) => {
+      if (categoryKey && matchKey(other.category) === categoryKey) {
+        sameCategory.push(other);
+        return;
+      }
+      const shared = new Set(
+        toArray(other.tags)
+          .map(matchKey)
+          .filter((tag) => tagKeys.has(tag)),
+      ).size;
+      if (shared > 0) {
+        byTags.push({ other, shared, order });
+      } else {
+        rest.push(other);
+      }
+    });
+    byTags.sort((a, b) => b.shared - a.shared || a.order - b.order);
+    const newest = rest
+      .map((other, order) => ({
+        other,
+        order,
+        created: Date.parse(other.created_at || "") || 0,
+      }))
+      .sort((a, b) => b.created - a.created || a.order - b.order)
+      .map((entry) => entry.other);
+
+    return sameCategory
+      .concat(byTags.map((entry) => entry.other), newest)
+      .slice(0, SUGGESTION_LIMIT);
+  }
+
+  // Fills (or refreshes) the related row under the product. Runs on every
+  // render and on unchanged re-renders, so a live menu edit reaches it.
+  function updateRelated(root, item, token, force = false) {
+    let row = root.querySelector(".pdp-related");
+    if (!row) {
+      row = createProductRow({
+        title: "You might also like",
+        className: "pdp-related",
+      });
+      root.appendChild(row);
+    }
+    getRelatedItems(item, force)
+      .then((items) => {
+        if (token !== renderToken || !row.isConnected) return;
+        fillProductRow(row, items, "menu");
+      })
+      .catch(() => {});
   }
 
   // ---------- shared pieces ----------
@@ -4233,19 +4375,16 @@ window.TBProductPage = (function createProductPage() {
     setPageTitle(options.title);
 
     if (!options.suggestionsTitle) return;
-    const section = el("section", "pdp-suggestions");
-    section.hidden = true;
-    section.appendChild(el("h2", "pdp-suggestions-title", options.suggestionsTitle));
-    const grid = el("div", "menu-grid pdp-suggestions-grid");
-    grid.dataset.catalogue = "true"; // compact card on phones (product-card.css)
-    section.appendChild(grid);
+    const section = createProductRow({
+      title: options.suggestionsTitle,
+      className: "pdp-suggestions",
+    });
     root.appendChild(section);
 
     getPopularItems(options.excludeId || "")
       .then((items) => {
-        if (token !== renderToken || !section.isConnected || !items.length) return;
-        renderProductCards(grid, items, "menu");
-        section.hidden = false;
+        if (token !== renderToken || !section.isConnected) return;
+        fillProductRow(section, items, "menu");
       })
       .catch(() => {});
   }
@@ -4278,9 +4417,12 @@ window.TBProductPage = (function createProductPage() {
   }
 
   // ---------- product views ----------
-  function renderMenuProduct(root, item, groups) {
+  function renderMenuProduct(root, item, groups, token, force = false) {
     const signature = JSON.stringify({ kind: "menu", item, groups });
-    if (signature === renderedSignature && root.querySelector(".pdp")) return;
+    if (signature === renderedSignature && root.querySelector(".pdp")) {
+      updateRelated(root, item, token, force);
+      return;
+    }
     renderedSignature = signature;
 
     ensureProductConfiguratorStyles();
@@ -4330,6 +4472,7 @@ window.TBProductPage = (function createProductPage() {
       },
     });
     activateConfigurator(dom, item, groups);
+    updateRelated(root, item, token, force);
     setPageTitle(item.title);
     trackView({
       item_id: itemId || null,
@@ -4426,7 +4569,7 @@ window.TBProductPage = (function createProductPage() {
       } else {
         const groups = await loadMenuGroups(id, false);
         if (!isCurrent()) return;
-        renderMenuProduct(root, cached.item, groups);
+        renderMenuProduct(root, cached.item, groups, token);
       }
       if (cached.fresh) return;
     } else if (!silent || !renderedSignature) {
@@ -4454,7 +4597,7 @@ window.TBProductPage = (function createProductPage() {
         renderUnavailable(root, token, id);
         return;
       }
-      renderMenuProduct(root, item, groups);
+      renderMenuProduct(root, item, groups, token, silent);
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Error loading product:", error);

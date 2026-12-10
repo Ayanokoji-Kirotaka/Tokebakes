@@ -7025,24 +7025,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   gap: 1rem;
 }
 
-.pdp-suggestions {
-  margin-top: 3rem;
-}
-
-.pdp-suggestions[hidden] {
-  display: none;
-}
-
-.pdp-suggestions-title {
-  margin: 0;
-  font-size: clamp(1.3rem, 3vw, 1.8rem);
-  text-align: center;
-}
-
-.pdp-suggestions-grid {
-  margin-top: 1.5rem;
-}
-
 @media (min-width: 900px) {
   .pdp-section {
     padding-top: 2rem;
@@ -7062,11 +7044,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 @media (max-width: 768px) {
   .pdp-section {
     padding: 1rem 1rem 2.5rem;
-  }
-
-  .pdp-suggestions-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.7rem;
   }
 }
 
@@ -7199,4 +7176,100 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   .storefront-catalogue {
     scroll-margin-top: calc(var(--nav-height) + 3.5rem + 0.5rem);
   }
+}
+
+/* ================== Product rows (Phase 5) ==================
+   One horizontal row of shared cards (createProductRow / fillProductRow in
+   script.js): the storefront Specials row and the product page's related
+   and suggested items. Scrolls sideways at every width; on phones it shows
+   two compact cards (product-card.css, [data-catalogue]) plus a peek. */
+.product-row {
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.storefront-specials-row {
+  padding: clamp(1.4rem, 3vw, 2.5rem) clamp(1rem, 2.2vw, 1.6rem) 0;
+}
+
+.pdp-related,
+.pdp-suggestions {
+  margin-top: 3rem;
+}
+
+.product-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.product-row-title {
+  margin: 0;
+  font-size: clamp(1.3rem, 3vw, 1.8rem);
+  color: var(--text);
+}
+
+.product-row-more {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--primary-strong);
+  text-decoration: none;
+}
+
+/* --primary-strong is the same dark brown in dark mode: too dim there. */
+[data-theme="dark"] .product-row-more {
+  color: var(--primary);
+}
+
+.product-row-more:hover,
+.product-row-more:focus-visible {
+  text-decoration: underline;
+}
+
+.product-row-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  grid-auto-columns: minmax(220px, 260px);
+  gap: 1.25rem;
+  margin-top: 1rem;
+  /* Room for card shadows and the hover lift, which overflow-x would clip. */
+  padding: 1rem 0.5rem 1.5rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 0.5rem;
+  scrollbar-width: thin;
+}
+
+.product-row-track > * {
+  scroll-snap-align: start;
+}
+
+@media (max-width: 768px) {
+  .storefront-specials-row {
+    padding: 1.25rem 1rem 0;
+  }
+
+  .pdp-related,
+  .pdp-suggestions {
+    margin-top: 2rem;
+  }
+
+  /* Bleed to the screen edge: the page around the row is padded 1rem. */
+  .product-row-track {
+    grid-auto-columns: minmax(150px, 44%);
+    gap: 0.7rem;
+    margin: 0.75rem -1rem 0;
+    padding: 0.4rem 1rem 1rem;
+    scroll-padding-inline: 1rem;
+  }
+}
+
+/* Sections get display values elsewhere in the cascade; these must win.
+   data-view-suppressed: the Specials view is on, so the grid shows them. */
+.product-row[hidden],
+[data-specials-row][data-view-suppressed] {
+  display: none !important;
 }
