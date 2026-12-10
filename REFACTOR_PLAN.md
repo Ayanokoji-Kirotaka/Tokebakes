@@ -32,9 +32,12 @@ than pages.
 | 4a | Header, header search, URL state, menu.html redirect | **Done**, commit e04835d; keyed-grid fix after it (SW v32). See 4a below |
 | 4b | Search quality (matching, ranking, snippets, no-results) | **Done**, commit c593062 (SW v33). See 4b below |
 | 4c | Specials data + Specials chip + specials.html redirect | **Done**, commit 1dc1bf5 (SW v34). See 4c below |
-| 5 | Merchandising rows: related products + Specials row | **Built, awaiting owner test/commit** (SW v35). See 5 below |
+| 5 | Merchandising rows: related products + Specials row | **Done**, commit 027a01a (SW v35). See 5 below |
 | 6 | Efficiency and delivery | Not started |
 | 7 | Conversion details | Not started |
+| — | Header brand art + cart ring (outside the phases) | **Built, awaiting owner test/commit** (SW v36). See "Header brand art" below |
+| V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. After Phase 7 |
+| 8 | Owner-editable text (facts block + flash sale bar); specials merge | **Not written yet.** See the Phase 8 stub |
 
 Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
 home), fcdcdd7 (hotfix: WhatsApp ordering via real links, no popup
@@ -47,7 +50,53 @@ search quality, 4c specials. The specials.html redirect moved from 4a to 4c,
 because its target (`?view=specials`) only works once the Specials chip
 exists. Stop for approval after each.
 
-### 5. Phase 5: what was built (uncommitted)
+### Header brand art + cart ring (outside the phases, uncommitted)
+Files: index.html, order.html, product.html, privacy.html,
+terms-of-use.html (the 5 pages with the shared header; menu.html and
+specials.html are redirect stubs without one), styles/style.css,
+scripts/theme-manager.js, service-worker.js (v35 → v36), images/brand/
+(new), this file. No admin files.
+- Header: the roundel `img.logo-sm` + `<h1>Toke Bakes</h1>` are replaced by
+  `h1.brand-lockup[data-fixed-logo]` inside the same `a.brand.brand-home`
+  (aria-label unchanged). Inside it: `picture.brand-art--colour` (colour
+  lockup; `<source media="(max-width: 768px)">` = the roundel) and
+  `img.brand-art--white` (white lockup, `loading=lazy`). Every image has
+  `alt="Toke Bakes"`, so the h1 keeps its name. CSS ("Header brand art" at
+  the end of style.css, plus a few lines in each page's inline
+  `#logo-critical` style so nothing flashes at 480px): light = colour
+  lockup, dark = white lockup, phones (≤768px) = colour roundel in both
+  modes. 52px tall (44px on phones).
+- **Owner decision: the header brand art is fixed; seasonal themes change
+  colours only.** `ThemeManager.updateThemeLogo` skips images inside
+  `[data-fixed-logo]`. The hero logo, the #loader logo and the admin logo
+  still follow the theme, as before. images/logos/* and the theme CSS are
+  untouched; the admin Themes tab is unchanged.
+- Cart button: `#site-header .cart-link` loses the border, pill background,
+  shadow and the `.navbar a::before` underline (they overlapped the count
+  badge and clipped the number).
+- Specificity gotcha: `#site-header .brand-lockup img` must not set
+  `display`, or it outranks the show/hide rules (and the inline critical
+  rule must hide `.brand-lockup .brand-art--white`, not `.brand-art--white`).
+
+### Brand assets (images/brand/): replace by overwriting, no code change
+| File | Content | Used for | Format |
+|---|---|---|---|
+| `header-banner.webp` | colour lockup | header, light mode, >768px | transparent WebP, trimmed to the artwork, ~480px wide, ~2:1 |
+| `header-banner-white.webp` | white lockup | header, dark mode, >768px (Visual A: over the hero) | same |
+| `header-roundel.webp` | colour roundel only | header on phones, both modes | transparent WebP, square, 192×192 |
+- The current files were generated from `images/new-banner.webp`: colour
+  from its committed version (an older lockup, tagline "Cakes & More"),
+  white from the white version the owner saved over it in the working tree
+  (tagline "CAKES"). The roundel is cut from the colour lockup.
+- Any aspect ratio works: the CSS fixes the height, and width follows the
+  file. Keep the artwork trimmed (no empty margin), or it renders small.
+- The service worker serves `/images/brand/` **stale-while-revalidate**
+  (other same-origin images are cache-first for 30 days) and does not
+  precache it, so an overwrite reaches a returning visitor on their next
+  load without an SW_VERSION bump. The width/height attributes in the
+  markup only reserve space; a new ratio causes a small one-time shift.
+
+### 5. Phase 5: what was built (commit 027a01a)
 Files: scripts/script.js, index.html, styles/style.css, service-worker.js
 (v34 → v35), this file. No admin files, no SQL, no storage keys, no new
 analytics events.
@@ -576,6 +625,59 @@ Quick add-to-cart from a card when the item has no *required* option groups
 configuration_key). Otherwise the card goes to the PDP. A sticky mobile cart
 mini-bar driven by `cart:updated`. An availability label.
 
+**Visual Pass (after Phase 7, before Phase 8)**
+
+*VISUAL A: header and hero*
+- The header becomes transparent over the hero carousel and gets a solid
+  background on scroll. This existed before in e4812e0 / ce7ae76
+  (transparent) and 4be7070 (background on scroll); the restore reverted it.
+- Three logo states: white lockup over the hero; colour lockup once the
+  header turns solid and on pages with no hero; roundel alone on phones.
+  The files already exist (see "Brand assets"); this needs CSS/JS states,
+  not new paths.
+- Hero images get a deep-green colour wash (~50-60%) or a top-down dark
+  gradient, so the white logo and the hero text stay readable over any
+  slide. Without it the logo disappears over pale cake photos.
+- Remove the duplicate logo inside the hero; the header carries it.
+- The hero becomes a real cake photograph, not the logo.
+- Turn on per-slide hero text. The `hero_carousel` table already has
+  Title, Subtitle, CTA Text and CTA Link, and the admin panel edits them,
+  but they are never rendered because index.html's `.hero-carousel` lacks
+  `data-sync-hero-content="true"`. Check that the markup targets exist
+  (index.html has no `.lead` element in `.hero-content` today).
+
+*VISUAL B: palette and cards*
+- The logo's deep green becomes the second brand colour: structure,
+  headings, footer. Orange is reserved strictly for actions (buttons,
+  prices, active chips), so orange always means "you can do something here".
+- Unify the two oranges. Specials CTAs use a salmon/coral that doesn't
+  match the brand brown-orange used elsewhere.
+- Simplify the product cards. The "Cinematic Glass" treatment was designed
+  for a page with no photography; with real cake photos the card should get
+  out of the way: flat surface, consistent image ratio, title, price.
+- The price sits in its own full-width band under the title, so the card
+  reads as two blocks. Bring it into the same container, quieter than the
+  title.
+- Decide whether "Fully Customizable" returns as a small badge.
+- Horizontal product rows (Phase 5) need prev/next controls on desktop.
+  Swipe is discoverable on phones; sideways scroll on a laptop often isn't.
+
+*COPY (owner decision: the business isn't fully set up yet)*
+- Delivery area and fee, lead time for custom cakes, how ordering works and
+  a price floor don't exist yet. So:
+  - **Remove the "about" block entirely.** Don't rewrite it and don't
+    replace it with filler.
+  - **Remove the hero eyebrow line.** Keep the headline and the buttons.
+- When those facts exist, the owner edits them in the admin panel; they
+  are not hardcoded. That work belongs to Phase 8 (below).
+
+**Phase 8 (stub, not specified yet)**
+Owner-editable text: the business facts above and the flash sale bar,
+both owner-editable text, done as one piece of work. The owner has also
+called Phase 8 "specials merge". Note that section 4 lists merging specials
+into menu_items as out of scope; settle which it is before writing this
+phase. Also unwritten: what the flash sale bar does.
+
 ---
 
 ## 3. Decisions made
@@ -691,7 +793,8 @@ image files (section 7).
   Scripts and styles are stale-while-revalidate, so without a bump visitors
   keep the old ones. Currently **v35** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
-  v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5).
+  v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
+  v36 = header brand art + cart ring).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -863,7 +966,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v35 after Phase 5) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v36 after the header brand art) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the scripts (including admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.

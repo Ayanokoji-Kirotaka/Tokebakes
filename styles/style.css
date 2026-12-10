@@ -7273,3 +7273,66 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 [data-specials-row][data-view-suppressed] {
   display: none !important;
 }
+
+/* ================== Header brand art ==================
+   Fixed artwork in images/brand/ (not swapped per seasonal theme; themes
+   change colours only). Light mode: colour lockup. Dark mode: white lockup.
+   Phones (<=768px): the colour roundel alone, in both modes (the <picture>
+   source in the markup swaps the file; CSS swaps which element shows). */
+#site-header .brand-lockup {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  line-height: 0;
+}
+
+/* No display here: it would outrank the show/hide rules below. The
+   <picture> and the white <img> are flex items, so they are blockified. */
+#site-header .brand-lockup img {
+  width: auto;
+  height: 52px;
+  border-radius: 0;
+  object-fit: contain;
+  transition: none;
+}
+
+#site-header .brand-art--white {
+  display: none;
+}
+
+[data-theme="dark"] #site-header .brand-art--colour {
+  display: none;
+}
+
+[data-theme="dark"] #site-header .brand-art--white {
+  display: block;
+}
+
+@media (max-width: 768px) {
+  #site-header .brand-lockup img {
+    height: 44px;
+  }
+
+  /* The roundel has its own green disc, so it reads on the dark header too. */
+  [data-theme="dark"] #site-header .brand-art--colour {
+    display: block;
+  }
+
+  [data-theme="dark"] #site-header .brand-art--white {
+    display: none;
+  }
+}
+
+/* Cart button: no ring or pill. The old .navbar a / .cart-link border
+   overlapped the count badge and clipped the number. */
+#site-header .cart-link,
+#site-header .cart-link:hover,
+[data-theme="dark"] #site-header .cart-link {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#site-header .cart-link::before {
+  content: none;
+}

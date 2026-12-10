@@ -61,6 +61,14 @@
         width: 48px;
         height: 48px;
       }
+      /* Header brand art: sized before style.css loads (no 480px flash). */
+      .brand-lockup img {
+        width: auto;
+        height: 48px;
+      }
+      .brand-lockup .brand-art--white {
+        display: none;
+      }
       img.hero-logo {
         width: 170px;
         height: 170px;
@@ -239,15 +247,29 @@
     <header id="site-header">
       <div class="header-inner">
         <a class="brand brand-home" href="index.html" aria-label="Toke Bakes shop home">
-          <img
-            src="images/logos/logo.webp"
-            alt="Toke Bakes logo"
-            class="logo-sm"
-            width="48"
-            height="48"
-            decoding="async"
-          />
-          <h1>Toke Bakes</h1>
+          <!-- Fixed brand art (not swapped per seasonal theme). Replace the
+               files in images/brand/ to update it; see REFACTOR_PLAN "Brand assets". -->
+          <h1 class="brand-lockup" data-fixed-logo>
+            <picture class="brand-art brand-art--colour">
+              <source media="(max-width: 768px)" srcset="images/brand/header-roundel.webp" width="192" height="192" />
+              <img
+                src="images/brand/header-banner.webp"
+                alt="Toke Bakes"
+                width="480"
+                height="247"
+                decoding="async"
+              />
+            </picture>
+            <img
+              class="brand-art brand-art--white"
+              src="images/brand/header-banner-white.webp"
+              alt="Toke Bakes"
+              width="480"
+              height="231"
+              loading="lazy"
+              decoding="async"
+            />
+          </h1>
         </a>
         <form
           class="header-search"

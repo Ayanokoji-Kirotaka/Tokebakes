@@ -828,6 +828,9 @@ const ThemeManager = {
     );
     logoTargets.forEach((img) => {
       if (!img) return;
+      // The storefront header carries fixed brand art (images/brand/);
+      // seasonal themes change colours only there, never the logo.
+      if (img.closest("[data-fixed-logo]")) return;
 
       if (!img.dataset.tbLogoFallbackBound) {
         img.dataset.tbLogoFallbackBound = "1";

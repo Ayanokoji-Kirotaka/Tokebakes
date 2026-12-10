@@ -1,4 +1,4 @@
-const SW_VERSION = "v35";
+const SW_VERSION = "v36";
 const CACHE_PREFIX = "toke-bakes";
 const CACHE_NAMES = {
   precache: `${CACHE_PREFIX}-precache-${SW_VERSION}`,
@@ -746,6 +746,21 @@ async function routeRequest(request, event) {
     // Keep same-origin images cache-first for instant rendering across navigation.
     // Caches are cleared via CLEAR_DYNAMIC_CACHES when admin content/version changes.
     const sameOriginImage = url.origin === self.location.origin;
+    // Brand art (images/brand/) is replaced by overwriting the files, with no
+    // code change or SW_VERSION bump: revalidate it so a swap reaches visitors
+    // on their next load instead of after the 30-day cache-first window.
+    if (sameOriginImage && url.pathname.includes("/images/brand/")) {
+      return staleWhileRevalidate(
+        request,
+        {
+          cacheName: CACHE_NAMES.images,
+          timeoutMs: 20000,
+          fetchOptions: { cache: "no-cache" },
+          allowOpaque: false,
+        },
+        event
+      );
+    }
     if (sameOriginImage || isVersionedAssetRequest(url)) {
       return cacheFirst(
         request,
