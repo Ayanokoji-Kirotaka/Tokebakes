@@ -6381,6 +6381,17 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   line-height: 1.08;
 }
 
+/* Hero subhead. Overrides the older ".hero .lead" (near-white, written for a
+   photo hero), which is unreadable on today's pale hero. Visual A revisits
+   this once the hero gets photos and a dark wash. */
+.hero .lead {
+  margin: 0;
+  max-width: 34rem;
+  font-size: clamp(1rem, 1.6vw, 1.15rem);
+  line-height: 1.5;
+  color: var(--text-light);
+}
+
 .hero-panel {
   padding: 1.35rem;
 }
@@ -6425,10 +6436,9 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
     display: none;
   }
 
-  .hero .eyebrow {
-    font-size: 0.68rem;
-    letter-spacing: 0.14em;
-    line-height: 1.5;
+  .hero .lead {
+    font-size: 0.95rem;
+    margin: 0 auto;
   }
 
   .hero h2 {

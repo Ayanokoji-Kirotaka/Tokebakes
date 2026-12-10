@@ -35,7 +35,8 @@ than pages.
 | 5 | Merchandising rows: related products + Specials row | **Done**, commit 027a01a (SW v35). See 5 below |
 | 6 | Efficiency and delivery | Not started |
 | 7 | Conversion details | Not started |
-| — | Header brand art + cart ring (outside the phases) | **Built, awaiting owner test/commit** (SW v36). See "Header brand art" below |
+| — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
+| — | Interim hero copy (outside the phases) | **Built, awaiting owner test/commit** (SW v37). See Visual Pass, COPY |
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. After Phase 7 |
 | 8 | Owner-editable text (facts block + flash sale bar); specials merge | **Not written yet.** See the Phase 8 stub |
 
@@ -50,7 +51,7 @@ search quality, 4c specials. The specials.html redirect moved from 4a to 4c,
 because its target (`?view=specials`) only works once the Specials chip
 exists. Stop for approval after each.
 
-### Header brand art + cart ring (outside the phases, uncommitted)
+### Header brand art + cart ring (outside the phases, commit 7a42649)
 Files: index.html, order.html, product.html, privacy.html,
 terms-of-use.html (the 5 pages with the shared header; menu.html and
 specials.html are redirect stubs without one), styles/style.css,
@@ -639,12 +640,15 @@ mini-bar driven by `cart:updated`. An availability label.
   gradient, so the white logo and the hero text stay readable over any
   slide. Without it the logo disappears over pale cake photos.
 - Remove the duplicate logo inside the hero; the header carries it.
-- The hero becomes a real cake photograph, not the logo.
+- The hero becomes real cake photography, not the logo. It is a carousel,
+  so this needs two or three photos (owner to supply).
 - Turn on per-slide hero text. The `hero_carousel` table already has
   Title, Subtitle, CTA Text and CTA Link, and the admin panel edits them,
   but they are never rendered because index.html's `.hero-carousel` lacks
-  `data-sync-hero-content="true"`. Check that the markup targets exist
-  (index.html has no `.lead` element in `.hero-content` today).
+  `data-sync-hero-content="true"`. carousel.js targets `.hero-content h2`,
+  `.hero-content .lead` and the first `.hero-content .btn`. The `.lead`
+  now exists (interim subhead, below), and its text is the fallback when a
+  slide has no subtitle. Check the CTA target: the first `.btn` is "Shop now".
 
 *VISUAL B: palette and cards*
 - The logo's deep green becomes the second brand colour: structure,
@@ -662,14 +666,23 @@ mini-bar driven by `cart:updated`. An availability label.
 - Horizontal product rows (Phase 5) need prev/next controls on desktop.
   Swipe is discoverable on phones; sideways scroll on a laptop often isn't.
 
-*COPY (owner decision: the business isn't fully set up yet)*
-- Delivery area and fee, lead time for custom cakes, how ordering works and
-  a price floor don't exist yet. So:
+*COPY (blocked on owner input: the business isn't fully set up yet)*
+- Delivery area and fee, lead time for custom cakes and a price floor don't
+  exist yet. So:
   - **Remove the "about" block entirely.** Don't rewrite it and don't
     replace it with filler.
-  - **Remove the hero eyebrow line.** Keep the headline and the buttons.
 - When those facts exist, the owner edits them in the admin panel; they
-  are not hardcoded. That work belongs to Phase 8 (below).
+  are not hardcoded. Folded into Phase 8 together with the flash sale bar:
+  both are owner-editable text, one piece of work.
+- **Hero copy: interim, already applied (SW v37, before Phase 6).** The
+  eyebrow line ("ARTISAN BAKERY • MADE FOR LIFE'S SWEETEST MOMENTS") is
+  removed. The headline stays. A subhead `p.lead` under it reads "Custom
+  cakes and everyday pastries, baked to order. Browse below, or message us
+  on WhatsApp." Both buttons stay. **This is interim copy, pending the
+  delivery area, lead time and price floor.** CSS: a `.hero .lead` rule in
+  the storefront hero block uses `--text-light`; the older `.hero .lead`
+  (≈5615) is near-white, written for a photo hero, and loses to it. Revisit
+  the colour in Visual A once the hero has photos and the dark wash.
 
 **Phase 8 (stub, not specified yet)**
 Owner-editable text: the business facts above and the flash sale bar,
@@ -794,7 +807,7 @@ image files (section 7).
   keep the old ones. Currently **v35** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
-  v36 = header brand art + cart ring).
+  v36 = header brand art + cart ring, v37 = interim hero copy).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -966,7 +979,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v36 after the header brand art) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v37 after the interim hero copy) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the scripts (including admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
