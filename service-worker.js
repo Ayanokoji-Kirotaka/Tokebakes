@@ -1,4 +1,4 @@
-const SW_VERSION = "v39";
+const SW_VERSION = "v40";
 const CACHE_PREFIX = "toke-bakes";
 const CACHE_NAMES = {
   precache: `${CACHE_PREFIX}-precache-${SW_VERSION}`,
@@ -47,7 +47,6 @@ const PRECACHE_URLS = [
   "scripts/spa-manager.js",
   "scripts/script.js",
   "scripts/chat-widget.js",
-  "scripts/admin.js",
   "scripts/sw-register.js",
   "images/logos/logo.webp",
   "images/logos/valantine-logo.webp",

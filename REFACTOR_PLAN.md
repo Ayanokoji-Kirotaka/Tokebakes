@@ -34,7 +34,7 @@ than pages.
 | 4c | Specials data + Specials chip + specials.html redirect | **Done**, commit 1dc1bf5 (SW v34). See 4c below |
 | 5 | Merchandising rows: related products + Specials row | **Done**, commit 027a01a (SW v35). See 5 below |
 | 6a | Efficiency: gates, skeletons, loaders | **Done**, commit cc70cd9 (SW v38). See 6a below |
-| 6b | Efficiency: admin CSS split + drop admin.js from precache | Not started |
+| 6b | Efficiency: admin CSS split + drop admin.js from precache | **Built, awaiting owner test/commit** (SW v40). See 6b below |
 | 6c | Efficiency: icons, images, polling, perf mode, final metrics | Not started |
 | 7 | Conversion details | Not started |
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
@@ -62,6 +62,47 @@ links, so admin rules moved to admin.css may lose to it (check the link order
 on admin-panel.html before moving anything); 6c, theme-manager.js is also
 loaded by admin-panel.html; the srcset check needs a read request to
 production (ask first).
+
+### 6b. Phase 6b: what was built (awaiting owner test/commit)
+Files: styles/admin.css (new), styles/style.css, admin-panel.html (one
+line), service-worker.js (v39 → v40), this file. No JS logic, no SQL, no
+storage keys, no public HTML.
+- **admin.css:** 327 admin-only rules (426 selector entries), moved verbatim
+  out of style.css in original source order, each inside its original
+  `@media` wrapper. style.css 144,692 → 94,308 bytes (7,302 → 4,758 lines);
+  public pages fetch it twice with the default theme. Keyframes and tokens
+  stay in style.css.
+- **Classification:** a rule moved when each selector has a class/id that
+  occurs in admin files (admin-panel.html, admin.js, admin-auth-core.js) and
+  in no public page or public script. `.item-card*` counts as admin: public
+  JS names it only in generic selector lists (script.js injected style and
+  the ripple list); no public markup uses it.
+- **6 mixed rules were split** (admin selectors → admin.css at their
+  original relative position, public selectors stay with identical
+  declarations): `html[data-overlay-ready="0"] …` (#custom-popup-overlay,
+  .confirmation-dialog), the dark `.theme-card` list, both `.navbar a,
+  .admin-navbar a` overrides, the `.theme-card` radius list and the 768px
+  grid list (.items-list, .specials-admin-grid, .carousel-admin-grid).
+  Leaving them whole would have flipped the cascade (the late
+  `.admin-navbar a` override would lose to the moved base rule).
+- **Link order (the known risk):** the link is
+  `<link rel="stylesheet" href="styles/admin.css">` directly **after the
+  inline theme `<script>`**, not directly after `#base-stylesheet`. That
+  script appends `#theme-stylesheet` while parsing, so the theme link lands
+  before admin.css; ThemeManager swaps with `insertAdjacentElement("afterend")`
+  on the current link and never re-appends, so admin.css stays last. Do not
+  move the link above the script, or the second style.css copy (default
+  theme) beats every admin rule of equal specificity.
+- **Precache:** `scripts/admin.js` removed from PRECACHE_URLS; admin.css not
+  added. Both are cached on the first admin visit by the existing
+  script/style stale-while-revalidate route. admin-panel.html stays
+  precached.
+- **Verified:** a move-proof script (every removed selector/declaration
+  triple reappears unchanged in admin.css; both files keep HEAD order);
+  `git diff --color-moved`; a headless computed-style diff of every
+  element (+ ::before/::after) before vs after, admin and public pages (see
+  the 6b report for the matrix). Hover/focus states are not covered by the
+  dump.
 
 ### 6a. Phase 6a: what was built (commit cc70cd9)
 Files: index.html, product.html, scripts/script.js, styles/style.css,
@@ -926,10 +967,11 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v35** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v40** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
-  v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a).
+  v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
+  v39 = cart-badge clip fix, v40 = Phase 6b).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -1091,7 +1133,9 @@ image files (section 7).
   can lose.
 - An inline `<style id="logo-critical">` in each page uses `img.hero-logo`
   (higher specificity than `.hero-logo`). Beat it with `.hero img.hero-logo`.
-- style.css still contains the admin panel styles (D3, Phase 6) and many
+- Since Phase 6b the admin panel styles live in `styles/admin.css`
+  (admin-panel.html only, linked after the inline theme script; see 6b).
+  New admin rules go there, never in style.css. style.css still has many
   pre-existing hardcoded colours in old hero/featured rules. Don't add more.
 - A script-injected style block (≈6050) sets `content-visibility:auto` on
   cards. `setupHomeScrollReveal` (≈6098) fades in `.menu-section`, `.featured`
@@ -1105,8 +1149,9 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v38 after Phase 6a) of service-worker.js. PRECACHE_URLS covers the
-  public pages, admin-panel.html, the scripts (including admin.js) and the
+- `SW_VERSION` is on line 1 (v40 after Phase 6b) of service-worker.js. PRECACHE_URLS covers the
+  public pages, admin-panel.html, the public scripts (admin.js and admin.css
+  are not precached since 6b; runtime-cached on the first admin visit) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
 - Two polling loops: update-sync's `get_update_signal` poll (35s, leader tab,
