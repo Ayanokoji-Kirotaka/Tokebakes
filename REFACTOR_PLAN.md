@@ -30,8 +30,8 @@ than pages.
 | 2 | Storefront on index.html | **Done**, commit a26777d (remaining 2b items moved to Phases 4/5) |
 | 3 | Product detail page | **Done**, commit e5b2582. See 3a |
 | 4a | Header, header search, URL state, menu.html redirect | **Done**, commit e04835d; keyed-grid fix after it (SW v32). See 4a below |
-| 4b | Search quality (matching, ranking, snippets, no-results) | **Built, awaiting owner test/commit** (SW v33). See 4b below |
-| 4c | Specials data + Specials chip + specials.html redirect | Not started |
+| 4b | Search quality (matching, ranking, snippets, no-results) | **Done**, commit c593062 (SW v33). See 4b below |
+| 4c | Specials data + Specials chip + specials.html redirect | **Built, awaiting owner test/commit** (SW v34). See 4c below |
 | 5 | Merchandising rows: related products + Specials row | Not started |
 | 6 | Efficiency and delivery | Not started |
 | 7 | Conversion details | Not started |
@@ -47,7 +47,63 @@ search quality, 4c specials. The specials.html redirect moved from 4a to 4c,
 because its target (`?view=specials`) only works once the Specials chip
 exists. Stop for approval after each.
 
-### 4b. Phase 4b: what was built (uncommitted)
+### 4c. Phase 4c: what was built (uncommitted)
+Files: scripts/script.js, scripts/spa-manager.js, specials.html, index.html,
+styles/product-card.css, styles/style.css, sitemap.xml, service-worker.js
+(v33 → v34), this file. No admin files, no SQL, no storage keys added or
+removed (specials reuse the `${SPECIALS}_data` cache).
+
+Owner decision (4c): **specials show only behind the Specials chip**; the
+"All" grid stays menu-only. Addition: when an "All" search finds no menu
+items but active specials match, the no-results box shows "N special(s)
+match 'q'", linking to `index.html?view=specials&q=…`.
+- **Loader:** `loadStorefrontSpecials(force, silent)` (top level) runs in
+  `loadStorefrontContent`'s `allSettled` next to featured + menu. 60s cache,
+  same key as the old specials page. It fills `renderedSpecialItemLookup` and
+  calls `TBStorefront.setSpecials(items | null, "error")`. A failed *silent*
+  refresh keeps the current data. `runContentRefresh("specials")` now also
+  calls it on the storefront, so admin edits show live.
+- **TBStorefront view:** `state.view` ("" or "specials"), `specialEntries`
+  (same matcher; specials have only title and description), `specialsStatus`
+  idle/ready/error, and a separate `specialCards` cache (ids from two tables).
+  `getPool()` feeds `getFiltered` and the fallbacks. Cards are built with
+  context "specials" ("Order now", link to `product.html?special=`).
+  States: loading box (class `storefront-loading`, **not** `loading-message`,
+  which the menu loader reads as "not loaded"), error box with "Show all
+  products", and no active specials → the view is dropped and the URL
+  replaced.
+- **Chips:** All, **Specials** (`button[data-storefront-view]`), then the
+  categories. The row also shows with fewer than 2 categories if there are
+  specials. Specials and category are exclusive; both push. Pill "Specials
+  ×". Heading `#catalogue-heading` switches "Shop all" ↔ "Specials". Count
+  "N specials". The no-results "Browse" list has a Specials chip
+  (`data-storefront-browse-view`, clears the query).
+- **URL:** `?view=specials` (anything else ignored); a view drops
+  `category`. Restored on fresh views and `spa:sameroute`. A fresh view
+  with `view=specials` scrolls the grid into view once (`revealPending`).
+- **Links to the view** (`a[data-storefront-view]`: hero "Seasonal
+  specials", specials hint) are caught in a **capture-phase** click listener
+  on the storefront and switch in place, so there is no SPA re-swap.
+  Elsewhere they navigate normally. The PDP breadcrumb "Specials" links to
+  `index.html?view=specials`.
+- **specials.html** is a redirect stub (like menu.html): keeps the query,
+  sets `view=specials`, keeps the hash. `SPAManager.LEGACY_ROUTES` targets
+  may now carry a query; its params are added unless the link sets them.
+  Removed from sitemap.xml, kept in PRECACHE_URLS.
+- **search_no_results** metadata is now `{query, category, view,
+  specials_matches}` (additive). Dedupe key includes the view; nothing is
+  logged in the Specials view until specials have loaded.
+- **Now unused:** `loadSpecialItems` / `renderSpecialItems` and the "specials"
+  page loader entry (no page has `#specials-container`). Remove in Phase 6
+  with the loader rewrite.
+- The admin "View Specials" link (admin-panel.html, `target=_blank`) still
+  points at specials.html and reaches the view through the stub. It was not
+  changed.
+- Headless: the harness can't scroll in `--dump-dom` (even a manual
+  `body.scrollTop` doesn't stick), but `--screenshot` runs do show the
+  reveal.
+
+### 4b. Phase 4b: what was built (commit c593062)
 Files: scripts/script.js, styles/style.css, styles/product-card.css,
 index.html, service-worker.js (v32 → v33), this file. No admin files, no
 SQL, no storage keys added or removed.
@@ -593,9 +649,9 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v33** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v34** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
-  v32 = the 4a keyed-grid fix, v33 = Phase 4b).
+  v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -767,7 +823,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v33 after Phase 4b) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v34 after Phase 4c) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the scripts (including admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
@@ -777,7 +833,8 @@ image files (section 7).
 
 ### 6.8 Analytics
 `trackSiteEvent(name, options)` (≈866) and `trackCurrentPageView` (≈903) fire
-on every load. Since Phase 4a `menu_view` fires from TBStorefront, once per
+on every load. Since Phase 4c `search_no_results` metadata also has `view` and
+`specials_matches`. Since Phase 4a `menu_view` fires from TBStorefront, once per
 storefront view (menu.html is a redirect). The admin "Menu views" stat
 (admin.js ≈1252) reads it. Since Phase 4b `search_no_results` (metadata
 `{query, category}`) logs failed searches; no admin view yet.

@@ -169,7 +169,16 @@ class SPAManager {
       const fileName = resolved.pathname.split("/").pop().toLowerCase();
       const legacyTarget = SPAManager.LEGACY_ROUTES[fileName];
       if (legacyTarget) {
-        resolved.pathname = resolved.pathname.replace(/[^/]*$/, legacyTarget);
+        // A target may carry its own query (specials.html ->
+        // index.html?view=specials). Its params are added unless the link
+        // already sets them.
+        const [targetFile, targetQuery = ""] = legacyTarget.split("?");
+        resolved.pathname = resolved.pathname.replace(/[^/]*$/, targetFile);
+        new URLSearchParams(targetQuery).forEach((value, name) => {
+          if (!resolved.searchParams.has(name)) {
+            resolved.searchParams.set(name, value);
+          }
+        });
       }
       const key = `${resolved.pathname}${resolved.search || ""}`;
       return {
@@ -711,6 +720,7 @@ class SPAManager {
 // thin redirect for old shared links (see menu.html).
 SPAManager.LEGACY_ROUTES = Object.freeze({
   "menu.html": "index.html",
+  "specials.html": "index.html?view=specials",
 });
 
 const initSpaManager = () => {

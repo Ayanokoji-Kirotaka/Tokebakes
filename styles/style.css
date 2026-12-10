@@ -6680,6 +6680,18 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   z-index: 1;
 }
 
+/* Failed "All" search that a special matches (Phase 4c). */
+.storefront-catalogue .storefront-empty .storefront-specials-hint {
+  margin: 0.75rem 0 0;
+  font-weight: 700;
+}
+
+.storefront-catalogue .storefront-specials-hint a {
+  color: var(--primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .storefront-custom-order {
   grid-column: 1 / -1;
   display: flex;
