@@ -4,7 +4,13 @@
  * #theme-stylesheet the script appends). Moved verbatim out of style.css in
  * Phase 6b, in original source order; @media wrappers are the originals.
  * Keyframes and design tokens stay in style.css. Colours: custom properties
- * only, as in style.css. */
+ * only, as in style.css.
+ * A few admin rules stay in style.css on purpose (.btn-admin, .btn-danger and
+ * their :hover/:active; .form-group input/textarea/select and :focus;
+ * .stats-range-control select; #carousel-display-order): later public rules
+ * of equal specificity (.btn, .btn:hover, [data-theme="dark"] textarea, ...)
+ * override them on the same elements, and moving them here (after
+ * style.css) would flip that. See REFACTOR_PLAN.md, Phase 6b. */
 
 .item-card {
   background: var(--surface);
@@ -601,28 +607,6 @@
   line-height: 1.6;
 }
 
-.btn-admin {
-  background: linear-gradient(
-    135deg,
-    var(--primary),
-    var(--primary-strong, var(--primary))
-  );
-  color: #fff;
-  padding: 0.875rem 1.75rem;
-  border-radius: 12px;
-  border: none;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.75rem;
-  transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-  position: relative;
-  overflow: hidden;
-  font-size: 1rem;
-  box-shadow: 0 4px 15px rgba(230, 122, 0, 0.2);
-}
-
 .btn-admin::before {
   content: "";
   position: absolute;
@@ -641,24 +625,6 @@
 
 .btn-admin:hover::before {
   left: 100%;
-}
-
-.btn-admin:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 8px 20px rgba(230, 122, 0, 0.3);
-}
-
-.btn-admin:active {
-  transform: translateY(-1px);
-}
-
-.btn-danger {
-  background: linear-gradient(135deg, #ff6b6b, #e64a4a);
-  box-shadow: 0 4px 15px rgba(230, 74, 74, 0.2);
-}
-
-.btn-danger:hover {
-  box-shadow: 0 8px 20px rgba(230, 74, 74, 0.3);
 }
 
 .admin-form-container {
@@ -720,20 +686,6 @@
   text-align: center;
 }
 
-.form-group input,
-.form-group textarea,
-.form-group select {
-  width: 100%;
-  padding: 1rem 1.25rem;
-  border: 2px solid var(--border);
-  border-radius: 12px;
-  font-size: 1rem;
-  background: var(--surface);
-  color: var(--text);
-  transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-  font-family: inherit;
-}
-
 .password-input-wrap {
   position: relative;
 }
@@ -772,17 +724,6 @@
   min-height: 120px;
   resize: vertical;
   line-height: 1.6;
-}
-
-.form-group input:focus,
-.form-group textarea:focus,
-.form-group select:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow:
-    0 0 0 3px rgba(230, 122, 0, 0.1),
-    0 4px 12px rgba(230, 122, 0, 0.08);
-  background: var(--background);
 }
 
 .form-help {
@@ -1296,23 +1237,6 @@
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
 }
 
-#carousel-display-order {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px;
-  font-size: 1rem;
-  color: var(--text);
-  transition: all 0.3s ease;
-  width: 100%;
-}
-
-#carousel-display-order:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(230, 122, 0, 0.1);
-}
-
 #carousel-active {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1328,7 +1252,6 @@
   background: rgba(45, 45, 45, 0.95);
 }
 
-[data-theme="dark"] #carousel-display-order,
 [data-theme="dark"] #carousel-active {
   background: rgba(30, 30, 30, 0.8);
   color: var(--text-light);
@@ -1456,15 +1379,6 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-}
-
-.stats-range-control select {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 0.6rem 0.7rem;
-  min-height: 40px;
 }
 
 .stats-toolbar-actions {

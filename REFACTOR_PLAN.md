@@ -67,24 +67,48 @@ production (ask first).
 Files: styles/admin.css (new), styles/style.css, admin-panel.html (one
 line), service-worker.js (v39 → v40), this file. No JS logic, no SQL, no
 storage keys, no public HTML.
-- **admin.css:** 327 admin-only rules (426 selector entries), moved verbatim
-  out of style.css in original source order, each inside its original
-  `@media` wrapper. style.css 144,692 → 94,308 bytes (7,302 → 4,758 lines);
-  public pages fetch it twice with the default theme. Keyframes and tokens
-  stay in style.css.
-- **Classification:** a rule moved when each selector has a class/id that
+- **admin.css:** 316 whole admin-only rules plus the admin halves of 7
+  split rules (411 selector entries), moved verbatim out of style.css in
+  original source order, each inside its original `@media` wrapper.
+  style.css 144,692 → 96,371 bytes (7,302 → 4,853 lines); public pages fetch
+  it twice with the default theme. Keyframes and tokens stay in style.css.
+- **Classification:** a selector is admin when it has a class/id that
   occurs in admin files (admin-panel.html, admin.js, admin-auth-core.js) and
   in no public page or public script. `.item-card*` counts as admin: public
   JS names it only in generic selector lists (script.js injected style and
   the ripple list); no public markup uses it.
-- **6 mixed rules were split** (admin selectors → admin.css at their
-  original relative position, public selectors stay with identical
-  declarations): `html[data-overlay-ready="0"] …` (#custom-popup-overlay,
+- **Mixed rules are split** (admin selectors → admin.css at their original
+  relative position, public selectors stay with identical declarations):
+  `html[data-overlay-ready="0"] …` (#custom-popup-overlay,
   .confirmation-dialog), the dark `.theme-card` list, both `.navbar a,
-  .admin-navbar a` overrides, the `.theme-card` radius list and the 768px
-  grid list (.items-list, .specials-admin-grid, .carousel-admin-grid).
-  Leaving them whole would have flipped the cascade (the late
-  `.admin-navbar a` override would lose to the moved base rule).
+  .admin-navbar a` overrides, the `.theme-card` radius list, the 768px grid
+  list (.items-list, .specials-admin-grid, .carousel-admin-grid) and
+  `.form-group input/textarea/select`. Leaving them whole would flip the
+  cascade (the late `.admin-navbar a` override would lose to the moved base
+  rule).
+- **15 admin selectors deliberately stay in style.css** (they used to
+  LOSE to a later public rule of equal specificity on the same element; in
+  admin.css they would win):
+  - `.btn-admin`, `.btn-admin:hover`, `.btn-admin:active`, `.btn-danger`,
+    `.btn-danger:hover`: the buttons are `class="btn btn-admin"`, and the
+    later public `.btn`, `.btn:hover`, `.btn:active` won. Moved, every admin
+    button lost its pill radius, weight and padding (seen in the 6b
+    computed-style diff, then fixed).
+  - `.form-group textarea`, `.form-group select` (+ `:focus`) and
+    `.stats-range-control select`: the later `[data-theme="dark"] textarea`
+    / `select` (+ `:focus`) won in dark mode (form-field background and
+    border).
+  - `.form-group input` (+ `:focus`), `#carousel-display-order` (+ `:focus`,
+    dark): kept conservatively (`:not()` specificity isn't computed by the
+    checker); keeping a rule in place is always safe.
+  Found by testing every (admin selector, later selector, same specificity,
+  overlapping property family) pair for a common element on the real admin
+  DOM (light, dark, dark+Christmas; with cards, popup, toast and dialog
+  built), then keeping every admin selector that lost to a rule staying in
+  style.css, to a fixpoint. **Rule for new admin CSS:** an admin rule meant
+  to lose to a public rule of equal specificity (e.g. a base `.btn-*`
+  variant, a form control the dark theme restyles) stays in style.css;
+  everything else admin goes in admin.css.
 - **Link order (the known risk):** the link is
   `<link rel="stylesheet" href="styles/admin.css">` directly **after the
   inline theme `<script>`**, not directly after `#base-stylesheet`. That
@@ -97,12 +121,21 @@ storage keys, no public HTML.
   added. Both are cached on the first admin visit by the existing
   script/style stale-while-revalidate route. admin-panel.html stays
   precached.
-- **Verified:** a move-proof script (every removed selector/declaration
-  triple reappears unchanged in admin.css; both files keep HEAD order);
-  `git diff --color-moved`; a headless computed-style diff of every
-  element (+ ::before/::after) before vs after, admin and public pages (see
-  the 6b report for the matrix). Hover/focus states are not covered by the
-  dump.
+- **Verified:** a move-proof script (all 1,193 selector entries accounted
+  for; every moved selector/declaration triple appears unchanged in
+  admin.css; both files keep base order; exactly the 15 kept selectors
+  remain); `git diff --color-moved` (2,287 of 2,368 added non-blank lines
+  detected as moved; the rest are wrappers, the header, split selector
+  lists and short lines); a headless computed-style diff of every element
+  (+ ::before/::after) on admin-panel.html, base 46043e8 vs this tree, at
+  390/1280 × light/dark × default/Christmas: 5 of 8 identical, the other 3
+  differ only in properties that differ equally between two runs of the
+  same tree (scrollbar-color theme-load timing, a toast/dialog transition).
+  On index/product/order, none of the 254 moved selectors matches any
+  element; 1280 runs identical, 390 residuals are script.js runtime state.
+  Link order checked on load and after live ThemeManager swaps (valentine,
+  ramadan). Hover/focus are not in the dump; the pair test covers them by
+  stripping the pseudo-class.
 
 ### 6a. Phase 6a: what was built (commit cc70cd9)
 Files: index.html, product.html, scripts/script.js, styles/style.css,
