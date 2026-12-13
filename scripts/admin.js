@@ -6466,6 +6466,8 @@ async function getBucketUsage(bucket) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          // The Storage list endpoint requires `prefix`; "" lists the bucket root.
+          prefix: "",
           limit: STORAGE_LIST_PAGE_SIZE,
           offset,
           sortBy: { column: "name", order: "asc" },
