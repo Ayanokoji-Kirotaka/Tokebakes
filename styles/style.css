@@ -4306,6 +4306,14 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   text-decoration: line-through;
 }
 
+/* Phase 8a: "Needs N days' notice" (menu_items.lead_time_days). */
+.pdp-lead {
+  margin: 0;
+  color: var(--text-light);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
 .pdp-discount {
   padding: 0.15rem 0.55rem;
   border-radius: 999px;

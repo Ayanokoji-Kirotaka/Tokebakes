@@ -2326,7 +2326,14 @@ function calculateDiscountPreviewMeta(originalPrice, discountedPrice) {
     return null;
   }
 
-  const percent = Math.round(((original - discounted) / original) * 100);
+  // Always round down, in whole cents (owner, Phase 8): same rule as the
+  // storefront chip (getComputedDiscount in script.js), so the admin preview
+  // never shows a different percentage from the one customers see.
+  const originalCents = Math.round(original * 100);
+  const discountedCents = Math.round(discounted * 100);
+  const percent = Math.floor(
+    ((originalCents - discountedCents) * 100) / originalCents,
+  );
   if (!Number.isFinite(percent) || percent <= 0) return null;
 
   return {
@@ -2334,6 +2341,34 @@ function calculateDiscountPreviewMeta(originalPrice, discountedPrice) {
     discounted,
     percent,
   };
+}
+
+// Menu item form (Phase 8a): live hint under "Original price".
+const MENU_DISCOUNT_HINT_DEFAULT =
+  "To show a discount, enter the old price here and the new price above.";
+
+function updateMenuDiscountPreview() {
+  const hint = document.getElementById("menu-discount-preview");
+  if (!hint) return;
+  const originalRaw = toSafeString(
+    document.getElementById("menu-original-price")?.value,
+  ).trim();
+  const priceRaw = toSafeString(
+    document.getElementById("menu-price")?.value,
+  ).trim();
+  if (originalRaw === "") {
+    hint.textContent = MENU_DISCOUNT_HINT_DEFAULT;
+    return;
+  }
+  const meta = calculateDiscountPreviewMeta(
+    originalRaw,
+    priceRaw === "" ? null : priceRaw,
+  );
+  hint.textContent = meta
+    ? `Customers see: -${meta.percent}% OFF, was NGN ${formatPrice(
+        meta.original,
+      )}, now NGN ${formatPrice(meta.discounted)}.`
+    : "The original price must be higher than the price, or blank.";
 }
 
 function updateSpecialsDiscountPreview() {
@@ -5044,6 +5079,8 @@ async function saveMenuItem(e) {
   const availableField = document.getElementById("menu-available");
   const displayOrderField = document.getElementById("menu-display-order");
   const caloriesField = document.getElementById("menu-calories");
+  const originalPriceField = document.getElementById("menu-original-price");
+  const leadTimeField = document.getElementById("menu-lead-time");
   const imageField = document.getElementById("menu-image");
   const idField = document.getElementById("menu-id");
 
@@ -5053,6 +5090,11 @@ async function saveMenuItem(e) {
   const description = toSafeString(descriptionField?.value).trim();
   const rawPriceValue = Number(priceField?.value);
   const priceValue = toMoney(rawPriceValue, 0);
+  const originalPriceInput = toSafeString(originalPriceField?.value).trim();
+  const leadTimeInput = toSafeString(leadTimeField?.value).trim();
+  // Set by editMenuItem: did the item being edited already have a value?
+  const hadOriginalPrice = form?.dataset.hadOriginalPrice === "true";
+  const hadLeadTime = form?.dataset.hadLeadTime === "true";
   const category =
     toSafeString(categoryField?.value, "pastries").trim() || "pastries";
   const tagsRaw = toSafeString(tagsField?.value);
@@ -5082,6 +5124,44 @@ async function saveMenuItem(e) {
     setFieldError(priceField, "Price must be 0 or higher.");
     showNotification("Price must be 0 or higher", "error");
     return;
+  }
+
+  // Phase 8a: original price (discount) and lead time. Blank = none.
+  let originalPrice = null;
+  if (originalPriceInput !== "") {
+    const rawOriginal = Number(originalPriceInput);
+    if (
+      !Number.isFinite(rawOriginal) ||
+      !calculateDiscountPreviewMeta(rawOriginal, priceValue)
+    ) {
+      setFieldError(
+        originalPriceField,
+        "Original price must be higher than the price, or blank.",
+      );
+      showNotification(
+        "Original price must be higher than the price, or blank",
+        "error",
+      );
+      return;
+    }
+    originalPrice = toMoney(rawOriginal, 0);
+  }
+
+  let leadTimeDays = null;
+  if (leadTimeInput !== "") {
+    const rawLead = Number(leadTimeInput);
+    if (!Number.isInteger(rawLead) || rawLead < 1 || rawLead > 365) {
+      setFieldError(
+        leadTimeField,
+        "Notice must be a whole number of days from 1 to 365, or blank.",
+      );
+      showNotification(
+        "Notice must be a whole number of days from 1 to 365, or blank",
+        "error",
+      );
+      return;
+    }
+    leadTimeDays = rawLead;
   }
 
   if (!imageFile && !existingUrl) {
@@ -5128,6 +5208,16 @@ async function saveMenuItem(e) {
         display_order: displayOrder,
         calories,
       };
+      // Phase 8a columns come from an owner-run SQL file. Send each one only
+      // when it has a value, or when the item being edited already had one
+      // (so clearing it sends null). Until the SQL has run, a save that
+      // leaves both blank is byte-for-byte the old request and still works.
+      if (originalPrice !== null || hadOriginalPrice) {
+        formData.original_price = originalPrice;
+      }
+      if (leadTimeDays !== null || hadLeadTime) {
+        formData.lead_time_days = leadTimeDays;
+      }
 
       const result = await saveItem("menu", formData, { itemId });
 
@@ -5216,6 +5306,23 @@ async function editMenuItem(id) {
       item.calories !== null && item.calories !== undefined
         ? item.calories
         : "";
+    // Phase 8a columns (absent until the owner runs the SQL file).
+    const hasOriginalPrice =
+      item.original_price !== null && item.original_price !== undefined;
+    const hasLeadTime =
+      item.lead_time_days !== null && item.lead_time_days !== undefined;
+    document.getElementById("menu-original-price").value = hasOriginalPrice
+      ? item.original_price
+      : "";
+    document.getElementById("menu-lead-time").value = hasLeadTime
+      ? item.lead_time_days
+      : "";
+    const menuForm = document.getElementById("menu-form");
+    if (menuForm) {
+      menuForm.dataset.hadOriginalPrice = hasOriginalPrice ? "true" : "false";
+      menuForm.dataset.hadLeadTime = hasLeadTime ? "true" : "false";
+    }
+    updateMenuDiscountPreview();
     const imageField = document.getElementById("menu-image");
     if (imageField) {
       imageField.required = false;
@@ -6922,7 +7029,12 @@ function resetFeaturedForm() {
 
 function resetMenuForm() {
   const form = document.getElementById("menu-form");
-  if (form) form.reset();
+  if (form) {
+    form.reset();
+    delete form.dataset.hadOriginalPrice;
+    delete form.dataset.hadLeadTime;
+  }
+  updateMenuDiscountPreview();
   document.getElementById("menu-id").value = "";
   const imageField = document.getElementById("menu-image");
   if (imageField) {
@@ -7431,6 +7543,11 @@ function setupEventListeners() {
   }
   if (menuForm) {
     menuForm.addEventListener("submit", saveMenuItem);
+    ["menu-price", "menu-original-price"].forEach((fieldId) => {
+      document
+        .getElementById(fieldId)
+        ?.addEventListener("input", updateMenuDiscountPreview);
+    });
   }
   if (specialsForm) {
     specialsForm.addEventListener("submit", saveSpecialsItem);

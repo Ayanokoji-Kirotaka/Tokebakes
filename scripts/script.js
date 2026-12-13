@@ -676,7 +676,11 @@ function buildItemsRenderSignature(items = []) {
         ? 1
         : 0;
       const linked = normalizeItemId(item?.linked_menu_item_id);
-      return `${id}|${updated}|${image}|${title}|${price}|${active}|${linked}`;
+      // A featured card shows its linked menu item's discount and lead time,
+      // which can change without the featured row's updated_at changing.
+      const was = normalizeOriginalPrice(item?.original_price) ?? "";
+      const lead = normalizeLeadTimeDays(item?.lead_time_days) ?? "";
+      return `${id}|${updated}|${image}|${title}|${price}|${active}|${linked}|${was}|${lead}`;
     })
     .join("||");
 }
@@ -1008,6 +1012,22 @@ function normalizeOriginalPrice(value) {
   return toMoney(parsed, 0);
 }
 
+// menu_items.lead_time_days (Phase 8a): whole days of notice a product needs.
+// Blank, zero or nonsense means "no notice shown".
+function normalizeLeadTimeDays(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = parseNumber(value, null);
+  if (!Number.isFinite(parsed)) return null;
+  const days = Math.floor(parsed);
+  return days >= 1 && days <= 365 ? days : null;
+}
+
+function formatLeadTimeLabel(value) {
+  const days = normalizeLeadTimeDays(value);
+  if (!days) return "";
+  return days === 1 ? "Needs 1 day's notice" : `Needs ${days} days' notice`;
+}
+
 function normalizeBadgeIcon(value, fallback = "fire") {
   const normalized = toSafeString(value, fallback).slice(0, 8);
   return normalized || fallback;
@@ -1060,6 +1080,7 @@ function normalizeMenuItem(rawItem = {}, index = 0) {
     original_price: normalizeOriginalPrice(
       rawItem.original_price ?? rawItem.old_price ?? rawItem.previous_price,
     ),
+    lead_time_days: normalizeLeadTimeDays(rawItem.lead_time_days),
     image: resolveImageForDisplay(
       rawItem.image || rawItem.image_url || rawItem.src,
       PUBLIC_IMAGE_PLACEHOLDERS.menu,
@@ -2277,7 +2298,13 @@ function getComputedDiscount(originalPrice, price) {
   if (!Number.isFinite(baseOriginal) || baseOriginal <= basePrice) {
     return null;
   }
-  const percent = Math.round(((baseOriginal - basePrice) / baseOriginal) * 100);
+  // Always round down (owner, Phase 8): never claim a larger saving than the
+  // real one. Integer cents, so float error can't knock an exact percent
+  // down a whole point (in floats, 29% can come out as 28.999... -> 28).
+  const originalCents = moneyToCents(baseOriginal);
+  const percent = Math.floor(
+    ((originalCents - moneyToCents(basePrice)) * 100) / originalCents,
+  );
   if (!Number.isFinite(percent) || percent <= 0) return null;
   return {
     originalPrice: baseOriginal,
@@ -2369,6 +2396,10 @@ function resolveFeaturedMenuLinks(featuredItems, menuItems) {
       ...item,
       linked_menu_item_id: normalizeItemId(linked.id),
       price: toMoney(linked.price, 0),
+      // Phase 8a: a discount and a lead time belong to the product, so the
+      // featured card shows the linked menu item's, never its own.
+      original_price: normalizeOriginalPrice(linked.original_price),
+      lead_time_days: normalizeLeadTimeDays(linked.lead_time_days),
     };
   });
 }
@@ -2553,6 +2584,17 @@ function renderProductCard(
       pricing.appendChild(priceLine);
     }
     body.appendChild(pricing);
+  }
+
+  // Lead time (Phase 8a): a property of the menu item, so only cards that
+  // stand for one (not specials, not an unlinked featured card).
+  const leadTimeLabel =
+    showPricing && !isSpecialCard ? formatLeadTimeLabel(item?.lead_time_days) : "";
+  if (leadTimeLabel) {
+    const lead = document.createElement("p");
+    lead.className = "product-card-lead";
+    lead.textContent = leadTimeLabel;
+    body.appendChild(lead);
   }
 
   if (showActionCta) {
@@ -4303,6 +4345,23 @@ window.TBProductPage = (function createProductPage() {
     return nav;
   }
 
+  // Was/now pricing with the discount chip, or the plain price. Menu items
+  // (Phase 8a original_price) and specials use the same block.
+  function buildPriceBlock(item) {
+    const discount = getComputedDiscount(item.original_price, item.price);
+    if (!discount) {
+      return el("p", "pdp-price", formatNairaValue(item.price));
+    }
+    const pricing = el("div", "pdp-pricing");
+    pricing.appendChild(
+      el("p", "pdp-price-was", `Was ${formatNairaValue(discount.originalPrice)}`),
+    );
+    const now = el("p", "pdp-price", `Now ${formatNairaValue(discount.currentPrice)}`);
+    now.appendChild(el("span", "pdp-discount", `-${discount.percent}% OFF`));
+    pricing.appendChild(now);
+    return pricing;
+  }
+
   function buildMedia(item, placeholder) {
     const media = el("div", "pdp-media");
     const img = document.createElement("img");
@@ -4467,7 +4526,9 @@ window.TBProductPage = (function createProductPage() {
 
     const info = el("div", "pdp-info");
     info.appendChild(el("h1", "pdp-title", item.title));
-    info.appendChild(el("p", "pdp-price", formatNairaValue(item.price)));
+    info.appendChild(buildPriceBlock(item));
+    const leadTimeLabel = formatLeadTimeLabel(item.lead_time_days);
+    if (leadTimeLabel) info.appendChild(el("p", "pdp-lead", leadTimeLabel));
     if (item.description) {
       info.appendChild(el("p", "pdp-description", item.description));
     }
@@ -4526,19 +4587,7 @@ window.TBProductPage = (function createProductPage() {
 
     const info = el("div", "pdp-info");
     info.appendChild(el("h1", "pdp-title", item.title));
-    const discount = getComputedDiscount(item.original_price, item.price);
-    if (discount) {
-      const pricing = el("div", "pdp-pricing");
-      pricing.appendChild(
-        el("p", "pdp-price-was", `Was ${formatNairaValue(discount.originalPrice)}`),
-      );
-      const now = el("p", "pdp-price", `Now ${formatNairaValue(discount.currentPrice)}`);
-      now.appendChild(el("span", "pdp-discount", `-${discount.percent}% OFF`));
-      pricing.appendChild(now);
-      info.appendChild(pricing);
-    } else {
-      info.appendChild(el("p", "pdp-price", formatNairaValue(item.price)));
-    }
+    info.appendChild(buildPriceBlock(item));
     if (item.description) {
       info.appendChild(el("p", "pdp-description", item.description));
     }

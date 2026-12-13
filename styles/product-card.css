@@ -522,6 +522,17 @@ html:not([data-theme="dark"]) .product-card-desc {
   font-weight: 800;
 }
 
+/* Phase 8a: "Needs N days' notice" (menu_items.lead_time_days). */
+.product-card-lead {
+  width: 100%;
+  margin: 0.6rem 0 0;
+  color: var(--text-light);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+}
+
 .product-card-actions {
   display: flex;
   width: 100%;
@@ -983,6 +994,11 @@ html:not([data-theme="dark"]) .product-card-snippet {
   [data-catalogue="true"] > .product-card .product-card-was {
     font-size: 0.75rem;
     line-height: 1.3;
+  }
+
+  [data-catalogue="true"] > .product-card .product-card-lead {
+    margin-top: 0.35rem;
+    font-size: 0.72rem;
   }
 
   /* Specials view: "Order now" sized for a ~175px card. */

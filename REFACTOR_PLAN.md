@@ -34,14 +34,16 @@ than pages.
 | 4c | Specials data + Specials chip + specials.html redirect | **Done**, commit 1dc1bf5 (SW v34). See 4c below |
 | 5 | Merchandising rows: related products + Specials row | **Done**, commit 027a01a (SW v35). See 5 below |
 | 6a | Efficiency: gates, skeletons, loaders | **Done**, commit cc70cd9 (SW v38). See 6a below |
-| 6b | Efficiency: admin CSS split + drop admin.js from precache | **Built, awaiting owner test/commit** (SW v40). See 6b below |
-| 6c | Efficiency: icons, polling, image hints, srcset go/no-go, final metrics | **Built, awaiting owner test/commit** (SW v42). See 6c below |
-| 7 | Conversion details: quick add, row prev/next (item 3 moved to Phase 8, mini-bar dropped) | **Built, awaiting owner test/commit** (SW v43). See 7 below |
-| — | Decorative effects removed: scroll reveal, ripple, 3D tilt, cursor glow (outside the phases) | **Built, awaiting owner test** (SW v41). See "Decorative effects removed" below |
+| 6b | Efficiency: admin CSS split + drop admin.js from precache | **Done**, commit 7f7a583 (SW v40). See 6b below |
+| 6c | Efficiency: icons, polling, image hints, srcset go/no-go, final metrics | **Done**, commit 6a9b008 (SW v42). See 6c below |
+| 7 | Conversion details: quick add, row prev/next (item 3 moved to Phase 8, mini-bar dropped) | **Done**, commit 4ac141e (SW v43). See 7 below |
+| — | Decorative effects removed: scroll reveal, ripple, 3D tilt, cursor glow (outside the phases) | **Done**, commit 34e2a12 (SW v41). See "Decorative effects removed" below |
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
-| — | Interim hero copy (outside the phases) | **Built, awaiting owner test/commit** (SW v37). See Visual Pass, COPY |
-| V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. After Phase 7 |
-| 8 | Owner-editable text (facts block + flash sale bar); specials scrapped for product discounts + a deals surface | **Not written yet**; direction set 2026-12-10. See the Phase 8 stub |
+| — | Interim hero copy (outside the phases) | **Done**, commit 5333446 (SW v37). See Visual Pass, COPY |
+| V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. **After Phase 8** (owner, 2026-12-13): half-blocked on cake photography and the business facts |
+| 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | **Built, awaiting owner SQL run + test/commit** (SW v44). See 8a below |
+| 8b | Retire specials (migrate the 3 rows, drop `cta_label`, old-link redirects) | Not started |
+| 8c | Owner-editable site text (flash sale bar, deals switch, fact row) | Not started |
 
 Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
 home), fcdcdd7 (hotfix: WhatsApp ordering via real links, no popup
@@ -64,7 +66,59 @@ on admin-panel.html before moving anything); 6c, theme-manager.js is also
 loaded by admin-panel.html; the srcset check needs a read request to
 production (ask first).
 
-### 7. Phase 7: what was built (awaiting owner test/commit)
+### 8a. Phase 8a: what was built (awaiting owner SQL run + test/commit)
+Files: supabase-phase8a-menu-discount-lead-time.sql (new, owner runs it),
+scripts/script.js, scripts/admin.js, admin-panel.html (menu form only),
+styles/product-card.css, styles/style.css, service-worker.js (v43 → v44),
+this file. No storage keys, no cart shape change, no RLS change.
+- **SQL (additive, re-runnable):** `menu_items.original_price NUMERIC(12,2)
+  NULL` (CHECK > 0) and `menu_items.lead_time_days INTEGER NULL` (CHECK
+  1..365), column comments, `NOTIFY pgrst, 'reload schema'`. Existing RLS
+  covers the new columns. (supabase-reset-reborn.sql was not read or
+  changed; it is blocked for this agent.)
+- **Deploy order:** the storefront works before or after the SQL (every
+  menu query is `select=*`; a missing column just means no discount). The
+  admin form also works before the SQL as long as both new fields stay
+  blank: `saveMenuItem` sends `original_price` / `lead_time_days` only
+  when a value is entered, or when the item being edited already had one
+  (`form.dataset.hadOriginalPrice` / `hadLeadTime`, set by `editMenuItem`,
+  cleared by `resetMenuForm`), so clearing a value sends null. Entering a
+  value before the SQL has run fails the save with PostgREST's
+  unknown-column error. **Run the SQL first.**
+- **Rounding:** `getComputedDiscount` (script.js) and
+  `calculateDiscountPreviewMeta` (admin.js) now round down, in integer
+  cents (float division can turn an exact 29% into 28.999…). Also applies
+  to the current specials cards/PDP and the admin specials preview.
+- **Storefront:** `normalizeMenuItem` carries `lead_time_days`
+  (`normalizeLeadTimeDays`: whole days 1..365, else null;
+  `formatLeadTimeLabel`: "Needs 1 day's notice" / "Needs N days' notice").
+  The card already drew was/now + chip for any item with `original_price`,
+  so a discounted menu item shows it with no card change. New:
+  `p.product-card-lead` under the price on any card that stands for a menu
+  item (not specials, not an unlinked featured card).
+  `resolveFeaturedMenuLinks` copies the linked menu item's
+  `original_price` and `lead_time_days` (a discount belongs to the
+  product). `buildItemsRenderSignature` now includes both, or a featured
+  card would keep a stale price after only the discount changed.
+- **PDP:** `buildPriceBlock(item)` (inside TBProductPage) draws was/now +
+  chip or the plain price, shared by the menu and special views;
+  `p.pdp-lead` under it. Cart price is still `price` (the discounted one);
+  quick add of a discounted product verified: `price` 8500, the usual
+  configuration_key.
+- **Admin:** menu form gets "Original price (NGN, optional)" with a live
+  hint (`#menu-discount-preview`, textContent: "Customers see: -15% OFF,
+  was NGN 10,000, now NGN 8,500.") and "Notice needed (days, optional)".
+  Validation: original price must be above the price; notice a whole
+  number 1..365. The admin menu list cards don't show the discount yet
+  (not in scope; open the item to see it).
+- Verified headless with mock rows (discounted + 3 days, plain, 100→71
+  float case, original below price + 1 day, featured linked to the
+  discounted one): chips -15% / -29%, no chip when original ≤ price,
+  labels, featured inherits, PDP was/now/chip/notice; 390 light,
+  Christmas, 1280 dark. Admin rounding checked in Node (same results).
+  Admin form not exercised in a browser (needs a login; no live saves).
+
+### 7. Phase 7: what was built (commit 4ac141e)
 Files: scripts/script.js, styles/product-card.css, styles/style.css,
 index.html, product.html, order.html, privacy.html, terms-of-use.html (one
 sprite symbol each), service-worker.js (v42 → v43), this file. No admin
@@ -1000,16 +1054,84 @@ Owner's scope (confirmed 2026-12-13): three items.
 mini-bar driven by `cart:updated`. **Dropped (owner, 2026-12-13):** the
 sticky header already shows the cart count and ring.
 
-**Visual Pass (after Phase 7, before Phase 8)**
+**Visual Pass (after Phase 8; owner reordered 2026-12-13)**
 
 *VISUAL A: header and hero*
-- The header becomes transparent over the hero carousel and gets a solid
-  background on scroll. This existed before in e4812e0 / ce7ae76
-  (transparent) and 4be7070 (background on scroll); the restore reverted it.
-- Three logo states: white lockup over the hero; colour lockup once the
-  header turns solid and on pages with no hero; roundel alone on phones.
-  The files already exist (see "Brand assets"); this needs CSS/JS states,
-  not new paths.
+
+*Amendment (owner, 2026-12-13): one logo only.* This replaces the earlier
+"three logo states" and "solid background on scroll" bullets.
+- **One logo: the white lockup** (`header-banner-white.webp`), plus a
+  **white roundel cropped from it for phones** (new file, e.g.
+  `images/brand/header-roundel-white.webp`, same spec as the current
+  roundel: transparent WebP, square, 192×192, cut from the white lockup).
+  **No colour variant anywhere in the header.** `header-banner.webp` and
+  the colour `header-roundel.webp` stop being used by the header; whether
+  to delete the files is a separate owner call (other uses: check before
+  removing). Update the "Brand assets" table when this lands.
+- **Rule: the white logo only ever sits on a photo or on deep green, never
+  on cream.** Any header state that would put it on a light surface is a
+  bug. This holds in light and dark mode and in every seasonal theme
+  (themes change colours, not the brand art; the header-brand-art owner
+  decision stands).
+- **Home page (index.html, has the hero):** the header is transparent over
+  the hero carousel and carries the white lockup (roundel on phones). It
+  is **not** sticky: it scrolls away with the hero. Once the hero has
+  scrolled out, a **slim sticky bar** appears with **search and cart only,
+  no logo**. (Earlier history: transparent header in e4812e0 / ce7ae76,
+  background on scroll in 4be7070; the restore reverted both. The new
+  design differs: the bar replaces the header rather than the header
+  turning solid.)
+- **Pages with no hero (product, order, privacy, terms):** a short
+  **deep-green header band** with the same white lockup (roundel on
+  phones), search and cart. The deep green is the brand's second colour
+  from Visual B, so it must be a CSS custom property defined per theme
+  (and per light/dark), never a literal. Visual A and B therefore share
+  that token: define it once, in whichever lands first.
+*Settled (owner, 2026-12-13):*
+- **Header contents: logo, search, cart, theme toggle. Nothing else.**
+  There are no nav links and no mobile menu button (Phase 4a removed the
+  Home/Menu/Specials list and the hamburger; today's markup is
+  `a.brand` + `form.header-search` + `nav.navbar` holding `.cart-link` and
+  `#themeToggle`). The **transparent hero header carries all four, with
+  white icons** (search icon, cart, theme toggle; the search field must
+  stay legible over a photo). The **slim sticky bar carries search, cart
+  and the theme toggle** (no logo); the toggle was missing from the first
+  note, include it.
+- **One sticky-header treatment everywhere: deep green.** The slim bar on
+  the home page and the no-hero header band use the same deep-green
+  surface, so a visitor sees the same bar whether scrolled down the home
+  page or on a product page. A cream bar on home and a green one elsewhere
+  would read as two components. Same token for both.
+- **The header's state is decided before paint, never corrected after.**
+  - Cold load: set it in the same inline `<head>` script that already
+    applies the theme before first paint, keyed off whether the page has a
+    hero (index.html: hero; product/order/privacy/terms: no hero). E.g. a
+    class or data attribute on `<html>`; CSS draws the header from that.
+    Each page knows statically whether it has a hero, so this needs no
+    DOM lookup. Add the matching rules to each page's inline
+    `#logo-critical` style so the first paint is already right.
+  - SPA navigation: the header must **swap into its correct state as part
+    of the swap, not transition into it afterwards**. Home → product must
+    never show a transparent header over cream, even for one frame.
+    Codebase fact: `SPAManager` already replaces `#site-header`,
+    `#main-content` and `#site-footer` innerHTML in one step (spa-manager.js
+    ≈435-443, inside the fade). Set the `<html>` hero/no-hero state in that
+    same synchronous step, before the next frame, and keep any header
+    colour/background `transition` off for that change (e.g. a
+    `spa-navigating` guard; `body.spa-navigating` already exists ≈99).
+  - The home page's slim bar: an IntersectionObserver on the hero decides
+    when it shows, but IO's first callback is async. So on a cold load and
+    on Back/Forward to a scroll-restored home page, compute the initial
+    state synchronously (hero's bounding rect vs. the viewport) before the
+    first frame, then let the observer take over.
+  - **Tests (required):** home → product → Back, and a cold load of each
+    page type (home, product, order, privacy, terms), at phone and desktop
+    widths, light and dark, plus Back to a home page restored mid-scroll.
+    Headless: capture the frame right after the swap
+    (`--virtual-time-budget` small) to catch a one-frame flash.
+- Superseded detail in "Header brand art" above: light = colour lockup,
+  dark = white lockup, phones = colour roundel. After Visual A the header
+  is white-lockup / white-roundel only.
 - Hero images get a deep-green colour wash (~50-60%) or a top-down dark
   gradient, so the white logo and the hero text stay readable over any
   slide. Without it the logo disappears over pale cake photos.
@@ -1067,6 +1189,39 @@ sticky header already shows the cart count and ring.
   the colour in Visual A once the hero has photos and the dark wash.
 
 **Phase 8 (stub, not specified yet)**
+*Order (owner, 2026-12-13): Phase 8 comes before the Visual Pass.* Phase 8
+is unblocked; the Visual Pass is half-blocked on photography and business
+facts. **Phase 8 must land before the real catalogue is entered:** the
+specials migration is trivial with 3 dummy rows and becomes a careful data
+move once they are real.
+
+*Split and decisions (owner, 2026-12-13).* Three parts, stop for approval
+after each; different risk profiles, different test rounds:
+- **8a, discounts and lead time (additive).** SQL file adding
+  `menu_items.original_price` and `menu_items.lead_time_days`; admin item
+  form fields; was/now + chip and "Needs N days' notice" on cards and PDP.
+- **8b, retire specials (destructive).** Includes dropping `cta_label`
+  (amendment below) and old-link redirects. **Migrate the 3 specials into
+  discounted menu items, don't drop them**: throwaway rows exercise the
+  whole path (special row → menu item with original_price → chip on the
+  card → options → cart), so the first discounted product ever created
+  isn't a real one. The owner deletes them in the admin afterwards.
+- **8c, owner-editable site text (new feature).**
+  - **Flash sale bar:** one line of text, an optional link, an on/off
+    switch, an optional end time that hides it automatically. **The
+    visitor can dismiss it; the dismissal is keyed to the message text**
+    (e.g. a hash of it), so a new campaign reappears. A new storage key is
+    allowed (it's additive; existing keys stay untouched).
+  - **Two separate switches** for the flash sale bar and the deals
+    surface. The bar is an announcement (it may not be a sale: a holiday
+    closure, a lead-time change); the deals surface is a product row.
+  - **Fact row:** editable in the admin and **hidden entirely while
+    empty** (same rule as the admin-facing empty states removed in
+    Phase 2).
+- **Discount percentage: always round down** (`Math.floor`), everywhere it
+  is computed (storefront chip and admin preview/badge). Never claim a
+  larger saving than the real one.
+
 Owner-editable text, done as one piece of work: the flash sale bar, plus
 the three-item fact row with icons that replaces the about block (delivery
 area, notice required for custom cakes, how to order; see Visual Pass,
@@ -1102,6 +1257,25 @@ global label: a cupcake and a three-tier wedding cake have different lead
 times, and that difference is what makes the label worth showing. Schema
 work (additive SQL, owner-run), so it belongs with `original_price`, not
 with the owner-editable site text. Don't invent stock counts.
+
+*Amendment (owner, 2026-12-13): drop the per-special `cta_label`.* Specials
+carry three different button labels today ("Order Now", "Grab Deal", "See
+Box"), so the customer has to read every button instead of learning one.
+Once a discount is a product property, every card uses the same action verb
+as the rest of the catalogue (the card's normal CTA, e.g. "Add to cart").
+**Remove the field together with the specials table; don't carry it over**
+to `menu_items` and don't add a per-product label field. Where it lives
+today (search `cta_label`): script.js, the specials/featured/menu normalizers
+(≈1038, ≈1070 with default "Preferences", ≈1121), `renderProductCard`'s
+`ctaLabel` (≈2423, used by the special card's "Order now"), the special
+PDP's order button (≈4549); admin.js, the specials form
+(`#specials-cta-label`, save ≈5972, edit-fill ≈6073) and its markup in
+admin-panel.html. Goes in the specials-retirement part (8b, if the
+proposed split is approved). The column itself goes when the `specials`
+table is dropped (the owner-run final step), not with a separate ALTER.
+Check whether `menu_items`/`featured_items` actually have a `cta_label`
+column before touching the ≈1070/≈1121 normalizer lines (read the
+normalizer's callers; no production query needed unless that's unclear).
 
 *To settle when Phase 8 is written* (constraints from section 5 that this
 touches):
@@ -1252,7 +1426,9 @@ together so it stays visible.
    Visual B (flat cards built for real photos) both depend on it. Today
    every image path points at folders that don't exist (section 7, 6c).
 2. **A real catalogue** with category and tags filled in, replacing the 4
-   dummy menu rows (and the dummy featured/specials/hero rows). Chips,
+   dummy menu rows (and the dummy featured/specials/hero rows). **Enter it
+   only after Phase 8 lands** (owner, 2026-12-13), so no real specials
+   rows ever need migrating. Chips,
    search ranking and related products are all driven by this data.
    **Catalogue-entry checklist** for every row the owner adds: category,
    tags, and on every featured row a `menu_item_id` (the "Linked Menu Item"
@@ -1305,12 +1481,12 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v43** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v44** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
   v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
-  removed, v42 = Phase 6c, v43 = Phase 7).
+  removed, v42 = Phase 6c, v43 = Phase 7, v44 = Phase 8a).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -1489,7 +1665,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v43 after Phase 7) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v44 after Phase 8a) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the public scripts (admin.js and admin.css
   are not precached since 6b; runtime-cached on the first admin visit) and the
   styles. Navigation is network-first (16s), with index.html as the offline
