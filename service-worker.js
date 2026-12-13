@@ -1,4 +1,4 @@
-const SW_VERSION = "v45";
+const SW_VERSION = "v46";
 const CACHE_PREFIX = "toke-bakes";
 const CACHE_NAMES = {
   precache: `${CACHE_PREFIX}-precache-${SW_VERSION}`,
@@ -28,7 +28,9 @@ const PRECACHE_URLS = [
   "specials.html",
   "product.html",
   "order.html",
-  "admin-panel.html",
+  // admin-panel.html is not precached (v46): the admin can't work offline
+  // (admin.js left the precache in 6b), so it only cost every visitor a
+  // download. It is still a network-first navigation like any page.
   "privacy.html",
   "terms-of-use.html",
   "manifest.json",
@@ -201,7 +203,8 @@ function isScriptOrStyleRequest(request, url) {
   return url.pathname.endsWith(".js") || url.pathname.endsWith(".css");
 }
 
-// The admin page's own script/styles (not precached since 6b). Served
+// The admin page's own script/styles (not precached since 6b; the page
+// itself not since v46). Served
 // network-first, never stale-while-revalidate: admin-panel.html is a
 // navigation (network-first), so SWR here paired a freshly deployed admin
 // page with the previous admin.js on the first load after a deploy. New form

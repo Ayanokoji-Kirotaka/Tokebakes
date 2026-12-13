@@ -213,11 +213,9 @@ class WebsiteAutoUpdater {
         return;
       }
       if (target === "specials") {
-        // The storefront shows specials in its row and behind the chip.
-        if (document.querySelector('#menu-container[data-catalogue="true"]')) {
-          await loadStorefrontSpecials(true, true);
-        }
-        if (window.TBProductPage) await window.TBProductPage.refresh("special");
+        // Phase 8b: nothing public reads the specials table any more (a
+        // discount is a menu item's original_price). The change type stays
+        // valid so the admin's signal is accepted; it just refreshes nothing.
         return;
       }
       if (typeof loadDynamicContent === "function") {
@@ -391,7 +389,7 @@ function getAdaptiveFetchTimeoutMs(baseMs = SUPABASE_FETCH_TIMEOUT_MS) {
 }
 
 // Eager + high priority only for the first visible row. belowFold: the card
-// sits under the hero/first row (catalogue, Specials row, PDP rows), so it is
+// sits under the hero/first row (catalogue, PDP rows), so it is
 // always lazy/auto and never competes with the hero or the PDP image.
 function getAdaptiveImageHints(index = 0, { belowFold = false } = {}) {
   if (belowFold) {
@@ -517,7 +515,6 @@ let menuOptionsCacheTimestamp = 0;
 let inFlightMenuOptionRequest = null;
 let renderedMenuItemLookup = new Map();
 let renderedFeaturedItemLookup = new Map();
-let renderedSpecialItemLookup = new Map();
 const MAX_WARMED_IMAGE_ENTRIES = 120;
 const warmedImageSources = new Set();
 const renderedSignaturesByContext = new Map();
@@ -593,15 +590,9 @@ function warmCachedContentImages() {
   };
 
   const featuredKey = `${API_ENDPOINTS.FEATURED}_data`;
-  const specialsEndpoint =
-    window.API_ENDPOINTS?.SPECIALS || API_ENDPOINTS.SPECIALS || "";
-  const specialsKey = specialsEndpoint
-    ? `${specialsEndpoint}_data`
-    : SPECIALS_CACHE_KEY;
 
   warmFromRows(readCachedDatasetRows(featuredKey), 8, 2);
   warmFromRows(readCachedDatasetRows(MENU_CACHE_KEY), 14, 3);
-  warmFromRows(readCachedDatasetRows(specialsKey), 12, 2);
   warmFromRows(readCachedDatasetRows("hero_carousel_data"), 5, 2);
 }
 
@@ -737,8 +728,6 @@ const PUBLIC_IMAGE_PLACEHOLDERS = {
   featured:
     "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkZlYXR1cmVkPC90ZXh0Pjwvc3ZnPg==",
   menu: "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPk1lbnUgSXRlbTwvdGV4dD48L3N2Zz4=",
-  specials:
-    "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPlNwZWNpYWw8L3RleHQ+PC9zdmc+",
 };
 
 const KNOWN_PUBLIC_IMAGE_FILES = new Set([
@@ -1028,11 +1017,6 @@ function formatLeadTimeLabel(value) {
   return days === 1 ? "Needs 1 day's notice" : `Needs ${days} days' notice`;
 }
 
-function normalizeBadgeIcon(value, fallback = "fire") {
-  const normalized = toSafeString(value, fallback).slice(0, 8);
-  return normalized || fallback;
-}
-
 function normalizeFeaturedItem(rawItem = {}, index = 0) {
   return {
     id: rawItem.id ?? `featured-${index}`,
@@ -1052,10 +1036,6 @@ function normalizeFeaturedItem(rawItem = {}, index = 0) {
     original_price: normalizeOriginalPrice(
       rawItem.original_price ?? rawItem.old_price ?? rawItem.previous_price,
     ),
-    is_special: parseBoolean(rawItem.is_special, false),
-    badge_right_text: toSafeString(rawItem.badge_right_text, "SPECIAL"),
-    badge_right_icon: normalizeBadgeIcon(rawItem.badge_right_icon, "fire"),
-    cta_label: toSafeString(rawItem.cta_label, "Order Now"),
     menu_item_id: normalizeItemId(rawItem.menu_item_id ?? rawItem.menuItemId) || null,
     display_order: parseNumber(rawItem.display_order, index),
     is_active: parseBoolean(rawItem.is_active ?? rawItem.active, true),
@@ -1085,10 +1065,6 @@ function normalizeMenuItem(rawItem = {}, index = 0) {
       rawItem.image || rawItem.image_url || rawItem.src,
       PUBLIC_IMAGE_PLACEHOLDERS.menu,
     ),
-    is_special: parseBoolean(rawItem.is_special, false),
-    badge_right_text: toSafeString(rawItem.badge_right_text, "SPECIAL"),
-    badge_right_icon: normalizeBadgeIcon(rawItem.badge_right_icon, "fire"),
-    cta_label: toSafeString(rawItem.cta_label, "Preferences"),
     is_available: parseBoolean(
       rawItem.is_available ?? rawItem.available ?? rawItem.is_active,
       true,
@@ -1111,44 +1087,6 @@ function normalizeMenuItem(rawItem = {}, index = 0) {
   };
 }
 
-function normalizeSpecialItem(rawItem = {}, index = 0) {
-  const width = parseNumber(rawItem.width, null);
-  const height = parseNumber(rawItem.height, null);
-  return {
-    id: rawItem.id ?? `special-${index}`,
-    title: toSafeString(
-      rawItem.title || rawItem.alt || rawItem.name,
-      "Special Offer",
-    ),
-    description: toSafeString(
-      rawItem.description || rawItem.summary || rawItem.caption,
-      "",
-    ),
-    image: resolveImageForDisplay(
-      rawItem.image_url || rawItem.image || rawItem.src,
-      PUBLIC_IMAGE_PLACEHOLDERS.specials,
-    ),
-    image_url: toSafeString(rawItem.image_url || rawItem.image || rawItem.src),
-    price: toMoney(
-      parseNumber(rawItem.price ?? rawItem.amount ?? rawItem.cost, 0),
-      0,
-    ),
-    original_price: normalizeOriginalPrice(
-      rawItem.original_price ?? rawItem.old_price ?? rawItem.previous_price,
-    ),
-    is_special: parseBoolean(rawItem.is_special, false),
-    badge_right_text: toSafeString(rawItem.badge_right_text, "SPECIAL"),
-    badge_right_icon: normalizeBadgeIcon(rawItem.badge_right_icon, "fire"),
-    cta_label: toSafeString(rawItem.cta_label, "Order Now"),
-    is_active: parseBoolean(rawItem.is_active ?? rawItem.active, true),
-    width: Number.isFinite(width) && width > 0 ? Math.round(width) : null,
-    height: Number.isFinite(height) && height > 0 ? Math.round(height) : null,
-    display_order: parseNumber(rawItem.display_order, index),
-    created_at: rawItem.created_at || rawItem.createdAt || null,
-    updated_at: rawItem.updated_at || rawItem.updatedAt || null,
-  };
-}
-
 function normalizeFeaturedItems(items) {
   const normalized = toArray(items).map((item, index) =>
     normalizeFeaturedItem(item, index),
@@ -1159,13 +1097,6 @@ function normalizeFeaturedItems(items) {
 function normalizeMenuItems(items) {
   const normalized = toArray(items).map((item, index) =>
     normalizeMenuItem(item, index),
-  );
-  return sortByDisplayAndCreated(normalized);
-}
-
-function normalizeSpecialItems(items) {
-  const normalized = toArray(items).map((item, index) =>
-    normalizeSpecialItem(item, index),
   );
   return sortByDisplayAndCreated(normalized);
 }
@@ -1422,10 +1353,6 @@ function buildMenuQuery() {
   return `?select=*&order=display_order.asc,created_at.desc`;
 }
 
-function buildSpecialsQuery() {
-  return `?select=*&order=display_order.asc,created_at.desc`;
-}
-
 function isFeaturedActive(item) {
   if (!parseBoolean(item?.is_active, true)) {
     return false;
@@ -1443,10 +1370,6 @@ function isFeaturedActive(item) {
   }
 
   return true;
-}
-
-function isSpecialItemActive(item) {
-  return parseBoolean(item?.is_active, true);
 }
 
 // Load from Supabase with caching
@@ -1967,74 +1890,7 @@ async function loadStorefrontContent(forceReload = false, silentRefresh = false)
   await Promise.allSettled([
     loadFeaturedItems(forceReload, silentRefresh),
     loadMenuItems(forceReload, silentRefresh),
-    loadStorefrontSpecials(forceReload, silentRefresh),
   ]);
-}
-
-// Specials-table rows for the storefront's "Specials" view (?view=specials).
-// They have no container of their own: TBStorefront shows them in the
-// catalogue grid while the Specials chip is on. Same cache key and TTL as the
-// old specials page, so the product page's special lookup shares it.
-function setStorefrontSpecials(items, status) {
-  if (Array.isArray(items)) {
-    renderedSpecialItemLookup = new Map();
-    items.forEach((item) => {
-      const itemId = normalizeItemId(item.id);
-      if (itemId) renderedSpecialItemLookup.set(itemId, item);
-    });
-  }
-  updateStorefrontSpecialsRow(items);
-  if (window.TBStorefront) window.TBStorefront.setSpecials(items, status);
-}
-
-async function loadStorefrontSpecials(forceReload = false, silentRefresh = false) {
-  if (!document.querySelector('#menu-container[data-catalogue="true"]')) return;
-  const specialsEndpoint =
-    window.API_ENDPOINTS?.SPECIALS || "/rest/v1/specials";
-  const dataCacheKey = `${specialsEndpoint}_data`;
-  let cachedData = null;
-
-  if (!forceReload || silentRefresh) {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(dataCacheKey) || "null");
-      if (
-        parsed &&
-        Array.isArray(parsed.data) &&
-        Date.now() - Number(parsed.timestamp || 0) < CACHE_DURATION_GENERAL
-      ) {
-        cachedData = normalizeSpecialItems(parsed.data).filter(
-          isSpecialItemActive,
-        );
-      }
-    } catch {}
-  }
-
-  if (cachedData !== null) {
-    setStorefrontSpecials(cachedData);
-    if (!forceReload) return;
-  }
-
-  try {
-    const items = normalizeSpecialItems(
-      await loadFromSupabase(specialsEndpoint, buildSpecialsQuery(), {
-        forceRefresh: forceReload,
-      }),
-    ).filter(isSpecialItemActive);
-    // Cache even an empty result so a removed special doesn't linger.
-    try {
-      localStorage.setItem(
-        dataCacheKey,
-        JSON.stringify({ data: items, timestamp: Date.now() }),
-      );
-    } catch {}
-    setStorefrontSpecials(items);
-  } catch (error) {
-    console.error("Error loading specials:", error);
-    // A failed background refresh keeps whatever the shopper already sees.
-    if (cachedData === null && !silentRefresh) {
-      setStorefrontSpecials(null, "error");
-    }
-  }
 }
 
 // ================== LOAD DYNAMIC CONTENT - FIXED VERSION ==================
@@ -2179,7 +2035,6 @@ function clearContentCaches() {
   inFlightMenuOptionRequest = null;
   renderedMenuItemLookup = new Map();
   renderedFeaturedItemLookup = new Map();
-  renderedSpecialItemLookup = new Map();
 
   if (dataCache && dataCache.clear) {
     dataCache.clear();
@@ -2315,7 +2170,7 @@ function getComputedDiscount(originalPrice, price) {
 
 // Product detail page (product.html). Cards link there while this is on.
 // Turning it off is the kill switch: menu cards go back to opening the
-// configurator modal and specials cards go back to ordering on tap.
+// configurator modal.
 const TB_PDP_ENABLED = true;
 const PRODUCT_PAGE_PATH = "product.html";
 const PDP_UUID_PATTERN =
@@ -2329,14 +2184,6 @@ function getProductPageHref(menuItemId) {
   const id = normalizeItemId(menuItemId);
   if (!TB_PDP_ENABLED || !id) return "";
   return `${PRODUCT_PAGE_PATH}?id=${encodeURIComponent(id)}`;
-}
-
-// Specials-table rows have their own simple page (D2). Normalised specials
-// without a real id get "special-<n>", which fails the UUID check: no link.
-function getSpecialPageHref(specialId) {
-  const id = normalizeItemId(specialId);
-  if (!TB_PDP_ENABLED || !isUuidValue(id)) return "";
-  return `${PRODUCT_PAGE_PATH}?special=${encodeURIComponent(id)}`;
 }
 
 // Best menu list available right now, without a network request.
@@ -2407,51 +2254,40 @@ function resolveFeaturedMenuLinks(featuredItems, menuItems) {
 const PRODUCT_CARD_MODIFIERS = {
   menu: "product-card--menu",
   featured: "product-card--featured",
-  specials: "product-card--special",
 };
 
 // One card for every list. What varies by context:
 //   menu      price; whole card opens the configurator (until the PDP exists)
 //   featured  price + link only when linked to a menu item; otherwise view-only
-//   specials  price, discount chip / SPECIAL badge, "Order now" button
+// A discount (original_price above price, Phase 8a) draws was/now + the chip
+// in either context; there is no separate special card type since Phase 8b.
 function renderProductCard(
   item,
-  context = "specials",
+  context = "menu",
   index = 0,
   { belowFold = false } = {},
 ) {
   const contextKey = PRODUCT_CARD_MODIFIERS[toSafeString(context).toLowerCase()]
     ? toSafeString(context).toLowerCase()
-    : "specials";
+    : "menu";
   const isMenuCard = contextKey === "menu";
-  const isSpecialCard = contextKey === "specials";
   const linkedMenuId =
     contextKey === "featured" ? item?.linked_menu_item_id : item?.id;
-  const href =
-    contextKey === "specials"
-      ? getSpecialPageHref(item?.id)
-      : getProductPageHref(linkedMenuId);
+  const href = getProductPageHref(linkedMenuId);
   const showPricing =
     contextKey !== "featured" || Boolean(normalizeItemId(linkedMenuId));
   // Quick add (Phase 7): any card that stands for a menu item, unless that
   // item is known to need options (then the card goes to the product page).
-  const quickAddId =
-    !isSpecialCard && showPricing ? normalizeItemId(linkedMenuId) : "";
+  const quickAddId = showPricing ? normalizeItemId(linkedMenuId) : "";
   const showQuickAdd = Boolean(quickAddId) && !menuItemNeedsOptions(quickAddId);
   // A featured card with no menu item behind it: a WhatsApp enquiry instead,
   // so every featured card ends in an action.
   const showAskLink = contextKey === "featured" && !showPricing;
-  const showActionCta = isSpecialCard || showQuickAdd || showAskLink;
+  const showActionCta = showQuickAdd || showAskLink;
   const imageHints = getAdaptiveImageHints(index, { belowFold });
   const placeholder =
-    PUBLIC_IMAGE_PLACEHOLDERS[contextKey] || PUBLIC_IMAGE_PLACEHOLDERS.specials;
+    PUBLIC_IMAGE_PLACEHOLDERS[contextKey] || PUBLIC_IMAGE_PLACEHOLDERS.menu;
   const discount = getComputedDiscount(item?.original_price, item?.price);
-  const showRightBadge = parseBoolean(item?.is_special, false);
-  const badgeText = toSafeString(
-    item?.badge_right_text,
-    "SPECIAL",
-  ).toUpperCase();
-  const ctaLabel = toSafeString(item?.cta_label, "Order Now");
   const titleText = toSafeString(item?.title, "Product");
   const descriptionText = toSafeString(item?.description, "");
   const priceValue = Math.max(0, toMoney(item?.price, 0));
@@ -2477,10 +2313,6 @@ function renderProductCard(
     card.setAttribute("role", "button");
     card.setAttribute("tabindex", "0");
     card.setAttribute("aria-label", `Customize ${titleText}`);
-  } else if (isSpecialCard) {
-    // The "Order now" button opens the WhatsApp order sheet. Without a
-    // product page link the whole card does too.
-    card.dataset.orderItem = "true";
   }
 
   const frame = document.createElement("div");
@@ -2508,20 +2340,6 @@ function renderProductCard(
     discountChip.className = "product-chip product-chip--discount";
     discountChip.textContent = `-${discount.percent}% OFF`;
     media.appendChild(discountChip);
-  }
-
-  if (showRightBadge && !discount) {
-    const rightBadge = document.createElement("span");
-    rightBadge.className = "product-chip product-chip--special";
-    const iconSpan = document.createElement("span");
-    iconSpan.className = "product-chip-icon";
-    iconSpan.appendChild(tbIcon("fire"));
-    const textSpan = document.createElement("span");
-    textSpan.className = "product-chip-text";
-    textSpan.textContent = badgeText;
-    rightBadge.appendChild(iconSpan);
-    rightBadge.appendChild(textSpan);
-    media.appendChild(rightBadge);
   }
 
   frame.appendChild(media);
@@ -2587,9 +2405,10 @@ function renderProductCard(
   }
 
   // Lead time (Phase 8a): a property of the menu item, so only cards that
-  // stand for one (not specials, not an unlinked featured card).
-  const leadTimeLabel =
-    showPricing && !isSpecialCard ? formatLeadTimeLabel(item?.lead_time_days) : "";
+  // stand for one (not an unlinked featured card).
+  const leadTimeLabel = showPricing
+    ? formatLeadTimeLabel(item?.lead_time_days)
+    : "";
   if (leadTimeLabel) {
     const lead = document.createElement("p");
     lead.className = "product-card-lead";
@@ -2600,15 +2419,7 @@ function renderProductCard(
   if (showActionCta) {
     const actions = document.createElement("div");
     actions.className = "product-card-actions";
-    if (isSpecialCard) {
-      const cta = document.createElement("button");
-      cta.type = "button";
-      cta.className = "product-card-cta";
-      cta.dataset.orderDirect = "true";
-      cta.textContent = ctaLabel;
-      cta.setAttribute("aria-label", `Order ${titleText}`);
-      actions.appendChild(cta);
-    } else if (showQuickAdd) {
+    if (showQuickAdd) {
       card.dataset.quickAddId = quickAddId;
       const add = document.createElement("button");
       add.type = "button";
@@ -2648,10 +2459,9 @@ function renderProductCards(container, items, context, options = {}) {
 }
 
 // ================== PRODUCT ROWS ==================
-// One horizontal row of shared cards: the storefront's Specials row and the
-// product page's related/suggested items. index.html carries the Specials row
-// as static markup with the same classes; the product page builds its rows
-// here. A row is merchandising: with no items it hides, with no message.
+// One horizontal row of shared cards: the product page's related/suggested
+// items (the storefront's Specials row was removed in Phase 8b). A row is
+// merchandising: with no items it hides, with no message.
 function createProductRow({ title, className } = {}) {
   const section = document.createElement("section");
   section.className = `product-row${className ? ` ${className}` : ""}`;
@@ -2774,25 +2584,6 @@ function enhanceProductRow(section) {
   update();
 }
 
-const STOREFRONT_SPECIALS_ROW_LIMIT = 8;
-
-// items null = the load failed with nothing cached: hide the row.
-function updateStorefrontSpecialsRow(items) {
-  const row = document.querySelector("[data-specials-row]");
-  if (!row) return;
-  // Until the storefront has drawn (it then owns this flag), follow the URL,
-  // so a cold load of ?view=specials doesn't flash the row.
-  if (!row.hasAttribute("data-view-synced")) {
-    const view = new URLSearchParams(window.location.search).get("view");
-    row.toggleAttribute("data-view-suppressed", view === "specials");
-  }
-  fillProductRow(
-    row,
-    Array.isArray(items) ? items.slice(0, STOREFRONT_SPECIALS_ROW_LIMIT) : [],
-    "specials",
-  );
-}
-
 function renderFeaturedItems(container, items, menuItems) {
   const safeItems = resolveFeaturedMenuLinks(
     normalizeFeaturedItems(items).filter(isFeaturedActive),
@@ -2855,6 +2646,8 @@ window.TBStorefront = (function createStorefront() {
   const PAGE_SIZE = 24;
   const URL_DEBOUNCE_MS = 300;
   const ALL = "all";
+  // The Deals view keeps the old URL value (?view=specials), so specials.html,
+  // the hero button and links shared before Phase 8b still land on it.
   const VIEW_SPECIALS = "specials";
   // Search rules (REFACTOR_PLAN "Search: matching"): every token must match;
   // word-prefix at any length, mid-word substring only from 4 characters.
@@ -2879,12 +2672,8 @@ window.TBStorefront = (function createStorefront() {
     scrolledForQuery: false,
     cards: new Map(), // card key -> card element, for the current data
     loggedNoResults: new Set(), // queries already logged in this page view
-    // "Specials" view (?view=specials): specials-table rows in the same grid.
+    // "Deals" view (?view=specials): the discounted menu items (Phase 8b).
     view: "", // "" (the menu) or VIEW_SPECIALS
-    specialEntries: [],
-    specialsStatus: "idle", // idle (not loaded yet) | ready | error
-    specialsSignature: "",
-    specialCards: new Map(), // specials have their own ids: separate cache
     revealPending: false, // fresh ?view=specials view: show the grid once
   };
   let urlTimer = null;
@@ -3037,29 +2826,29 @@ window.TBStorefront = (function createStorefront() {
     return fold(state.query).split(" ").filter(Boolean);
   }
 
-  function isSpecialsView() {
+  function isDealsView() {
     return state.view === VIEW_SPECIALS;
   }
 
-  function hasSpecials() {
-    return state.specialEntries.length > 0;
-  }
-
-  // Entries the grid draws from: specials in the Specials view, else the
-  // menu in the chosen category.
-  function getPool() {
-    if (isSpecialsView()) return state.specialEntries;
-    return state.entries.filter(
-      (entry) => state.category === ALL || entry.categoryKey === state.category,
+  // A deal is a menu item with original_price above price: the same test
+  // that draws the card's discount chip, so the filter and the chip agree.
+  function isDealEntry(entry) {
+    return Boolean(
+      getComputedDiscount(entry.item.original_price, entry.item.price),
     );
   }
 
-  // Specials matching the query, for the hint in a failed "All" search.
-  function countSpecialMatches() {
-    const tokens = getQueryTokens();
-    if (tokens.length === 0) return 0;
-    return state.specialEntries.filter((entry) => matchEntry(entry, tokens))
-      .length;
+  function hasDeals() {
+    return state.entries.some(isDealEntry);
+  }
+
+  // Entries the grid draws from: discounted items in the Deals view, else
+  // the menu in the chosen category.
+  function getPool() {
+    if (isDealsView()) return state.entries.filter(isDealEntry);
+    return state.entries.filter(
+      (entry) => state.category === ALL || entry.categoryKey === state.category,
+    );
   }
 
   // Rows for the grid: { item, entry, hit }. Ties keep the owner's order.
@@ -3143,10 +2932,10 @@ window.TBStorefront = (function createStorefront() {
     const section = getSection();
     const chipBox = section?.querySelector("[data-storefront-chips]");
     if (!chipBox) return;
-    // One category (or none) cannot filter anything; the Specials chip still
+    // One category (or none) cannot filter anything; the Deals chip still
     // needs an "All" to go back to.
     const showCategories = state.categories.length >= 2;
-    if (!showCategories && !hasSpecials()) {
+    if (!showCategories && !hasDeals()) {
       chipBox.replaceChildren();
       chipBox.hidden = true;
       return;
@@ -3161,13 +2950,13 @@ window.TBStorefront = (function createStorefront() {
     };
     const fragment = document.createDocumentFragment();
     fragment.appendChild(makeChip(ALL, "All"));
-    if (hasSpecials()) {
-      const specials = document.createElement("button");
-      specials.type = "button";
-      specials.className = "storefront-chip storefront-chip--specials";
-      specials.dataset.storefrontView = VIEW_SPECIALS;
-      specials.textContent = "Specials";
-      fragment.appendChild(specials);
+    if (hasDeals()) {
+      const deals = document.createElement("button");
+      deals.type = "button";
+      deals.className = "storefront-chip storefront-chip--specials";
+      deals.dataset.storefrontView = VIEW_SPECIALS;
+      deals.textContent = "Deals";
+      fragment.appendChild(deals);
     }
     if (showCategories) {
       state.categories.forEach(({ key, label }) => {
@@ -3188,7 +2977,7 @@ window.TBStorefront = (function createStorefront() {
         chip.setAttribute(
           "aria-pressed",
           String(
-            !isSpecialsView() &&
+            !isDealsView() &&
               chip.dataset.storefrontCategory === state.category,
           ),
         );
@@ -3203,28 +2992,22 @@ window.TBStorefront = (function createStorefront() {
       });
     // The section heading follows the view.
     const heading = section.querySelector("#catalogue-heading");
-    if (heading) heading.textContent = isSpecialsView() ? "Specials" : "Shop all";
-    // The Specials row would repeat the grid right below it.
-    const specialsRow = document.querySelector("[data-specials-row]");
-    if (specialsRow) {
-      specialsRow.toggleAttribute("data-view-suppressed", isSpecialsView());
-      specialsRow.setAttribute("data-view-synced", "");
-    }
+    if (heading) heading.textContent = isDealsView() ? "Deals" : "Shop all";
   }
 
   // ---------- No results ----------
   // Message, then categories to browse, then a few products to fall back on,
   // then a WhatsApp link: a failed search at a bakery is often a custom order.
-  function buildNoResults(query, specialsMatches = 0) {
+  function buildNoResults(query) {
     const box = document.createElement("div");
     box.className = "empty-state storefront-empty";
     const icon = tbIcon("search");
     const message = document.createElement("p");
     message.className = "storefront-empty-message";
-    if (isSpecialsView()) {
+    if (isDealsView()) {
       message.textContent = query
-        ? `No specials match '${query}'.`
-        : "No specials right now.";
+        ? `No deals match '${query}'.`
+        : "No deals right now.";
     } else {
       message.textContent = query
         ? `No products match '${query}'.`
@@ -3232,26 +3015,8 @@ window.TBStorefront = (function createStorefront() {
     }
     box.append(icon, message);
 
-    // The menu has nothing, but a special does: point there instead of
-    // leaving the shopper at "no products" for something we sell.
-    if (specialsMatches > 0 && query) {
-      const hint = document.createElement("p");
-      hint.className = "storefront-specials-hint";
-      const link = document.createElement("a");
-      const params = new URLSearchParams();
-      params.set("view", VIEW_SPECIALS);
-      params.set("q", query);
-      link.href = `index.html?${params.toString()}`;
-      link.dataset.storefrontView = VIEW_SPECIALS;
-      link.textContent = `${specialsMatches} ${
-        specialsMatches === 1 ? "special matches" : "specials match"
-      } '${query}'`;
-      hint.appendChild(link);
-      box.appendChild(hint);
-    }
-
-    const canBrowseSpecials = hasSpecials() && !isSpecialsView();
-    if (state.categories.length >= 2 || canBrowseSpecials || isSpecialsView()) {
+    const canBrowseDeals = hasDeals() && !isDealsView();
+    if (state.categories.length >= 2 || canBrowseDeals || isDealsView()) {
       // These chips start a fresh browse: they clear the search and pick the
       // category (keeping the query would usually give no results again).
       const label = document.createElement("p");
@@ -3270,13 +3035,13 @@ window.TBStorefront = (function createStorefront() {
         return chip;
       };
       chips.appendChild(makeChip(ALL, "All products"));
-      if (canBrowseSpecials) {
-        const specials = document.createElement("button");
-        specials.type = "button";
-        specials.className = "storefront-chip storefront-chip--specials";
-        specials.dataset.storefrontBrowseView = VIEW_SPECIALS;
-        specials.textContent = "Specials";
-        chips.appendChild(specials);
+      if (canBrowseDeals) {
+        const deals = document.createElement("button");
+        deals.type = "button";
+        deals.className = "storefront-chip storefront-chip--specials";
+        deals.dataset.storefrontBrowseView = VIEW_SPECIALS;
+        deals.textContent = "Deals";
+        chips.appendChild(deals);
       }
       if (state.categories.length >= 2) {
         state.categories.forEach(({ key, label: text }) => {
@@ -3320,7 +3085,7 @@ window.TBStorefront = (function createStorefront() {
   }
 
   // Featured items first, then the owner's order; from the active category
-  // if there is one. In the Specials view: other specials.
+  // if there is one. In the Deals view: other deals.
   function getFallbackRows() {
     const pool = getPool();
     const byId = new Map();
@@ -3334,7 +3099,7 @@ window.TBStorefront = (function createStorefront() {
       if (picked.includes(entry)) return;
       picked.push(entry);
     };
-    if (!isSpecialsView()) {
+    if (!isDealsView()) {
       readFeaturedMenuIds().forEach((id) => add(byId.get(id)));
     }
     pool.forEach(add);
@@ -3358,8 +3123,8 @@ window.TBStorefront = (function createStorefront() {
       if (query) {
         const noun = filteredCount === 1 ? "result" : "results";
         status.textContent = `${filteredCount} ${noun} for '${query}'`;
-      } else if (isSpecialsView()) {
-        const noun = filteredCount === 1 ? "special" : "specials";
+      } else if (isDealsView()) {
+        const noun = filteredCount === 1 ? "deal" : "deals";
         status.textContent = `${filteredCount} ${noun}`;
       } else {
         const noun = filteredCount === 1 ? "product" : "products";
@@ -3375,11 +3140,11 @@ window.TBStorefront = (function createStorefront() {
     if (!box) return;
     const query = state.query.trim();
     const category =
-      state.category === ALL || isSpecialsView()
+      state.category === ALL || isDealsView()
         ? null
         : state.categories.find(({ key }) => key === state.category) || null;
-    const specials = isSpecialsView();
-    if (!query && !category && !specials) {
+    const deals = isDealsView();
+    if (!query && !category && !deals) {
       box.replaceChildren();
       box.hidden = true;
       return;
@@ -3408,10 +3173,10 @@ window.TBStorefront = (function createStorefront() {
         makePill("category", category.label, `Remove category ${category.label}`),
       );
     }
-    if (specials) {
-      pills.push(makePill("view", "Specials", "Remove Specials filter"));
+    if (deals) {
+      pills.push(makePill("view", "Deals", "Remove Deals filter"));
     }
-    if (query && (category || specials)) {
+    if (query && (category || deals)) {
       const clearAll = document.createElement("button");
       clearAll.type = "button";
       clearAll.className = "storefront-active-clear";
@@ -3440,16 +3205,14 @@ window.TBStorefront = (function createStorefront() {
   // nodes placed around the cards (the no-results message and footer).
   function reconcileCards(container, rows, extras = {}) {
     const seen = new Map();
-    // Specials rows are specials-table items: their own card type ("Order
-    // now") and their own cache, since ids from two tables may collide.
-    const context = isSpecialsView() ? "specials" : "menu";
-    const cache = isSpecialsView() ? state.specialCards : state.cards;
+    // Deals are menu items: same card, same cache, in both views.
+    const cache = state.cards;
     const cards = rows.map((row, index) => {
       const key = cardKeyFor(row.item, seen);
       let card = cache.get(key);
       if (!card) {
-        // The catalogue sits below the hero, featured and Specials rows.
-        card = renderProductCard(row.item, context, index, { belowFold: true });
+        // The catalogue sits below the hero and the featured row.
+        card = renderProductCard(row.item, "menu", index, { belowFold: true });
         cache.set(key, card);
       }
       applySnippet(card, row);
@@ -3483,62 +3246,21 @@ window.TBStorefront = (function createStorefront() {
     schedulePostRenderEnhancements();
   }
 
-  // Specials view while specials are still loading, or failed to load.
-  function buildSpecialsStatusBox(status) {
-    const box = document.createElement("div");
-    if (status === "error") {
-      box.className = "empty-state error storefront-empty";
-      const icon = tbIcon("warning");
-      const message = document.createElement("p");
-      message.className = "storefront-empty-message";
-      message.textContent = "Specials couldn't load right now.";
-      const clear = document.createElement("button");
-      clear.type = "button";
-      clear.className = "btn btn-secondary storefront-clear";
-      clear.dataset.storefrontClear = "true";
-      clear.textContent = "Show all products";
-      box.append(icon, message, clear);
-      return box;
-    }
-    // Not "loading-message": the menu loader treats that class as "grid not
-    // loaded yet".
-    box.className = "empty-state storefront-empty storefront-loading";
-    const spinner = document.createElement("div");
-    spinner.className = "loading-spinner";
-    const text = document.createElement("p");
-    text.textContent = "Loading specials...";
-    box.append(spinner, text);
-    return box;
-  }
-
   function render() {
     const container = state.container;
     if (!container || !container.isConnected) return;
-    // ?view=specials with no active specials (they ended, or an old link):
-    // fall back to the full shop, like an unknown category.
-    if (isSpecialsView() && state.specialsStatus === "ready" && !hasSpecials()) {
+    // ?view=specials with nothing discounted (the deals ended, or an old
+    // link): fall back to the full shop, like an unknown category.
+    if (isDealsView() && !hasDeals()) {
       state.view = "";
       syncChipPressedState();
       writeUrl("replace");
     }
-    if (isSpecialsView() && state.specialsStatus !== "ready") {
-      reconcileCards(container, [], {
-        before: [buildSpecialsStatusBox(state.specialsStatus)],
-      });
-      const status = getSection()?.querySelector("[data-storefront-status]");
-      if (status) status.textContent = "";
-      const more = getSection()?.querySelector("[data-storefront-more]");
-      if (more) more.hidden = true;
-      renderActiveFilters();
-      return;
-    }
     const filtered = getFiltered();
     if (filtered.length === 0) {
       const query = state.query.trim();
-      const specialsMatches =
-        query && !isSpecialsView() ? countSpecialMatches() : 0;
       reconcileCards(container, getFallbackRows(), {
-        before: [buildNoResults(query, specialsMatches)],
+        before: [buildNoResults(query)],
         after: query ? [buildCustomOrderPrompt(query)] : [],
       });
     } else {
@@ -3548,7 +3270,7 @@ window.TBStorefront = (function createStorefront() {
     renderActiveFilters();
     if (state.revealPending) {
       state.revealPending = false;
-      if (isSpecialsView()) revealCatalogue();
+      if (isDealsView()) revealCatalogue();
     }
   }
 
@@ -3569,14 +3291,12 @@ window.TBStorefront = (function createStorefront() {
     clearTimeout(noResultsTimer);
     noResultsTimer = null;
     if (state.entries.length === 0) return;
-    const specials = isSpecialsView();
-    // Nothing to judge until the specials have loaded.
-    if (specials && state.specialsStatus !== "ready") return;
+    const deals = isDealsView();
     const query = clampQueryForLog(state.query);
     if (query.length < 2) return;
     if (getFiltered().length > 0) return;
-    const category = state.category === ALL || specials ? null : state.category;
-    const view = specials ? VIEW_SPECIALS : null;
+    const category = state.category === ALL || deals ? null : state.category;
+    const view = deals ? VIEW_SPECIALS : null;
     const key = `${fold(query)}|${category || ""}|${view || ""}`;
     if (state.loggedNoResults.has(key)) return;
     state.loggedNoResults.add(key);
@@ -3587,8 +3307,6 @@ window.TBStorefront = (function createStorefront() {
         query,
         category,
         view,
-        // Specials matching a failed "All" search (shown as a hint).
-        specials_matches: specials ? 0 : countSpecialMatches(),
       },
     });
   }
@@ -3682,12 +3400,12 @@ window.TBStorefront = (function createStorefront() {
     const query = state.query.trim();
     if (query) url.searchParams.set("q", query);
     else url.searchParams.delete("q");
-    if (state.category !== ALL && !isSpecialsView()) {
+    if (state.category !== ALL && !isDealsView()) {
       url.searchParams.set("category", state.category);
     } else {
       url.searchParams.delete("category");
     }
-    if (isSpecialsView()) url.searchParams.set("view", VIEW_SPECIALS);
+    if (isDealsView()) url.searchParams.set("view", VIEW_SPECIALS);
     else url.searchParams.delete("view");
     return `${url.pathname}${url.search}${url.hash}`;
   }
@@ -3762,7 +3480,7 @@ window.TBStorefront = (function createStorefront() {
     state.query = typed.trim() ? typed : fromUrl.query;
     state.category = fromUrl.category;
     state.view = fromUrl.view;
-    // Arriving on the Specials view (old specials.html link, hero link from
+    // Arriving on the Deals view (old specials.html link, hero link from
     // another page, Back): bring the grid into view once it has drawn.
     state.revealPending = Boolean(fromUrl.view);
     state.visibleCount = PAGE_SIZE;
@@ -3804,7 +3522,6 @@ window.TBStorefront = (function createStorefront() {
       // New grid or changed data: cached cards would show stale content.
       state.cards = new Map();
     }
-    if (isNewContainer) state.specialCards = new Map();
     state.container = container;
     state.signature = signature;
     state.entries = buildEntries(items);
@@ -3826,32 +3543,6 @@ window.TBStorefront = (function createStorefront() {
       // A link like index.html?q=xyz is a search too.
       scheduleNoResultsLog();
     }
-  }
-
-  // Specials-table rows (loadStorefrontSpecials). items null = the load
-  // failed with nothing cached (status "error"). The data outlives a single
-  // page view: it is shared by every storefront view until it changes.
-  function setSpecials(items, status) {
-    if (!Array.isArray(items)) {
-      if (state.specialsStatus === "ready") return; // keep what we have
-      state.specialsStatus = status === "error" ? "error" : "idle";
-    } else {
-      const signature = buildItemsRenderSignature(items);
-      if (
-        state.specialsStatus === "ready" &&
-        signature === state.specialsSignature
-      ) {
-        return;
-      }
-      state.specialsSignature = signature;
-      state.specialEntries = buildEntries(items);
-      state.specialCards = new Map();
-      state.specialsStatus = "ready";
-    }
-    if (!hasData()) return; // setItems draws chips and grid when it runs
-    renderChips();
-    render();
-    if (isSpecialsView()) scheduleNoResultsLog();
   }
 
   // Called when the loader replaces the grid with an empty or error state.
@@ -3936,19 +3627,19 @@ window.TBStorefront = (function createStorefront() {
       scheduleNoResultsLog();
       return;
     }
-    // Specials chip: the search (if any) carries over, the category doesn't.
+    // Deals chip: the search (if any) carries over, the category doesn't.
     const viewChip = event.target.closest?.("button[data-storefront-view]");
     if (viewChip) {
-      enterSpecialsView();
+      enterDealsView();
       return;
     }
     if (event.target.closest?.("[data-storefront-more]")) {
       showMore();
       return;
     }
-    // No-results "Browse" Specials chip: a fresh browse, like the others.
+    // No-results "Browse" Deals chip: a fresh browse, like the others.
     if (event.target.closest?.("[data-storefront-browse-view]")) {
-      enterSpecialsView({ query: "" });
+      enterDealsView({ query: "" });
       return;
     }
     // No-results "Browse a category": a fresh browse, so the search goes.
@@ -4003,10 +3694,9 @@ window.TBStorefront = (function createStorefront() {
     }
   });
 
-  // Switch the grid to the Specials view in place. options.query (when
-  // given) replaces the search: "" for a fresh browse, or the query from a
-  // specials hint link.
-  function enterSpecialsView(options = {}) {
+  // Switch the grid to the Deals view in place. options.query (when given)
+  // replaces the search: "" for a fresh browse, or a link's own ?q=.
+  function enterDealsView(options = {}) {
     flushNoResultsLog();
     state.view = VIEW_SPECIALS;
     state.category = ALL;
@@ -4027,8 +3717,8 @@ window.TBStorefront = (function createStorefront() {
     if (options.reveal) revealCatalogue();
   }
 
-  // Links to the Specials view (hero button, specials hint). On the
-  // storefront they switch the grid in place; capture phase, so SPAManager's
+  // Links to the Deals view (hero button). On the storefront they switch the
+  // grid in place; capture phase, so SPAManager's
   // link handler never re-swaps the page. Elsewhere they navigate normally.
   document.addEventListener(
     "click",
@@ -4051,7 +3741,7 @@ window.TBStorefront = (function createStorefront() {
         const q = new URL(link.href, window.location.href).searchParams.get("q");
         if (q !== null) query = q;
       } catch {}
-      enterSpecialsView({
+      enterDealsView({
         query: query === null ? undefined : query,
         reveal: true,
       });
@@ -4099,12 +3789,14 @@ window.TBStorefront = (function createStorefront() {
     scheduleNoResultsLog();
   });
 
-  return { setItems, setSpecials, clear, labelForCategory, foldKey: fold };
+  return { setItems, clear, labelForCategory, foldKey: fold };
 })();
 
 // ================== PRODUCT PAGE (product.html) ==================
 // product.html?id=<menu item uuid>     full page with the inline configurator
-// product.html?special=<special uuid>  simple page: was/now price, "Order now"
+// product.html?special=<uuid>          old link (before Phase 8b): the special
+//                                      was copied into menu_items with the same
+//                                      id, so the URL is rewritten to ?id=<uuid>
 // The id is read from location.search on every load(), so this works on a
 // cold load and after SPA navigation. All database text goes in through
 // textContent. Handlers are delegated from document and bound once.
@@ -4123,8 +3815,28 @@ window.TBProductPage = (function createProductPage() {
     const id = params.get("id");
     if (id !== null) return { kind: "menu", id: id.trim() };
     const special = params.get("special");
-    if (special !== null) return { kind: "special", id: special.trim() };
+    if (special !== null) {
+      const legacyId = special.trim();
+      rewriteLegacySpecialUrl(params, legacyId);
+      return { kind: "menu", id: legacyId };
+    }
     return { kind: "menu", id: "" };
+  }
+
+  // ?special=<uuid> -> ?id=<uuid> in place (no reload, no history entry), so
+  // the address bar, the share link and a later refresh use the menu id.
+  function rewriteLegacySpecialUrl(params, legacyId) {
+    if (!isUuidValue(legacyId)) return;
+    try {
+      params.delete("special");
+      params.set("id", legacyId);
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}?${params.toString()}${window.location.hash}`,
+      );
+      window.spaManager?.syncCurrentUrl?.();
+    } catch {}
   }
 
   function el(tag, className, text) {
@@ -4138,9 +3850,8 @@ window.TBProductPage = (function createProductPage() {
     document.title = text ? `${text} | Toke Bakes` : "Toke Bakes";
   }
 
-  function getShareUrl(kind, id) {
-    const param = kind === "special" ? "special" : "id";
-    return `${window.location.origin}/api/p?${param}=${encodeURIComponent(id)}`;
+  function getShareUrl(id) {
+    return `${window.location.origin}/api/p?id=${encodeURIComponent(id)}`;
   }
 
   // ---------- data ----------
@@ -4175,30 +3886,6 @@ window.TBProductPage = (function createProductPage() {
     return null;
   }
 
-  function getSpecialsEndpoint() {
-    return window.API_ENDPOINTS?.SPECIALS || "/rest/v1/specials";
-  }
-
-  function findCachedSpecial(id) {
-    try {
-      const parsed = JSON.parse(
-        localStorage.getItem(`${getSpecialsEndpoint()}_data`) || "null",
-      );
-      if (!parsed || !Array.isArray(parsed.data)) return null;
-      const item =
-        normalizeSpecialItems(parsed.data)
-          .filter(isSpecialItemActive)
-          .find((special) => normalizeItemId(special.id) === id) || null;
-      if (!item) return null;
-      return {
-        item,
-        fresh: Date.now() - Number(parsed.timestamp || 0) < CACHE_DURATION_GENERAL,
-      };
-    } catch {
-      return null;
-    }
-  }
-
   function buildRowQuery(id) {
     return `?select=*&id=eq.${encodeURIComponent(id)}&limit=1`;
   }
@@ -4208,13 +3895,6 @@ window.TBProductPage = (function createProductPage() {
       forceRefresh,
     });
     return normalizeMenuItems(rows).filter(isMenuItemAvailable)[0] || null;
-  }
-
-  async function fetchSpecialRow(id, forceRefresh) {
-    const rows = await loadFromSupabase(getSpecialsEndpoint(), buildRowQuery(id), {
-      forceRefresh,
-    });
-    return normalizeSpecialItems(rows).filter(isSpecialItemActive)[0] || null;
   }
 
   async function loadMenuGroups(id, forceRefresh) {
@@ -4345,8 +4025,8 @@ window.TBProductPage = (function createProductPage() {
     return nav;
   }
 
-  // Was/now pricing with the discount chip, or the plain price. Menu items
-  // (Phase 8a original_price) and specials use the same block.
+  // Was/now pricing with the discount chip (Phase 8a original_price), or the
+  // plain price.
   function buildPriceBlock(item) {
     const discount = getComputedDiscount(item.original_price, item.price);
     if (!discount) {
@@ -4383,8 +4063,8 @@ window.TBProductPage = (function createProductPage() {
     return media;
   }
 
-  function buildShareRow(kind, id, title) {
-    const shareUrl = getShareUrl(kind, id);
+  function buildShareRow(id, title) {
+    const shareUrl = getShareUrl(id);
     const row = el("div", "pdp-share");
 
     const whatsapp = el("a", "pdp-share-btn");
@@ -4546,7 +4226,7 @@ window.TBProductPage = (function createProductPage() {
     added.appendChild(cartLink);
     info.appendChild(added);
 
-    info.appendChild(buildShareRow("menu", itemId, item.title));
+    info.appendChild(buildShareRow(itemId, item.title));
     article.appendChild(info);
     root.appendChild(article);
 
@@ -4566,84 +4246,25 @@ window.TBProductPage = (function createProductPage() {
     });
   }
 
-  function renderSpecialProduct(root, item) {
-    const signature = JSON.stringify({ kind: "special", item });
-    if (signature === renderedSignature && root.querySelector(".pdp")) return;
-    renderedSignature = signature;
-
-    root.removeAttribute("aria-busy");
-    root.replaceChildren();
-    const itemId = normalizeItemId(item.id);
-    root.appendChild(
-      buildBreadcrumb([
-        { label: "Shop", href: "index.html" },
-        { label: "Specials", href: "index.html?view=specials" },
-        { label: item.title },
-      ]),
-    );
-
-    const article = el("article", "pdp pdp--special");
-    article.appendChild(buildMedia(item, PUBLIC_IMAGE_PLACEHOLDERS.specials));
-
-    const info = el("div", "pdp-info");
-    info.appendChild(el("h1", "pdp-title", item.title));
-    info.appendChild(buildPriceBlock(item));
-    if (item.description) {
-      info.appendChild(el("p", "pdp-description", item.description));
-    }
-
-    const order = el(
-      "button",
-      "pc-action-btn order pdp-order-now",
-      toSafeString(item.cta_label, "Order Now"),
-    );
-    order.type = "button";
-    order.addEventListener("click", () => {
-      orderProductCardDirectly(item, "product_page");
-    });
-    info.appendChild(order);
-
-    info.appendChild(buildShareRow("special", itemId, item.title));
-    article.appendChild(info);
-    root.appendChild(article);
-
-    setPageTitle(item.title);
-    trackView({
-      item_id: itemId || null,
-      item_name: item.title || null,
-      category: "specials",
-      item_type: "special",
-    });
-  }
-
   // ---------- loader ----------
   async function load(forceReload = false, silent = false) {
     const root = getRoot();
     if (!root) return;
     const token = ++renderToken;
     const isCurrent = () => token === renderToken && root.isConnected;
-    const { kind, id } = readParams();
+    const { id } = readParams();
 
     if (!isUuidValue(id)) {
       renderNotFound(root, token);
       return;
     }
 
-    const isSpecial = kind === "special";
-    const cached = forceReload
-      ? null
-      : isSpecial
-        ? findCachedSpecial(id)
-        : findCachedMenuItem(id);
+    const cached = forceReload ? null : findCachedMenuItem(id);
 
     if (cached) {
-      if (isSpecial) {
-        renderSpecialProduct(root, cached.item);
-      } else {
-        const groups = await loadMenuGroups(id, false);
-        if (!isCurrent()) return;
-        renderMenuProduct(root, cached.item, groups, token);
-      }
+      const groups = await loadMenuGroups(id, false);
+      if (!isCurrent()) return;
+      renderMenuProduct(root, cached.item, groups, token);
       if (cached.fresh) return;
     } else if (!silent || !renderedSignature) {
       showLoading(root);
@@ -4658,17 +4279,6 @@ window.TBProductPage = (function createProductPage() {
     }, SECTION_LOAD_FAILSAFE_MS);
 
     try {
-      if (isSpecial) {
-        const item = await fetchSpecialRow(id, forceReload);
-        if (!isCurrent()) return;
-        if (!item) {
-          renderUnavailable(root, token, "");
-          return;
-        }
-        renderSpecialProduct(root, item);
-        return;
-      }
-
       const [item, groups] = await Promise.all([
         fetchMenuRow(id, forceReload),
         loadMenuGroups(id, forceReload),
@@ -6491,101 +6101,6 @@ function submitConfiguredProduct(mode = "cart") {
   showOrderOptions(orderData);
 }
 
-function getProductItemFromElement(productCard) {
-  if (!productCard) return null;
-  const context = toSafeString(
-    productCard.dataset.context,
-    "specials",
-  ).toLowerCase();
-  const itemId = normalizeItemId(productCard.dataset.id);
-
-  if (itemId) {
-    if (context === "featured" && renderedFeaturedItemLookup.has(itemId)) {
-      return renderedFeaturedItemLookup.get(itemId);
-    }
-    if (context === "specials" && renderedSpecialItemLookup.has(itemId)) {
-      return renderedSpecialItemLookup.get(itemId);
-    }
-  }
-
-  const fallbackTitle = toSafeString(
-    productCard.dataset.item || productCard.querySelector("h3")?.textContent,
-    "Special Offer",
-  );
-  return {
-    id: itemId || null,
-    title: fallbackTitle,
-    price: parseNumber(productCard.dataset.price, 0),
-  };
-}
-
-function orderProductCardDirectly(item, context = "specials") {
-  if (!item) return;
-  const unitPrice = Math.max(0, toMoney(item.price, 0));
-  const itemName = toSafeString(item.title, "Special Offer");
-  const itemId = normalizeItemId(item.id) || null;
-  const orderData = {
-    type: "single",
-    items: [{ name: itemName, price: unitPrice, qty: 1 }],
-    subject: `Order Inquiry: ${itemName}`,
-  };
-
-  trackSiteEvent("order_now", {
-    amount: unitPrice,
-    metadata: {
-      item_id: itemId,
-      item_name: itemName,
-      quantity: 1,
-      source_context: toSafeString(context, "specials"),
-    },
-  });
-
-  showOrderOptions(orderData);
-}
-
-function initProductCardOrderInteractions() {
-  if (window.productCardOrderClickHandler) {
-    document.removeEventListener("click", window.productCardOrderClickHandler);
-  }
-
-  const clickHandler = (event) => {
-    const target =
-      event.target instanceof Element ? event.target : event.target?.parentElement;
-    if (!target) return;
-
-    const productCard = target.closest(".product-card[data-order-item='true']");
-    if (!productCard) return;
-    const directButton = target.closest(
-      ".product-card-cta[data-order-direct='true']",
-    );
-    // A linked card opens its page on a plain tap; only the button orders.
-    if (!directButton && productCard.dataset.href) return;
-    if (
-      !directButton &&
-      target.closest(
-        "button, a, input, textarea, select, label, [data-no-card-order]",
-      )
-    ) {
-      return;
-    }
-
-    event.preventDefault();
-    event.stopPropagation();
-
-    const context = toSafeString(productCard.dataset.context, "specials");
-    const item = getProductItemFromElement(productCard);
-    if (!item) {
-      showNotification("No order details available yet.", "warning");
-      return;
-    }
-
-    orderProductCardDirectly(item, context);
-  };
-
-  document.addEventListener("click", clickHandler);
-  window.productCardOrderClickHandler = clickHandler;
-}
-
 // A click anywhere on a linked card (not on its own links/buttons) follows
 // the title link, so the SPA intercepts it like any other link.
 // Registered once on document, so it survives SPA content swaps.
@@ -7893,7 +7408,6 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // STEP 3: Initialize everything else
   initMenuInteractions();
-  initProductCardOrderInteractions();
   initProductCardLinkInteractions();
   initProductCardQuickAdd();
   initOrderFunctionality();

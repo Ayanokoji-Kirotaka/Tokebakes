@@ -42,7 +42,8 @@ than pages.
 | — | Interim hero copy (outside the phases) | **Done**, commit 5333446 (SW v37). See Visual Pass, COPY |
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. **After Phase 8** (owner, 2026-12-13): half-blocked on cake photography and the business facts |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
-| 8b | Retire specials (migrate the 3 rows, drop `cta_label`, old-link redirects) | Not started |
+| 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | Built, awaiting owner SQL run + test/commit (SW v46). See 8b-1 below |
+| 8b-2 | Retire specials in the admin (Specials tab/form/stats, `cta_label`), then owner-run SQL dropping `specials` | Not started. See "8b-2: to do" below |
 | 8c | Owner-editable site text (flash sale bar, deals switch, fact row) | Not started |
 
 Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
@@ -65,6 +66,121 @@ links, so admin rules moved to admin.css may lose to it (check the link order
 on admin-panel.html before moving anything); 6c, theme-manager.js is also
 loaded by admin-panel.html; the srcset check needs a read request to
 production (ask first).
+
+**Phase 8b split (owner-approved, 2026-12-13):** 8b-1 storefront +
+migration; 8b-2 admin removal + the table drop. Stop for approval after each.
+Owner answers: the storefront Specials row is **removed** (8c builds the deals
+surface with its switch); the chip is called **"Deals"**.
+
+### 8b-1. Phase 8b-1: what was built (awaiting owner SQL run + test/commit)
+Files: supabase-phase8b-migrate-specials.sql (new, owner runs it),
+scripts/script.js, index.html, product.html (comment), api/p.js,
+styles/product-card.css, styles/style.css, service-worker.js (v45 → v46),
+this file. **No admin file touched.** No storage key renamed or removed, no
+cart shape change, no RLS change.
+- **SQL (additive, re-runnable):** copies every `specials` row into
+  `menu_items` with the **same id** (`ON CONFLICT (id) DO NOTHING`). Reads
+  specials columns through `to_jsonb(s)->>…`, so it doesn't depend on the
+  exact specials schema. `original_price` only when above `price`;
+  `is_available = is_active`; display_order after every existing menu item.
+  `category = 'pastries'` and `tags = '{}'` are set **explicitly** (the repo
+  can't confirm `category`'s nullability: the only file defining menu_items
+  is supabase-reset-reborn.sql, not read), description/image COALESCEd to
+  `''`. A commented read-only preflight lists menu_items columns that are
+  NOT NULL with no default. `cta_label`, `is_special`, `badge_right_*` are
+  not carried over. The 3 migrated dummy rows add a "Pastries" category chip
+  until the owner deletes them.
+- **Deploy order: run the SQL first, then push.** Code first means the Deals
+  chip is hidden and `?special=` links show "no longer available" until the
+  SQL runs. SQL first means the *old* storefront shows those 3 items twice
+  for a few minutes (dummy data).
+- **Storefront:** nothing public requests `/rest/v1/specials` any more
+  (verified: zero hits on the mock across every run). Deleted:
+  `loadStorefrontSpecials`, `setStorefrontSpecials`,
+  `updateStorefrontSpecialsRow`, `normalizeSpecialItem(s)`,
+  `buildSpecialsQuery`, `isSpecialItemActive`, `normalizeBadgeIcon`,
+  `renderedSpecialItemLookup`, `getSpecialPageHref`,
+  `orderProductCardDirectly`, `getProductItemFromElement`,
+  `initProductCardOrderInteractions`, the specials image placeholder and the
+  specials image-warm block. `SPECIALS_CACHE_KEY` and the existing
+  `removeItem` cache-clear calls stay (keys unchanged); nothing writes them.
+  update-sync's "specials" change type is still accepted;
+  `runContentRefresh("specials")` now refreshes nothing.
+- **Card:** one context set, `menu` and `featured`; the `specials` context,
+  `product-card--special`, the SPECIAL right badge, `data-order-item` and the
+  "Order now" button are gone. `cta_label` is gone from the featured and menu
+  normalizers (neither table has the column; the admin never wrote it).
+- **Deals view:** `TBStorefront` keeps `?view=specials` as the URL value
+  (specials.html, LEGACY_ROUTES, the hero button and old links still land
+  there). The view is now a filter: `state.entries` where
+  `getComputedDiscount(original_price, price)` is truthy, the same test as
+  the card chip. Chip / heading / pill say "Deals", count "N deals",
+  no-results "No deals match 'q'." / "No deals right now.". Nothing
+  discounted: no chip, and `?view=specials` falls back to the full shop
+  (replaceState), as before. Separate specials state, the loading/error box,
+  the "N specials match" hint and the `specials_matches` metadata on
+  `search_no_results` are gone (deals are a subset of the menu, so the hint
+  could no longer fire). Public API: `{ setItems, clear, labelForCategory,
+  foldKey }`.
+- **index.html:** the Specials row section is deleted; the hero button reads
+  "See deals" (same href and `data-storefront-view`).
+- **PDP:** `readParams` maps `?special=<uuid>` to the menu id and rewrites the
+  URL to `?id=<uuid>` with replaceState + `spaManager.syncCurrentUrl()`
+  (cold load and SPA). `renderSpecialProduct`, `findCachedSpecial`,
+  `fetchSpecialRow`, `getSpecialsEndpoint` deleted; share links always use
+  `/api/p?id=`.
+- **api/p.js:** `?special=<uuid>` is treated as `?id=<uuid>` (menu_items
+  fetch, target `/product.html?id=`).
+- **CSS:** removed `.product-card--special`, `.product-chip--special`,
+  `.product-chip-icon`, `@keyframes tbFlameFlicker`,
+  `.storefront-specials-hint`, `.storefront-specials-row`,
+  `[data-specials-row]`. The chip keeps its `storefront-chip--specials` class.
+- **Service worker (owner decision):** v46; **admin-panel.html removed from
+  PRECACHE_URLS** (the admin can't work offline since admin.js left the
+  precache in 6b, so it only cost every visitor a download). It is still a
+  network-first navigation. admin.css is not precached either.
+- Verified headless with mock rows (4 menu items, 2 discounted, one with a
+  former-special uuid; featured linked to a discounted one): no Specials
+  row; Deals chip → 2 deals, aria-pressed right; search inside Deals; no-match
+  falls back to other deals; pill removal; cold `?view=specials` → Deals;
+  with no discounted rows → full shop, no chip, URL cleaned; quick add of the
+  discounted brownie → cart `price` 8500, key `<id>::[]::`; cold
+  `product.html?special=<uuid>` → URL `?id=`, full PDP with was/now/chip,
+  Add to cart, share `/api/p?id=`; SPA order → `product.html?special=`
+  (rewritten, SPA key synced) → `index.html?view=specials` (Deals) → Back
+  (PDP). api/p.js run in Node with a stubbed fetch: `?special=` →
+  menu_items, target `?id=`; bad id → 302. Screens: 390 light, 390
+  Christmas, 1280 dark Halloween. (Headless gotcha: CSS transitions don't
+  advance in virtual time, so a chip's pressed background can look stale in
+  a screenshot; check `aria-pressed` or inject
+  `*{transition:none!important}`.) The SQL was reviewed, not executed (no
+  local Postgres).
+
+### 8b-2: to do (not started)
+- Admin: remove the Specials tab, form, preview, list, save/edit/delete,
+  stats (`stat-specials-items-total`, `count-specials`), the dashboard "View
+  Specials" link, the specials bulk-delete paths, and `cta_label`
+  (`#specials-cta-label`). `[data-specials-auto-badge-row]` (style.css) and
+  the admin.css specials rules go with it.
+- Then the owner-run SQL dropping `public.specials`, only once nothing reads
+  it (8b-1 storefront + 8b-2 admin both deployed). `cta_label` goes with the
+  table.
+- Revisit `menu.html` / `specials.html` in PRECACHE_URLS (owner: 8b-2).
+- Dead code left by 8b-1: legacy `#specials-container` / `.specials-section`
+  blocks in style.css, the `--tb-card-accent-special*` tokens in style.css
+  and the 5 theme files, and script.js's injected `#specials-container` /
+  `.specials-card` rules; `CONTENT_CONTAINER_IDS` and SPAManager
+  `primeCmsLoadingState` still list `specials-container` (harmless).
+  `renderedFeaturedItemLookup` is now written but never read.
+- **Owner report to check, not assumed:** "fetchStorageJson (admin.js:6438)
+  POSTs `/storage/v1/object/list/<bucket>` without `prefix`, so every bucket
+  400s." The current admin.js already sends it: `getBucketUsage` (≈6576)
+  has `prefix: ""` (29aa069), and `fetchStorageJson` is now ≈6529. Line
+  6438 matches the **pre-8a** admin.js (the stale-script case the v45
+  network-first fix addressed). After the 8b-2 deploy, confirm in DevTools
+  that the live admin runs the new file (Sources line numbers, Network
+  payload has `"prefix":""`); debug only if the 400 persists with `prefix`
+  present.
 
 ### 8a. Phase 8a: what was built (awaiting owner SQL run + test/commit)
 Files: supabase-phase8a-menu-discount-lead-time.sql (new, owner runs it),
@@ -1507,13 +1623,14 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v45** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v46** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
   v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
   removed, v42 = Phase 6c, v43 = Phase 7, v44 = Phase 8a, v45 = admin assets
-  network-first + legacy logo path).
+  network-first + legacy logo path, v46 = Phase 8b-1 + admin-panel.html out
+  of precache).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -1528,7 +1645,7 @@ image files (section 7).
 
 ### 6.1 Card builder (script.js)
 - `renderProductCard(item, context, index)` (≈2352) is the only card builder.
-  Contexts are `menu`, `featured` and `specials`. It produces
+  Contexts are `menu` and `featured` (`specials` removed in 8b-1). It produces
   `article.product-card.product-card--{menu|featured|special}`.
   - menu: whole card `data-menu-item`, `role=button`; it opens the
     configurator modal (`initMenuInteractions` ≈5120).
@@ -1692,8 +1809,8 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v45 after the 8a follow-up) of service-worker.js. PRECACHE_URLS covers the
-  public pages, admin-panel.html, the public scripts (admin.js and admin.css
+- `SW_VERSION` is on line 1 (v46 after 8b-1) of service-worker.js. PRECACHE_URLS covers the
+  public pages (not admin-panel.html since v46), the public scripts (admin.js and admin.css
   are not precached since 6b; since v45 they, and admin-auth-core.js, are served network-first so a deploy never pairs new admin HTML with an old admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.

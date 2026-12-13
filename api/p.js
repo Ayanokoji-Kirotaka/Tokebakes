@@ -1,7 +1,10 @@
 // Share endpoint for product links (REFACTOR_PLAN.md, D5).
 //
 // GET /api/p?id=<menu item uuid>      -> preview, then /product.html?id=<uuid>
-// GET /api/p?special=<special uuid>   -> preview, then /product.html?special=<uuid>
+// GET /api/p?special=<uuid>           -> old share link (before Phase 8b). The
+//                                        special was copied into menu_items
+//                                        with the same id, so it is treated
+//                                        exactly like ?id=<uuid>.
 //
 // WhatsApp and other link previewers don't run JavaScript, so product.html
 // alone always previews as a generic page. This returns small HTML with the
@@ -129,9 +132,7 @@ function renderPage({ title, description, image, pageUrl, target }) {
 module.exports = async function handler(req, res) {
   const query = new URL(req.url || "/", "http://localhost").searchParams;
   const rawId = query.get("id");
-  const rawSpecial = query.get("special");
-  const isSpecial = rawId === null && rawSpecial !== null;
-  const id = String((isSpecial ? rawSpecial : rawId) || "").trim();
+  const id = String((rawId !== null ? rawId : query.get("special")) || "").trim();
 
   if (!UUID_PATTERN.test(id)) {
     res.statusCode = 302;
@@ -142,7 +143,7 @@ module.exports = async function handler(req, res) {
   }
 
   const origin = getOrigin(req);
-  const target = `/product.html?${isSpecial ? "special" : "id"}=${id}`;
+  const target = `/product.html?id=${id}`;
   const page = {
     title: SITE_NAME,
     description: DEFAULT_DESCRIPTION,
@@ -153,16 +154,13 @@ module.exports = async function handler(req, res) {
 
   let cacheControl = "public, max-age=0, s-maxage=300, stale-while-revalidate=86400";
   try {
-    const row = await fetchRow(isSpecial ? "specials" : "menu_items", id);
+    const row = await fetchRow("menu_items", id);
     if (row) {
       const name = truncate(row.title || row.name, 120);
       if (name) page.title = `${name} | ${SITE_NAME}`;
       page.description =
         truncate(row.description || row.alt, 200) || DEFAULT_DESCRIPTION;
-      page.image = toAbsoluteImage(
-        isSpecial ? row.image_url || row.image : row.image || row.image_url,
-        origin,
-      );
+      page.image = toAbsoluteImage(row.image || row.image_url, origin);
     }
   } catch {
     // Still send people on to the product page, just with a generic preview,
