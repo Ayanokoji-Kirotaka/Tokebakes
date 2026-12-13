@@ -1,4 +1,4 @@
-const SW_VERSION = "v44";
+const SW_VERSION = "v45";
 const CACHE_PREFIX = "toke-bakes";
 const CACHE_NAMES = {
   precache: `${CACHE_PREFIX}-precache-${SW_VERSION}`,
@@ -199,6 +199,18 @@ function isScriptOrStyleRequest(request, url) {
     return true;
   }
   return url.pathname.endsWith(".js") || url.pathname.endsWith(".css");
+}
+
+// The admin page's own script/styles (not precached since 6b). Served
+// network-first, never stale-while-revalidate: admin-panel.html is a
+// navigation (network-first), so SWR here paired a freshly deployed admin
+// page with the previous admin.js on the first load after a deploy. New form
+// fields then rendered but were never read or saved (Phase 8a defect).
+function isAdminAssetPath(pathname = "") {
+  if (typeof pathname !== "string") return false;
+  return /\/(scripts\/admin(-auth-core)?\.js|styles\/admin\.css)$/i.test(
+    pathname
+  );
 }
 
 function isThemeStylePath(pathname = "") {
@@ -710,6 +722,20 @@ async function routeRequest(request, event) {
         fetchOptions: { cache: "no-store" },
         allowOpaque: false,
         allowCacheBustFallback: true,
+      },
+      event
+    );
+  }
+
+  if (isAdminAssetPath(url.pathname)) {
+    // Online: always the deployed copy. Offline: the last cached one.
+    return networkFirst(
+      request,
+      {
+        cacheName: CACHE_NAMES.assets,
+        timeoutMs: 16000,
+        fetchOptions: { cache: "no-cache" },
+        allowOpaque: false,
       },
       event
     );

@@ -41,7 +41,7 @@ than pages.
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
 | — | Interim hero copy (outside the phases) | **Done**, commit 5333446 (SW v37). See Visual Pass, COPY |
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. **After Phase 8** (owner, 2026-12-13): half-blocked on cake photography and the business facts |
-| 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | **Built, awaiting owner SQL run + test/commit** (SW v44). See 8a below |
+| 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b | Retire specials (migrate the 3 rows, drop `cta_label`, old-link redirects) | Not started |
 | 8c | Owner-editable site text (flash sale bar, deals switch, fact row) | Not started |
 
@@ -117,6 +117,32 @@ this file. No storage keys, no cart shape change, no RLS change.
   labels, featured inherits, PDP was/now/chip/notice; 390 light,
   Christmas, 1280 dark. Admin rounding checked in Node (same results).
   Admin form not exercised in a browser (needs a login; no live saves).
+- **Follow-up (owner report after deploy, SW v45).** "Original price" and
+  "Notice needed" didn't persist in the live admin. Diagnosis: the code was
+  right (Vercel served the 8a admin.js byte-for-byte; both columns exist,
+  checked read-only; a headless run of the committed admin.js with stubbed
+  network sends `original_price: 39, lead_time_days: 2` and reopening fills
+  39 and 2). The owner's console line numbers (saveMenuItem frame 5093,
+  fetchStorageJson 6438) match the **pre-8a admin.js** exactly: the
+  browser ran old JS with the new admin-panel.html. Cause: admin.js,
+  admin-auth-core.js and admin.css were served stale-while-revalidate,
+  while the admin page itself is network-first, so the first admin load
+  after a deploy paired new HTML with the previous script. Fix:
+  `isAdminAssetPath` in service-worker.js routes those three files
+  network-first (cache only as the offline fallback). Lesson: **any new
+  admin form field is invisible to an old admin.js; after an admin deploy,
+  confirm the console line numbers or Sources view show the new file.**
+  The Storage list 400s were the same staleness: the `prefix: ""` fix is
+  already in 29aa069; the stale script predates it. No change needed.
+- **Logo 404 (images/logo.webp), same follow-up.** Not a reference in the
+  repo: commit 56d01d6 moved logos to images/logos/, and browsers that ran
+  older code still hold `images/logo.webp` in the theme logo storage values
+  (`toke_bakes_global_theme_logo` / `toke_bakes_theme_logo`; keys
+  unchanged). `ThemeManager.fixLegacyLogoPath` maps the six known logo
+  files to images/logos/ in resolveLogoFile, updateThemeLogo, init and the
+  storage sync; the stored value heals on the next persisted apply.
+  Verified headless with the stale value seeded: old code requests
+  /images/logo.webp, new code doesn't (admin and index).
 
 ### 7. Phase 7: what was built (commit 4ac141e)
 Files: scripts/script.js, styles/product-card.css, styles/style.css,
@@ -1481,12 +1507,13 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v44** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v45** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
   v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
-  removed, v42 = Phase 6c, v43 = Phase 7, v44 = Phase 8a).
+  removed, v42 = Phase 6c, v43 = Phase 7, v44 = Phase 8a, v45 = admin assets
+  network-first + legacy logo path).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -1665,9 +1692,9 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v44 after Phase 8a) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v45 after the 8a follow-up) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the public scripts (admin.js and admin.css
-  are not precached since 6b; runtime-cached on the first admin visit) and the
+  are not precached since 6b; since v45 they, and admin-auth-core.js, are served network-first so a deploy never pairs new admin HTML with an old admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
 - One polling loop: update-sync's `get_update_signal` poll (35s, leader tab,
