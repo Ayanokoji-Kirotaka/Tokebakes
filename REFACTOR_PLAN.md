@@ -35,7 +35,7 @@ than pages.
 | 5 | Merchandising rows: related products + Specials row | **Done**, commit 027a01a (SW v35). See 5 below |
 | 6a | Efficiency: gates, skeletons, loaders | **Done**, commit cc70cd9 (SW v38). See 6a below |
 | 6b | Efficiency: admin CSS split + drop admin.js from precache | **Built, awaiting owner test/commit** (SW v40). See 6b below |
-| 6c | Efficiency: icons, images, polling, perf mode, final metrics | Not started |
+| 6c | Efficiency: icons, polling, image hints, srcset go/no-go, final metrics | **Built, awaiting owner test/commit** (SW v42). See 6c below |
 | 7 | Conversion details | Not started |
 | — | Decorative effects removed: scroll reveal, ripple, 3D tilt, cursor glow (outside the phases) | **Built, awaiting owner test** (SW v41). See "Decorative effects removed" below |
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
@@ -107,6 +107,114 @@ service-worker.js (v40 → v41), this file. No admin files, no HTML.
   blocks left (the pre-change tree shows 17/15/16/13 of them).
 - Phase 6c's "skip tilt, cursor glow, scroll reveal in conservative perf
   mode" item is superseded; only the hero scroll effect is left for it.
+
+### 6c. Phase 6c: what was built (awaiting owner test/commit)
+Files: index.html, product.html, order.html, privacy.html, terms-of-use.html,
+scripts/script.js, scripts/theme-manager.js, scripts/chat-widget.js (one
+attribute), styles/style.css, styles/product-card.css, service-worker.js
+(v41 → v42), this file. No admin files, no SQL, no storage keys.
+Owner scope change: the `shouldUseConservativePerfMode` gating was dropped
+(nothing left to gate after the effects removal); the hero scroll effect is
+unchanged.
+- **Font Awesome → SVG sprite (public pages).** Each of the 5 pages starts
+  `<body>` with the same `svg.tb-icon-sprite` (inline-hidden, outside the
+  SPA swap regions) holding 15 `<symbol id="tb-i-NAME">`: search, xmark,
+  cart, sun, moon, phone, instagram, tiktok (HTML) and warning, alert,
+  utensils, fire, whatsapp, link, download (JS). Path data is verbatim FA
+  Free 6.5.1 (CC BY 4.0, credited in the comment). The 3 cdnjs `<link>`s are
+  gone from those pages. Usage: `<svg class="tb-icon"><use href="#tb-i-x">`.
+  **A new icon needs a symbol added to all 5 pages identically.**
+  - CSS (style.css, before `.theme-toggle .icon`): `.tb-icon` is 1em tall,
+    `fill: currentColor`, `vertical-align: -0.125em`; width classes
+    `--w75 / --w875 / --w1125 / --w125` reproduce the FA glyph widths
+    (viewBox width / 512), so layout is unchanged. Rules that styled `i`
+    (phone link, empty states, PWA button, the special chip's flame flicker)
+    now target `.tb-icon`.
+  - script.js "ICONS": `tbIcon(name)` (createElementNS) and
+    `tbIconMarkup(name)` for the existing template strings; names are
+    literals, never data. `TB_ICON_WIDTH_CLASSES` maps the width class.
+  - The sun/moon keep classes `icon sun` / `icon moon`, so
+    `updateModeToggleUI` and the `.theme-toggle .moon` CSS work as before.
+  - Admin keeps FA (admin-panel.html untouched; theme-manager's admin-only
+    `status.innerHTML` FA icons untouched; `.theme-status i` stays).
+- **ThemeManager polling:** the 45s `setInterval` (and the
+  `themeAutoUpdateTimer` property) are gone. Theme changes arrive through the
+  update-sync handler (`registerRefreshHandler`, "theme"/"all"); the startup
+  check and the focus/visibilitychange re-checks stay.
+- **Image hints:** `getAdaptiveImageHints(index, { belowFold })`;
+  `renderProductCard(..., { belowFold })` and `renderProductCards(..., options)`
+  pass it through. `belowFold: true` for product rows (`fillProductRow`:
+  Specials row, PDP related/suggestions), the catalogue (`renderMenuItems`,
+  TBStorefront `reconcileCards`). Only the featured row keeps eager/high.
+  width/height added to the three images that lacked them (cart row 76×76,
+  configurator `#pc-image` 600×500 with `height: auto` added to its injected
+  rule, chat avatar 40×40); all three already had fixed CSS boxes.
+  - **Not changed:** `warmImagesFromItems` still preloads the first 6
+    catalogue images (and 8 featured) at auto priority right after render,
+    so the catalogue's first 6 images are still fetched on load; the hint
+    change removes their *high* priority, not the bytes. Dropping the
+    catalogue warm-up is a one-line follow-up if wanted.
+- **srcset: no-go.** Read-only production check (owner-approved,
+  2026-12-13): every `image` in menu_items (4), featured_items (3),
+  specials (3) and hero_carousel (3) is a repo path (`/images/menu/…`,
+  `/images/featured/…`, `/images/specials/…`, `/images/hero/…`) and none of
+  those folders exist. Nothing lives on Storage, so there is nothing to
+  transform. The render endpoint answered "Object not found" for a probe
+  path in every bucket, which says nothing about whether transforms are
+  enabled (Storage looks up the object first).
+- **Upload compression (admin.js `compressImage`, the only sizing lever):**
+  long edge capped at 1000px for every bucket, WebP q0.85. The quality
+  step-down only triggers above `STORAGE_LIMITS_KB` (menu/featured 2000,
+  specials/carousel 5000) measured against base64 length, so in practice it
+  never triggers. Run on 5 real cake photos (Wikimedia Commons, 3113–3500px)
+  with the exact algorithm in Chrome: 1000px q0.85 → 49 / 103 / 106 / 205 /
+  255 KB (every one at q0.85). The same photos at 800px q0.80 → 29–125 KB
+  (about half); at 600px q0.80 → 21–86 KB (about a third).
+  Assessment: a compact card is about 175 CSS px (350–525 device px at 2–3×)
+  with a 1:1 crop, so 1000px is about 2× what a card needs. But the same
+  file is the PDP main image (~360 CSS px wide on phones, ~1080 device px
+  at 3×), so 800px is the sensible floor for one-file-per-product. Hero
+  carousel images get the same 1000px cap but display full-width on desktop:
+  they are undersized there, not oversized. Also found: the "minimum 500px"
+  step sets width and height independently, so a wide photo is
+  **stretched** (3264×1305 → 1000×400 → forced to 1000×500).
+  Recommendation (admin change, owner decides, not built): per-bucket caps
+  (menu/featured/specials 800px q0.80; carousel ~1600–1920px q0.80), a real
+  byte target (~150 KB) measured on bytes not base64, and a proportional
+  minimum-size rule.
+- **Measured** (headless 390×844, mock Supabase, cdnjs and Google Fonts on the
+  real network, cold profile, 2 runs each):
+  | Page | Requests | Bytes (local uncompressed) | First card |
+  |---|---|---|---|
+  | index | 40 → 37-38 | 1,263 → 1,081-1,117 KB | 3.2-3.6 s → 2.1-2.6 s |
+  | product | 32 → 29-30 | 828 → 646-682 KB | 2.8 s → 1.8-2.5 s |
+  | order | 27 → 25 | 825 → 679 KB | (no cards) |
+  Real transfer removed per cold load: all.min.css 18.9 KB + fa-solid-900.woff2
+  156.5 KB (gzip/woff2), plus fa-brands-400.woff2 117.4 KB whenever the
+  footer icons render (it didn't load inside the headless window). Added:
+  the sprite, 8.4 KB raw / 3.5 KB gzipped per HTML page, plus ~1 KB gzipped
+  of JS/CSS. Net ≈ −171 KB per cold load (−288 KB with the brands font), and
+  one less render-blocking third-party stylesheet. The first-card times
+  include real cdnjs latency from this machine; treat them as direction,
+  not a benchmark.
+- Verified headless: header/footer/no-results/PDP share/order "no longer
+  available" at 390 and 1280, light/dark, Christmas and Halloween, all
+  pixel-equivalent to the pre-change screenshots (the no-results block sits
+  3px lower: inline-SVG baseline vs the font glyph's line box). Every
+  `use` resolves, no `i.fa*` left on public pages, 0 cdnjs requests, after
+  SPA hops index → product → order → privacy too. No 45000ms interval
+  registered; the theme sync handler is registered. Admin login screen still
+  loads FA (all.min.css + solid font), icons render, no errors.
+- Not done (outside the owner's 6c list): the dead `#loader img` selectors
+  in order/product/privacy/terms inline `#logo-critical` and theme-manager
+  ≈827; ThemeManager fetching the active theme twice at startup (init +
+  `checkForThemeUpdates`) and on both focus and visibilitychange.
+- Headless gotchas (harness): with `--virtual-time-budget`, programmatic
+  scrolling leaves the scrolled-to area unpainted in screenshots; hide the
+  sections above instead (`display:none`). CSS animations stay at frame 0,
+  so screenshots need `*{animation:none!important}`, not just the card one.
+  cdnjs does not host FA's SVG files; they are in the npm package
+  (`@fortawesome/fontawesome-free@6.5.1/svgs/…` on jsDelivr).
 
 ### 6b. Phase 6b: what was built (awaiting owner test/commit)
 Files: styles/admin.css (new), styles/style.css, admin-panel.html (one
@@ -793,8 +901,9 @@ same testing. Build them as one row helper.
   conditions in Phase 6; if either fails, skip srcset and say why.
 - Font Awesome → an inline SVG sprite on public pages, placed outside
   header/main/footer so SPA swaps keep it. The admin keeps FA.
-- In `shouldUseConservativePerfMode()`, skip the hero scroll effect. (Tilt,
-  cursor glow, scroll reveal and ripple were removed outright, SW v41.)
+- ~~In `shouldUseConservativePerfMode()`, skip the hero scroll effect.~~
+  Dropped by the owner in 6c (tilt, cursor glow, scroll reveal and ripple
+  were removed outright, SW v41; nothing left to gate).
 - Report requests, bytes and time to first card, before and after.
 
 **Phase 7: conversion**
@@ -1045,12 +1154,12 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v41** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v42** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
   v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
-  removed).
+  removed, v42 = Phase 6c).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -1229,14 +1338,14 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v41 after the effects removal) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v42 after Phase 6c) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the public scripts (admin.js and admin.css
   are not precached since 6b; runtime-cached on the first admin visit) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
-- Two polling loops: update-sync's `get_update_signal` poll (35s, leader tab,
-  with a cross-tab lock) and ThemeManager's (45s, in every tab). Phase 6
-  removes the latter.
+- One polling loop: update-sync's `get_update_signal` poll (35s, leader tab,
+  with a cross-tab lock). ThemeManager's 45s interval was removed in 6c;
+  theme changes reach every tab through update-sync.
 
 ### 6.8 Analytics
 `trackSiteEvent(name, options)` (≈866) and `trackCurrentPageView` (≈903) fire

@@ -27,7 +27,6 @@ const ThemeManager = {
   themeLoadingTimer: null,
   themeTransitionActivateTimer: null,
   themeTransitionCleanupTimer: null,
-  themeAutoUpdateTimer: null,
   themeVisibilityBound: false,
   systemModeMedia: null,
   systemModeHandler: null,
@@ -169,12 +168,8 @@ const ThemeManager = {
       });
     }
 
-    if (this.themeAutoUpdateTimer) {
-      clearInterval(this.themeAutoUpdateTimer);
-    }
-    this.themeAutoUpdateTimer = setInterval(() => {
-      this.checkForThemeUpdates(true).catch(() => {});
-    }, 45000);
+    // No polling timer (Phase 6c): update-sync's leader-tab poll delivers
+    // "theme" changes to every tab through the handler above.
   },
 
   async checkForThemeUpdates(force = false) {

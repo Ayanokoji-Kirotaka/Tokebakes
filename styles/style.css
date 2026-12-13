@@ -302,6 +302,36 @@ header {
     0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
+/* ---------- Icons (Phase 6c): inline SVG sprite, replaces Font Awesome ----------
+   <svg class="tb-icon"><use href="#tb-i-NAME"></use></svg>; the sprite sits at
+   the top of <body> on every public page. Sized like the old FA glyphs: 1em
+   tall, width = glyph width (viewBox width / 512). Colour follows the text. */
+.tb-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  fill: currentColor;
+  vertical-align: -0.125em;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.tb-icon--w75 {
+  width: 0.75em;
+}
+
+.tb-icon--w875 {
+  width: 0.875em;
+}
+
+.tb-icon--w1125 {
+  width: 1.125em;
+}
+
+.tb-icon--w125 {
+  width: 1.25em;
+}
+
 .theme-toggle .icon {
   transition: all 0.3s ease;
   display: inline-block;
@@ -1537,11 +1567,11 @@ header {
   color: #fff8f0;
 }
 
-.phone-link i {
+.phone-link .tb-icon {
   transition: all 0.3s ease;
 }
 
-.phone-link:hover i {
+.phone-link:hover .tb-icon {
   transform: scale(1.3) rotate(10deg);
 }
 
@@ -1954,7 +1984,7 @@ html {
   );
 }
 
-.empty-state i {
+.empty-state .tb-icon {
   font-size: 4rem;
   margin-bottom: 1.5rem;
   opacity: 0.5;
@@ -2279,7 +2309,7 @@ html.theme-transitioning.theme-transitioning-active::before {
   display: none !important;
 }
 
-.tb-pwa-install-btn i {
+.tb-pwa-install-btn .tb-icon {
   font-size: 0.85rem;
 }
 
@@ -4041,7 +4071,7 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   padding: 2rem 1.25rem 1.25rem;
 }
 
-.storefront-catalogue .storefront-empty i {
+.storefront-catalogue .storefront-empty .tb-icon {
   font-size: 2.2rem;
   margin-bottom: 0.75rem;
 }

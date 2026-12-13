@@ -340,7 +340,7 @@
         config.storeName
       )}" aria-hidden="true">
         <header class="tb-chat-widget-head">
-          <img src="${toSafeString(config.avatarUrl)}" class="tb-chat-widget-avatar" alt="${toSafeString(
+          <img src="${toSafeString(config.avatarUrl)}" class="tb-chat-widget-avatar" width="40" height="40" alt="${toSafeString(
             config.storeName
           )} logo" />
           <div>

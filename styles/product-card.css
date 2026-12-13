@@ -364,12 +364,12 @@
   line-height: 1;
 }
 
-.product-chip-icon i {
+.product-chip-icon .tb-icon {
   line-height: 1;
   font-size: 0.95em;
 }
 
-.product-chip--special .product-chip-icon i {
+.product-chip--special .product-chip-icon .tb-icon {
   animation: tbFlameFlicker 2.5s ease-in-out infinite;
 }
 
@@ -955,7 +955,7 @@ html:not([data-theme="dark"]) .product-card-snippet {
   .product-card:hover,
   .product-card:active,
   .product-card::before,
-  .product-chip--special .product-chip-icon i,
+  .product-chip--special .product-chip-icon .tb-icon,
   .product-card-media img,
   .product-card-media::after,
   .product-card-cta {

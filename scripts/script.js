@@ -390,7 +390,16 @@ function getAdaptiveFetchTimeoutMs(baseMs = SUPABASE_FETCH_TIMEOUT_MS) {
   return Math.round(base * multiplier);
 }
 
-function getAdaptiveImageHints(index = 0) {
+// Eager + high priority only for the first visible row. belowFold: the card
+// sits under the hero/first row (catalogue, Specials row, PDP rows), so it is
+// always lazy/auto and never competes with the hero or the PDP image.
+function getAdaptiveImageHints(index = 0, { belowFold = false } = {}) {
+  if (belowFold) {
+    return {
+      loading: "lazy",
+      fetchPriority: "auto",
+    };
+  }
   if (index === 0) {
     return {
       loading: "eager",
@@ -435,6 +444,45 @@ function bindRuntimePerfSignals() {
 }
 
 bindRuntimePerfSignals();
+
+// ================== ICONS ==================
+// Inline SVG sprite icons (Phase 6c, replaces Font Awesome). The sprite
+// (#tb-i-*) sits at the top of <body> on every public page, outside the SPA
+// swap regions. Width classes match the old FA glyph widths.
+const TB_ICON_WIDTH_CLASSES = {
+  xmark: "tb-icon--w75",
+  moon: "tb-icon--w75",
+  instagram: "tb-icon--w875",
+  tiktok: "tb-icon--w875",
+  utensils: "tb-icon--w875",
+  fire: "tb-icon--w875",
+  whatsapp: "tb-icon--w875",
+  cart: "tb-icon--w1125",
+  link: "tb-icon--w125",
+};
+
+function tbIconClassName(name, extraClass = "") {
+  return ["tb-icon", TB_ICON_WIDTH_CLASSES[name], extraClass]
+    .filter(Boolean)
+    .join(" ");
+}
+
+// name is always a literal from this file, never data.
+function tbIcon(name, extraClass = "") {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", tbIconClassName(name, extraClass));
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const use = document.createElementNS(ns, "use");
+  use.setAttribute("href", `#tb-i-${name}`);
+  svg.appendChild(use);
+  return svg;
+}
+
+function tbIconMarkup(name, extraClass = "") {
+  return `<svg class="${tbIconClassName(name, extraClass)}" aria-hidden="true" focusable="false"><use href="#tb-i-${name}"></use></svg>`;
+}
 
 // ================== DATA LOADING FUNCTIONS ==================
 
@@ -1562,9 +1610,7 @@ function showMenuErrorState(container) {
   if (!container) return;
   const box = document.createElement("div");
   box.className = "empty-state error";
-  const icon = document.createElement("i");
-  icon.className = "fas fa-exclamation-triangle";
-  icon.setAttribute("aria-hidden", "true");
+  const icon = tbIcon("warning");
   const title = document.createElement("p");
   title.textContent = "We couldn't load the menu.";
   const hint = document.createElement("p");
@@ -1589,7 +1635,7 @@ function showMenuEmptyState(container) {
   if (!container) return;
   container.innerHTML = `
     <div class="empty-state">
-      <i class="fas fa-utensils"></i>
+      ${tbIconMarkup("utensils")}
       <p>Our menu is being prepared.</p>
       <p class="small">Delicious items coming soon!</p>
     </div>
@@ -2190,7 +2236,7 @@ function showConfigError() {
     if (container) {
       container.innerHTML = `
         <div class="empty-state error">
-          <i class="fas fa-exclamation-triangle"></i>
+          ${tbIconMarkup("warning")}
           <p>We couldn't load this section.</p>
           <p class="small">Please refresh the page or try again later.</p>
         </div>
@@ -2315,7 +2361,12 @@ const PRODUCT_CARD_MODIFIERS = {
 //   menu      price; whole card opens the configurator (until the PDP exists)
 //   featured  price + link only when linked to a menu item; otherwise view-only
 //   specials  price, discount chip / SPECIAL badge, "Order now" button
-function renderProductCard(item, context = "specials", index = 0) {
+function renderProductCard(
+  item,
+  context = "specials",
+  index = 0,
+  { belowFold = false } = {},
+) {
   const contextKey = PRODUCT_CARD_MODIFIERS[toSafeString(context).toLowerCase()]
     ? toSafeString(context).toLowerCase()
     : "specials";
@@ -2330,7 +2381,7 @@ function renderProductCard(item, context = "specials", index = 0) {
   const showActionCta = isSpecialCard;
   const showPricing =
     contextKey !== "featured" || Boolean(normalizeItemId(linkedMenuId));
-  const imageHints = getAdaptiveImageHints(index);
+  const imageHints = getAdaptiveImageHints(index, { belowFold });
   const placeholder =
     PUBLIC_IMAGE_PLACEHOLDERS[contextKey] || PUBLIC_IMAGE_PLACEHOLDERS.specials;
   const discount = getComputedDiscount(item?.original_price, item?.price);
@@ -2403,10 +2454,7 @@ function renderProductCard(item, context = "specials", index = 0) {
     rightBadge.className = "product-chip product-chip--special";
     const iconSpan = document.createElement("span");
     iconSpan.className = "product-chip-icon";
-    const icon = document.createElement("i");
-    icon.className = "fa-solid fa-fire";
-    icon.setAttribute("aria-hidden", "true");
-    iconSpan.appendChild(icon);
+    iconSpan.appendChild(tbIcon("fire"));
     const textSpan = document.createElement("span");
     textSpan.className = "product-chip-text";
     textSpan.textContent = badgeText;
@@ -2494,10 +2542,10 @@ function renderProductCard(item, context = "specials", index = 0) {
   return card;
 }
 
-function renderProductCards(container, items, context) {
+function renderProductCards(container, items, context, options = {}) {
   const fragment = document.createDocumentFragment();
   items.forEach((item, index) => {
-    const card = renderProductCard(item, context, index);
+    const card = renderProductCard(item, context, index, options);
     fragment.appendChild(card);
   });
   container.replaceChildren(fragment);
@@ -2544,7 +2592,8 @@ function fillProductRow(section, items, context) {
     return;
   }
   section.dataset.rowSignature = signature;
-  renderProductCards(track, list, context);
+  // Rows sit below the first row on every page that has them.
+  renderProductCards(track, list, context, { belowFold: true });
   section.hidden = false;
 }
 
@@ -2615,7 +2664,7 @@ function renderMenuItems(container, items) {
     warmImagesFromItems(safeItems, 6);
     return;
   }
-  renderProductCards(container, safeItems, "menu");
+  renderProductCards(container, safeItems, "menu", { belowFold: true });
   warmImagesFromItems(safeItems, 14);
 }
 
@@ -2992,9 +3041,7 @@ window.TBStorefront = (function createStorefront() {
   function buildNoResults(query, specialsMatches = 0) {
     const box = document.createElement("div");
     box.className = "empty-state storefront-empty";
-    const icon = document.createElement("i");
-    icon.className = "fas fa-search";
-    icon.setAttribute("aria-hidden", "true");
+    const icon = tbIcon("search");
     const message = document.createElement("p");
     message.className = "storefront-empty-message";
     if (isSpecialsView()) {
@@ -3087,9 +3134,7 @@ window.TBStorefront = (function createStorefront() {
     link.href = `https://wa.me/${BUSINESS_PHONE_WAME}?text=${encodeURIComponent(
       message,
     )}`;
-    const icon = document.createElement("i");
-    icon.className = "fab fa-whatsapp";
-    icon.setAttribute("aria-hidden", "true");
+    const icon = tbIcon("whatsapp");
     const label = document.createElement("span");
     label.textContent = "Ask about a custom order";
     link.append(icon, label);
@@ -3226,7 +3271,8 @@ window.TBStorefront = (function createStorefront() {
       const key = cardKeyFor(row.item, seen);
       let card = cache.get(key);
       if (!card) {
-        card = renderProductCard(row.item, context, index);
+        // The catalogue sits below the hero, featured and Specials rows.
+        card = renderProductCard(row.item, context, index, { belowFold: true });
         cache.set(key, card);
       }
       applySnippet(card, row);
@@ -3263,9 +3309,7 @@ window.TBStorefront = (function createStorefront() {
     const box = document.createElement("div");
     if (status === "error") {
       box.className = "empty-state error storefront-empty";
-      const icon = document.createElement("i");
-      icon.className = "fas fa-exclamation-triangle";
-      icon.setAttribute("aria-hidden", "true");
+      const icon = tbIcon("warning");
       const message = document.createElement("p");
       message.className = "storefront-empty-message";
       message.textContent = "Specials couldn't load right now.";
@@ -4153,18 +4197,14 @@ window.TBProductPage = (function createProductPage() {
     )}`;
     whatsapp.target = "_blank";
     whatsapp.rel = "noopener noreferrer";
-    const waIcon = el("i", "fab fa-whatsapp");
-    waIcon.setAttribute("aria-hidden", "true");
-    whatsapp.appendChild(waIcon);
+    whatsapp.appendChild(tbIcon("whatsapp"));
     whatsapp.appendChild(el("span", "", "Share on WhatsApp"));
 
     const copy = el("button", "pdp-share-btn");
     copy.type = "button";
     copy.dataset.pdpCopy = "true";
     copy.dataset.shareUrl = shareUrl;
-    const copyIcon = el("i", "fas fa-link");
-    copyIcon.setAttribute("aria-hidden", "true");
-    copy.appendChild(copyIcon);
+    copy.appendChild(tbIcon("link"));
     copy.appendChild(el("span", "", "Copy link"));
 
     row.appendChild(whatsapp);
@@ -5381,6 +5421,7 @@ function ensureProductConfiguratorStyles() {
     }
     .pc-image-wrap img {
       width: 100%;
+      height: auto;
       border-radius: 16px;
       object-fit: cover;
       aspect-ratio: 1.2/1;
@@ -5605,7 +5646,7 @@ function buildConfiguratorMarkup(mode = "modal") {
       </div>
       <div class="pc-scroll">
         <div class="pc-image-wrap">
-          <img id="pc-image" data-pc="image" src="" alt="" loading="lazy" decoding="async" />
+          <img id="pc-image" data-pc="image" src="" alt="" width="600" height="500" loading="lazy" decoding="async" />
         </div>
         <h2 id="pc-title" class="pc-title" data-pc="title"></h2>
         <p id="pc-description" class="pc-description" data-pc="description"></p>
@@ -7013,7 +7054,7 @@ async function renderCartOnOrderPage(shouldValidate = true) {
           item.image ||
           "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iODAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0iI2ZmZTVjYyIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTIiIGZpbGw9IiMzMzMiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj5DYXJ0PC90ZXh0Pjwvc3ZnPg=="
         }"
-             alt="${escapeHtml(item.name)}" loading="lazy" />
+             alt="${escapeHtml(item.name)}" width="76" height="76" loading="lazy" decoding="async" />
         <div class="item-info">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <strong>${escapeHtml(item.name)}</strong>
@@ -7023,7 +7064,7 @@ async function renderCartOnOrderPage(shouldValidate = true) {
             isUnavailable
               ? `
             <div style="color:#dc3545;font-size:0.9rem;margin-top:4px;margin-bottom:8px;">
-              <i class="fas fa-exclamation-circle"></i> This item is no longer available
+              ${tbIconMarkup("alert")} This item is no longer available
             </div>
           `
               : ""
@@ -7295,7 +7336,7 @@ function ensurePwaInstallUi() {
     button.type = "button";
     button.setAttribute("aria-label", "Install app");
     button.innerHTML =
-      '<i class="fas fa-download" aria-hidden="true"></i><span class="tb-install-label">Install</span>';
+      `${tbIconMarkup("download")}<span class="tb-install-label">Install</span>`;
     document.body.appendChild(button);
   }
 
