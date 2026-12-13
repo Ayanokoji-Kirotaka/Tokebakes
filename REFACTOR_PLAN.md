@@ -37,6 +37,7 @@ than pages.
 | 6b | Efficiency: admin CSS split + drop admin.js from precache | **Built, awaiting owner test/commit** (SW v40). See 6b below |
 | 6c | Efficiency: icons, images, polling, perf mode, final metrics | Not started |
 | 7 | Conversion details | Not started |
+| — | Decorative effects removed: scroll reveal, ripple, 3D tilt, cursor glow (outside the phases) | **Built, awaiting owner test** (SW v41). See "Decorative effects removed" below |
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
 | — | Interim hero copy (outside the phases) | **Built, awaiting owner test/commit** (SW v37). See Visual Pass, COPY |
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. After Phase 7 |
@@ -62,6 +63,50 @@ links, so admin rules moved to admin.css may lose to it (check the link order
 on admin-panel.html before moving anything); 6c, theme-manager.js is also
 loaded by admin-panel.html; the srcset check needs a read request to
 production (ask first).
+
+### Decorative effects removed (outside the phases, SW v41)
+Owner decision: removed outright, not gated behind conservative perf mode.
+Files: scripts/script.js, styles/style.css, styles/product-card.css,
+service-worker.js (v40 → v41), this file. No admin files, no HTML.
+- **Removed:** `initRipple` (+ its boot call and `data-ripple` attributes,
+  `.ripple-effect`, `@keyframes enhancedRipple` / `themeRipple`); the 3D tilt
+  (`initModern3DInteractions`, `bindModern3DCard`, `#modern-3d-styles`,
+  `.interactive-3d` / `.is-interacting`); the scroll reveal
+  (`setupHomeScrollReveal`, its IntersectionObserver, the `.reveal` rules in
+  the injected block and in style.css); the cursor glow
+  (`markCursorGlowTargets`, `initCursorGlow`, the
+  `:where([data-cursor-glow="1"])` block, `.product-card[data-cursor-glow]
+  ::after` and the empty `.product-card::after`).
+- **Kept on purpose:** `#home-enhancement-styles` still injects the card
+  layout helpers that shared its block (`height:100%`,
+  `content-visibility`/`contain-intrinsic-size`, `overflow-wrap`, the mobile
+  2/3-line clamp with `!important` that the compact card relies on); only its
+  `.reveal` rules went. Ordinary `:hover`/`:focus-within` card lift, button
+  shine and simple transitions stay. The hero scroll effect and the
+  `tbCardEnter` entrance animation were not in scope and stay.
+- product-card.css: `--tb-card-pan-x/y` (written only by the tilt, default
+  `0px`) replaced by `0`, so `translate3d(0, 0, <z>)` renders exactly as
+  before for everyone not mid-tilt. `.is-interacting` dropped from the
+  `:is()`/`:not()` lists.
+- Cart badge (v39): `#site-header .cart-link { overflow: visible }` stays as
+  a guard (the badge sits outside the link box; the glow AND the ripple's
+  inline `overflow:hidden` both used to clip it). The `.cart-link::after`
+  `content:none` existed only for the glow halo and was removed.
+- **Live search finding:** every keyed-grid filter pass called
+  `schedulePostRenderEnhancements()` → `setupHomeScrollReveal()`, which
+  rebuilt the observer, reassigned every card's stagger `transitionDelay`,
+  removed `is-visible` from off-screen cards and faded re-inserted cards in
+  again (760 ms, blur). A likely contributor to the card flicker fixed in 4a.
+- Side effect: phones lose ~3px of empty space at the bottom of each card
+  (the empty `::after` was an in-flow flex item there; on desktop the glow
+  had made it absolute).
+- Verified headless (mock data): home 390/1280, light/dark, after typing in
+  the header search; product page; order page. Every formerly animated
+  element is at full opacity, unblurred and visible; no visible opacity-0
+  element in main; no reveal/3D/glow/ripple classes, attributes or style
+  blocks left (the pre-change tree shows 17/15/16/13 of them).
+- Phase 6c's "skip tilt, cursor glow, scroll reveal in conservative perf
+  mode" item is superseded; only the hero scroll effect is left for it.
 
 ### 6b. Phase 6b: what was built (awaiting owner test/commit)
 Files: styles/admin.css (new), styles/style.css, admin-panel.html (one
@@ -748,8 +793,8 @@ same testing. Build them as one row helper.
   conditions in Phase 6; if either fails, skip srcset and say why.
 - Font Awesome → an inline SVG sprite on public pages, placed outside
   header/main/footer so SPA swaps keep it. The admin keeps FA.
-- In `shouldUseConservativePerfMode()`, skip tilt, cursor glow, scroll
-  reveal and the hero scroll effect.
+- In `shouldUseConservativePerfMode()`, skip the hero scroll effect. (Tilt,
+  cursor glow, scroll reveal and ripple were removed outright, SW v41.)
 - Report requests, bytes and time to first card, before and after.
 
 **Phase 7: conversion**
@@ -1000,11 +1045,12 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v40** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v41** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
-  v39 = cart-badge clip fix, v40 = Phase 6b).
+  v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
+  removed).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -1170,9 +1216,10 @@ image files (section 7).
   (admin-panel.html only, linked after the inline theme script; see 6b).
   New admin rules go there, never in style.css. style.css still has many
   pre-existing hardcoded colours in old hero/featured rules. Don't add more.
-- A script-injected style block (≈6050) sets `content-visibility:auto` on
-  cards. `setupHomeScrollReveal` (≈6098) fades in `.menu-section`, `.featured`
-  and cards when they scroll into view.
+- A script-injected style block (`#home-enhancement-styles`) sets
+  `content-visibility:auto`, wrapping and the mobile line clamp on cards.
+  There is no scroll reveal any more (removed, SW v41): sections and cards
+  are visible from first paint.
 - Useful tokens: `--primary`, `--primary-strong`, `--primary-soft`,
   `--secondary`, `--text`, `--text-light`, `--background`, `--surface`,
   `--surface-2`, `--surface-secondary`, `--border`, `--shadow-sm|md|lg`,
@@ -1182,7 +1229,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v40 after Phase 6b) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v41 after the effects removal) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the public scripts (admin.js and admin.css
   are not precached since 6b; runtime-cached on the first admin visit) and the
   styles. Navigation is network-first (16s), with index.html as the offline

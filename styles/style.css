@@ -302,35 +302,6 @@ header {
     0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
-.theme-toggle .ripple-effect {
-  position: absolute;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgba(230, 122, 0, 0.4) 0%,
-    rgba(230, 122, 0, 0.2) 40%,
-    transparent 70%
-  );
-  transform: scale(0);
-  animation: themeRipple 0.6s ease-out;
-  pointer-events: none;
-  z-index: 1;
-}
-
-@keyframes themeRipple {
-  0% {
-    transform: scale(0);
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.7;
-  }
-  100% {
-    transform: scale(3);
-    opacity: 0;
-  }
-}
-
 .theme-toggle .icon {
   transition: all 0.3s ease;
   display: inline-block;
@@ -1405,35 +1376,6 @@ header {
   margin-top: 0.75rem;
   font-size: 0.82rem;
   color: var(--text-light);
-}
-
-/* ================== RIPPLE EFFECT ================== */
-.ripple-effect {
-  position: absolute;
-  border-radius: 50%;
-  transform: scale(0);
-  animation: enhancedRipple 1.05s ease-out;
-  background: radial-gradient(
-    circle,
-    rgba(255, 255, 255, 0.6) 0%,
-    rgba(255, 255, 255, 0) 70%
-  );
-  pointer-events: none;
-  will-change: transform, opacity;
-}
-
-@keyframes enhancedRipple {
-  0% {
-    transform: scale(0);
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.7;
-  }
-  100% {
-    transform: scale(4.5);
-    opacity: 0;
-  }
 }
 
 .btn,
@@ -3370,23 +3312,6 @@ body.spa-navigating button {
   );
 }
 
-/* ================== HOME SCROLL REVEAL ================== */
-.reveal {
-  opacity: 0;
-  transform: translateY(18px);
-  filter: blur(6px);
-  transition:
-    opacity 700ms ease,
-    transform 700ms cubic-bezier(0.2, 0.9, 0.3, 1),
-    filter 700ms ease;
-}
-
-.reveal.is-visible {
-  opacity: 1;
-  transform: translateY(0);
-  filter: none;
-}
-
 /* Reduced Motion Support */
 @media (prefers-reduced-motion: reduce) {
   * {
@@ -3407,13 +3332,6 @@ body.spa-navigating button {
 
   .loading-spinner {
     animation: spin 1.1s linear infinite !important;
-  }
-
-  .reveal {
-    opacity: 1;
-    transform: none;
-    filter: none;
-    transition: none;
   }
 
   ::-webkit-scrollbar,
@@ -3661,50 +3579,6 @@ main h2 {
   50% {
     transform: translateY(-1px) scale(1.08);
     filter: drop-shadow(0 0 6px rgba(255, 183, 69, 0.45));
-  }
-}
-
-/* Cursor-follow glow for interactive surfaces (desktop only, reduced-motion safe). */
-@media (hover: hover) and (pointer: fine) {
-  @media (prefers-reduced-motion: no-preference) {
-    :where([data-cursor-glow="1"]) {
-      position: relative;
-      overflow: hidden;
-      isolation: isolate;
-    }
-
-    :where([data-cursor-glow="1"])::after {
-      content: "";
-      position: absolute;
-      inset: -1px;
-      border-radius: inherit;
-      pointer-events: none;
-      opacity: 0;
-      z-index: 0;
-      background: radial-gradient(
-        170px circle at var(--tb-cursor-x, 50%) var(--tb-cursor-y, 50%),
-        rgba(255, 166, 82, 0.3),
-        rgba(255, 166, 82, 0.16) 36%,
-        transparent 74%
-      );
-      transition:
-        opacity var(--motion-medium) ease,
-        filter var(--motion-medium) ease;
-    }
-
-    :where(
-      [data-cursor-glow="1"]:hover,
-      [data-cursor-glow="1"]:focus-visible
-    )::after {
-      opacity: 1;
-    }
-
-    :where([data-cursor-glow="1"]) > * {
-      position: relative;
-      z-index: 1;
-    }
-
-    /* Allow glow even when older rules disabled ::after for some card variants. */
   }
 }
 
@@ -4836,8 +4710,9 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 
 /* Cart button: no ring or pill. The old .navbar a / .cart-link border
    overlapped the count badge and clipped the number. The badge sits outside
-   the link box (top/right -6px), so the link must never clip: the cursor
-   glow used to set overflow:hidden on it (mouse devices only). */
+   the link box (top/right -6px), so the link must never clip: keep
+   overflow:visible here (the removed cursor glow and click ripple both used
+   to force overflow:hidden on interactive elements). */
 #site-header .cart-link,
 #site-header .cart-link:hover,
 [data-theme="dark"] #site-header .cart-link {
@@ -4847,7 +4722,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   overflow: visible;
 }
 
-#site-header .cart-link::before,
-#site-header .cart-link::after {
+#site-header .cart-link::before {
   content: none;
 }

@@ -2350,7 +2350,6 @@ function renderProductCard(item, context = "specials", index = 0) {
   const card = document.createElement("article");
   card.className = `product-card ${PRODUCT_CARD_MODIFIERS[contextKey]}`;
   card.style.setProperty("--tb-stagger-index", String(index % 8));
-  card.dataset.ripple = "true";
   card.dataset.context = contextKey;
   card.dataset.id = itemId;
   card.dataset.item = titleText;
@@ -2484,7 +2483,6 @@ function renderProductCard(item, context = "specials", index = 0) {
     const cta = document.createElement("button");
     cta.type = "button";
     cta.className = "product-card-cta";
-    cta.dataset.ripple = "true";
     cta.dataset.orderDirect = "true";
     cta.textContent = ctaLabel;
     cta.setAttribute("aria-label", `Order ${titleText}`);
@@ -7066,268 +7064,16 @@ async function renderCartOnOrderPage(shouldValidate = true) {
   }
 }
 
-/* ================== RIPPLE EFFECT ================== */
-function initRipple(selector) {
-  document.addEventListener(
-    "pointerdown",
-    function (e) {
-      const el = e.target.closest(selector);
-      if (!el) return;
-      if (e.button && e.button !== 0) return;
-
-      const rect = el.getBoundingClientRect();
-      const ripple = document.createElement("span");
-      ripple.className = "ripple-effect";
-      const size = Math.max(rect.width, rect.height) * 1.4;
-      ripple.style.width = ripple.style.height = size + "px";
-      ripple.style.left = e.clientX - rect.left - size / 2 + "px";
-      ripple.style.top = e.clientY - rect.top - size / 2 + "px";
-
-      el.style.position = el.style.position || "relative";
-      el.style.overflow = "hidden";
-      el.appendChild(ripple);
-      setTimeout(() => ripple.remove(), 1050);
-    },
-    { passive: true },
-  );
-}
-
-/* ================== MODERN 3D INTERACTIONS ================== */
-const MODERN_3D_SELECTOR =
-  ".feature, .featured-card, .menu-item, .product-card, .specials-card";
-let modern3DResizeListenerBound = false;
-
-function ensureModern3DStyles() {
-  if (document.getElementById("modern-3d-styles")) return;
-
-  const style = document.createElement("style");
-  style.id = "modern-3d-styles";
-  style.textContent = `
-    @media (hover: hover) and (pointer: fine) {
-      .feature.interactive-3d,
-      .featured-card.interactive-3d,
-      .menu-item.interactive-3d,
-      .product-card.interactive-3d,
-      .specials-card.interactive-3d {
-        --tilt-x: 0deg;
-        --tilt-y: 0deg;
-        --lift-3d: -16px;
-        --zoom-3d: 1.04;
-        --tb-card-perspective: 1800px;
-        transform: perspective(var(--tb-card-perspective)) translate3d(0, 0, 0)
-          scale(1) rotateX(0deg) rotateY(0deg);
-        transform-style: preserve-3d;
-        will-change: transform, box-shadow, filter;
-        transition: transform 420ms cubic-bezier(0.18, 0.88, 0.28, 1),
-          box-shadow 360ms ease, filter 320ms ease;
-        backface-visibility: hidden;
-      }
-
-      .menu-item.interactive-3d {
-        --lift-3d: -13px;
-        --zoom-3d: 1.03;
-      }
-
-      .featured-card.interactive-3d,
-      .product-card.interactive-3d,
-      .specials-card.interactive-3d {
-        --lift-3d: -16px;
-        --zoom-3d: 1.04;
-      }
-
-      .feature.interactive-3d:hover,
-      .feature.interactive-3d.is-interacting,
-      .featured-card.interactive-3d:hover,
-      .featured-card.interactive-3d.is-interacting,
-      .menu-item.interactive-3d:hover,
-      .menu-item.interactive-3d.is-interacting,
-      .product-card.interactive-3d:hover,
-      .product-card.interactive-3d.is-interacting,
-      .specials-card.interactive-3d:hover,
-      .specials-card.interactive-3d.is-interacting {
-        transform: perspective(var(--tb-card-perspective))
-          translate3d(0, var(--lift-3d), 0) scale(var(--zoom-3d))
-          rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
-        box-shadow: 0 34px 78px rgba(20, 14, 10, 0.26);
-        filter: saturate(1.08) brightness(1.02);
-      }
-    }
-
-    @media (hover: none), (pointer: coarse) {
-      .feature:hover,
-      .featured-card:hover,
-      .menu-item:hover,
-      .product-card:hover,
-      .specials-card:hover {
-        transform: none !important;
-      }
-
-      .feature:hover::after,
-      .featured-card:hover::before,
-      .featured-card:hover .featured-card-glow,
-      .menu-item:hover img,
-      .product-card:hover img,
-      .specials-card:hover img {
-        transform: none !important;
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .interactive-3d,
-      .interactive-3d:hover,
-      .interactive-3d.is-interacting {
-        transform: none !important;
-        transition: none !important;
-      }
-    }
-  `;
-
-  document.head.appendChild(style);
-}
-
-function resetModern3DCard(card) {
-  card.classList.remove("is-interacting");
-  card.style.removeProperty("--tilt-x");
-  card.style.removeProperty("--tilt-y");
-  card.style.removeProperty("--tb-card-pan-x");
-  card.style.removeProperty("--tb-card-pan-y");
-}
-
-function bindModern3DCard(card) {
-  if (!card || card.dataset.modern3dBound === "true") return;
-  card.dataset.modern3dBound = "true";
-
-  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
-  let rafId = 0;
-  let pendingPoint = null;
-
-  const applyPointerTilt = () => {
-    rafId = 0;
-    if (!pendingPoint) return;
-
-    const rect = card.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-
-    const posX = clamp((pendingPoint.x - rect.left) / rect.width, 0, 1);
-    const posY = clamp((pendingPoint.y - rect.top) / rect.height, 0, 1);
-    const tiltY = (posX - 0.5) * 12;
-    const tiltX = (0.5 - posY) * 10;
-    const panX = (posX - 0.5) * 28;
-    const panY = (posY - 0.5) * 24;
-
-    card.style.setProperty("--tilt-x", `${tiltX.toFixed(2)}deg`);
-    card.style.setProperty("--tilt-y", `${tiltY.toFixed(2)}deg`);
-    card.style.setProperty("--tb-card-pan-x", `${panX.toFixed(2)}px`);
-    card.style.setProperty("--tb-card-pan-y", `${panY.toFixed(2)}px`);
-    card.classList.add("is-interacting");
-  };
-
-  const onPointerMove = (event) => {
-    if (!card.classList.contains("interactive-3d")) return;
-    if (event.pointerType === "touch") return;
-
-    pendingPoint = { x: event.clientX, y: event.clientY };
-    if (rafId) return;
-    rafId = requestAnimationFrame(applyPointerTilt);
-  };
-
-  const onPointerLeave = () => {
-    pendingPoint = null;
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
-    resetModern3DCard(card);
-  };
-
-  card.addEventListener("pointermove", onPointerMove, { passive: true });
-  card.addEventListener("pointerleave", onPointerLeave, { passive: true });
-  card.addEventListener("pointercancel", onPointerLeave, { passive: true });
-  card.addEventListener("touchstart", onPointerLeave, { passive: true });
-}
-
-function initModern3DInteractions() {
-  ensureModern3DStyles();
-
-  const profile = getRuntimePerfProfile();
-  const prefersReducedMotion =
-    window.matchMedia &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const canUseFinePointer =
-    window.matchMedia &&
-    window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-  const enable3D =
-    canUseFinePointer &&
-    !prefersReducedMotion &&
-    !shouldUseConservativePerfMode(profile);
-
-  document.querySelectorAll(MODERN_3D_SELECTOR).forEach((card) => {
-    bindModern3DCard(card);
-
-    if (enable3D) {
-      card.classList.add("interactive-3d");
-      return;
-    }
-
-    card.classList.remove("interactive-3d");
-    resetModern3DCard(card);
-  });
-
-  if (!modern3DResizeListenerBound) {
-    modern3DResizeListenerBound = true;
-    let resizeTimer = null;
-    window.addEventListener(
-      "resize",
-      () => {
-        if (resizeTimer) clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(initModern3DInteractions, 120);
-      },
-      { passive: true },
-    );
-  }
-}
-
 /* ================== HOME UX ENHANCEMENTS (HOME ONLY) ================== */
-let homeRevealObserver = null;
-
+// Layout helpers for cards (height, intrinsic size, wrapping, mobile line
+// clamp). The scroll reveal, ripple, 3D tilt and cursor glow that used to live
+// around here were removed on purpose (low-end phones); don't reintroduce them.
 function ensureHomeEnhancementStyles() {
   if (document.getElementById("home-enhancement-styles")) return;
 
   const style = document.createElement("style");
   style.id = "home-enhancement-styles";
   style.textContent = `
-    .reveal {
-      opacity: 0;
-      transform: translate3d(0, var(--tb-reveal-y, 22px), 0)
-        scale(var(--tb-reveal-scale, 0.985));
-      filter: blur(var(--tb-reveal-blur, 8px));
-      transition:
-        opacity 760ms ease,
-        transform 760ms cubic-bezier(0.2, 0.9, 0.3, 1),
-        filter 760ms ease;
-      will-change: opacity, transform, filter;
-    }
-    .reveal.reveal-lite {
-      --tb-reveal-y: 16px;
-      --tb-reveal-scale: 0.992;
-      --tb-reveal-blur: 0px;
-      transition:
-        opacity 620ms ease,
-        transform 620ms cubic-bezier(0.2, 0.9, 0.3, 1);
-    }
-    .reveal.is-visible {
-      opacity: 1;
-      transform: translate3d(0, 0, 0) scale(1);
-      filter: none;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .reveal {
-        opacity: 1;
-        transform: none;
-        filter: none;
-        transition: none;
-      }
-    }
     .featured-card,
     .menu-item,
     .cms-menu-item,
@@ -7387,212 +7133,8 @@ function isHomePageRuntime() {
   );
 }
 
-function setupHomeScrollReveal() {
-  const selectors = [
-    ".about-preview",
-    ".about-features .feature",
-    ".featured",
-    ".menu-section",
-    ".specials-section",
-    ".cart-section",
-    "#featured-container .product-card",
-    "#menu-container .product-card",
-    "#specials-container .product-card",
-  ];
-  const targets = Array.from(
-    new Set(
-      selectors.flatMap((selector) =>
-        Array.from(document.querySelectorAll(selector)),
-      ),
-    ),
-  ).filter(Boolean);
-
-  // Cleanup if no targets
-  if (targets.length === 0) {
-    if (homeRevealObserver) {
-      homeRevealObserver.disconnect();
-      homeRevealObserver = null;
-    }
-    document.querySelectorAll("[data-reveal='true']").forEach((el) => {
-      el.removeAttribute("data-reveal");
-      el.classList.remove("reveal", "is-visible");
-      el.classList.remove("reveal-lite");
-      el.style.transitionDelay = "";
-    });
-    return;
-  }
-
-  const profile = getRuntimePerfProfile();
-  const prefersReducedMotion = Boolean(profile?.prefersReducedMotion);
-  const liteMotion = shouldUseConservativePerfMode(profile);
-
-  if (prefersReducedMotion || !("IntersectionObserver" in window)) {
-    if (homeRevealObserver) {
-      homeRevealObserver.disconnect();
-      homeRevealObserver = null;
-    }
-    targets.forEach((el) => {
-      el.classList.add("reveal", "is-visible");
-      if (liteMotion) {
-        el.classList.add("reveal-lite");
-      } else {
-        el.classList.remove("reveal-lite");
-      }
-      el.style.transitionDelay = "";
-    });
-    return;
-  }
-
-  // Disconnect old observer to avoid memory leaks and double observations
-  if (homeRevealObserver) {
-    homeRevealObserver.disconnect();
-  }
-
-  homeRevealObserver = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add("is-visible");
-          return;
-        }
-        entry.target.classList.remove("is-visible");
-      });
-    },
-    {
-      threshold: 0.12,
-      rootMargin: "0px 0px -8% 0px",
-    },
-  );
-
-  targets.forEach((el, idx) => {
-    if (el.getAttribute("data-reveal") !== "true") {
-      el.setAttribute("data-reveal", "true");
-      el.classList.add("reveal");
-    }
-
-    if (liteMotion) {
-      el.classList.add("reveal-lite");
-    } else {
-      el.classList.remove("reveal-lite");
-    }
-
-    el.style.transitionDelay = `${Math.min(idx % 6, 4) * 45}ms`;
-
-    const rect = el.getBoundingClientRect();
-    const isInViewport = rect.top < window.innerHeight && rect.bottom > 0;
-
-    if (isInViewport) {
-      requestAnimationFrame(() => {
-        el.classList.add("is-visible");
-      });
-    } else {
-      el.classList.remove("is-visible");
-    }
-
-    if (!homeRevealObserver) {
-      return;
-    }
-
-    if (!el.dataset.revealObserved) {
-      el.dataset.revealObserved = "true";
-      homeRevealObserver.observe(el);
-      return;
-    }
-
-    homeRevealObserver.observe(el);
-  });
-}
-
 function refreshHomeEnhancements() {
   ensureHomeEnhancementStyles();
-  setupHomeScrollReveal();
-  markCursorGlowTargets();
-  initCursorGlow();
-}
-
-let cursorGlowBound = false;
-let cursorGlowRaf = 0;
-let cursorGlowPendingEvent = null;
-let cursorGlowActiveEl = null;
-let cursorGlowLastX = -1;
-let cursorGlowLastY = -1;
-
-function shouldEnableCursorGlow() {
-  if (!window.matchMedia) return false;
-  const finePointer = window.matchMedia(
-    "(hover: hover) and (pointer: fine)",
-  ).matches;
-  const reducedMotion = window.matchMedia(
-    "(prefers-reduced-motion: reduce)",
-  ).matches;
-  return Boolean(finePointer && !reducedMotion);
-}
-
-function markCursorGlowTargets(root = document) {
-  if (!root || typeof root.querySelectorAll !== "function") return;
-  const selectors = [
-    ".product-card",
-    ".btn",
-    ".btn-secondary",
-    ".btn-admin",
-    // Not .cart-link: the glow sets overflow:hidden, which clips the count
-    // badge, and its hover halo reads as a ring around the icon.
-    ".theme-toggle",
-    ".carousel-nav button",
-  ];
-
-  root.querySelectorAll(selectors.join(",")).forEach((el) => {
-    if (!(el instanceof HTMLElement)) return;
-    el.setAttribute("data-cursor-glow", "1");
-  });
-}
-
-function initCursorGlow() {
-  if (cursorGlowBound) return;
-  cursorGlowBound = true;
-  if (!shouldEnableCursorGlow()) return;
-
-  const applyGlow = () => {
-    cursorGlowRaf = 0;
-    const event = cursorGlowPendingEvent;
-    if (!event || !(event.target instanceof Element)) return;
-
-    const target = event.target.closest("[data-cursor-glow='1']");
-    if (!(target instanceof HTMLElement)) return;
-
-    const rect = target.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-
-    const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
-    const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
-    const rx = Math.round(x);
-    const ry = Math.round(y);
-
-    if (
-      target === cursorGlowActiveEl &&
-      rx === cursorGlowLastX &&
-      ry === cursorGlowLastY
-    ) {
-      return;
-    }
-
-    cursorGlowActiveEl = target;
-    cursorGlowLastX = rx;
-    cursorGlowLastY = ry;
-    target.style.setProperty("--tb-cursor-x", `${rx}px`);
-    target.style.setProperty("--tb-cursor-y", `${ry}px`);
-  };
-
-  window.addEventListener(
-    "pointermove",
-    (event) => {
-      cursorGlowPendingEvent = event;
-      if (!cursorGlowRaf) {
-        cursorGlowRaf = requestAnimationFrame(applyGlow);
-      }
-    },
-    { passive: true },
-  );
 }
 
 let homeScrollEffectRaf = 0;
@@ -7671,45 +7213,16 @@ function initHomeScrollEffect() {
 }
 
 let postRenderEnhanceRaf = 0;
-let postRenderEnhanceIdle = null;
 function schedulePostRenderEnhancements() {
   if (postRenderEnhanceRaf) {
     cancelAnimationFrame(postRenderEnhanceRaf);
     postRenderEnhanceRaf = 0;
   }
 
-  if (postRenderEnhanceIdle !== null) {
-    if (typeof window.cancelIdleCallback === "function") {
-      window.cancelIdleCallback(postRenderEnhanceIdle);
-    } else {
-      clearTimeout(postRenderEnhanceIdle);
-    }
-    postRenderEnhanceIdle = null;
-  }
-
   postRenderEnhanceRaf = requestAnimationFrame(() => {
     postRenderEnhanceRaf = 0;
     refreshHomeEnhancements();
     initHomeScrollEffect();
-
-    const run3D = () => {
-      postRenderEnhanceIdle = null;
-      initModern3DInteractions();
-    };
-
-    if (shouldUseConservativePerfMode()) {
-      run3D();
-      return;
-    }
-
-    if (typeof window.requestIdleCallback === "function") {
-      postRenderEnhanceIdle = window.requestIdleCallback(run3D, {
-        timeout: 260,
-      });
-      return;
-    }
-
-    postRenderEnhanceIdle = setTimeout(run3D, 48);
   });
 }
 
@@ -8063,11 +7576,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   initProductCardLinkInteractions();
   initOrderFunctionality();
   initPwaInstallUi();
-
-  // Initialize ripple - EXACT WORKING SELECTOR
-  initRipple(
-    ".btn, .qty-btn, .order-option-btn, .remove-item, .theme-toggle, .menu-item, .featured-card, .product-card, .specials-card, .carousel-dot, .carousel-prev, .carousel-next, .pc-action-btn, .pc-qty-btn, .featured-item, .item-card, [data-ripple]",
-  );
 
   // STEP 4: Load dynamic content (this will use cache first)
   try {
