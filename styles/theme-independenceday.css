@@ -48,8 +48,6 @@
   --tb-card-accent-featured-strong: var(--primary);
   --tb-card-accent-menu: var(--primary);
   --tb-card-accent-menu-strong: var(--primary-strong);
-  --tb-card-accent-special: var(--primary-strong);
-  --tb-card-accent-special-strong: var(--primary);
   --tb-card-shell-start: var(--surface);
   --tb-card-shell-end: var(--surface-2);
   --tb-card-ink: var(--text);

@@ -1,4 +1,4 @@
-const SW_VERSION = "v46";
+const SW_VERSION = "v47";
 const CACHE_PREFIX = "toke-bakes";
 const CACHE_NAMES = {
   precache: `${CACHE_PREFIX}-precache-${SW_VERSION}`,
@@ -24,6 +24,11 @@ const CACHE_LIMITS = {
 
 const PRECACHE_URLS = [
   "index.html",
+  // menu.html and specials.html are redirect stubs for old links, kept here
+  // on purpose (8b-2b): offline, the stub still forwards to index.html, which
+  // is precached. Without them the offline fallback would serve index.html at
+  // /specials.html, where loadDynamicContent finds no loader and the shop
+  // stays empty.
   "menu.html",
   "specials.html",
   "product.html",

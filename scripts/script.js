@@ -514,7 +514,6 @@ let cachedMenuOptionMap = new Map();
 let menuOptionsCacheTimestamp = 0;
 let inFlightMenuOptionRequest = null;
 let renderedMenuItemLookup = new Map();
-let renderedFeaturedItemLookup = new Map();
 const MAX_WARMED_IMAGE_ENTRIES = 120;
 const warmedImageSources = new Set();
 const renderedSignaturesByContext = new Map();
@@ -2034,7 +2033,6 @@ function clearContentCaches() {
   menuOptionsCacheTimestamp = 0;
   inFlightMenuOptionRequest = null;
   renderedMenuItemLookup = new Map();
-  renderedFeaturedItemLookup = new Map();
 
   if (dataCache && dataCache.clear) {
     dataCache.clear();
@@ -2598,11 +2596,6 @@ function renderFeaturedItems(container, items, menuItems) {
   if (shouldSkipRenderForSignature(container, "featured", signature)) {
     return;
   }
-  renderedFeaturedItemLookup = new Map();
-  safeItems.forEach((item) => {
-    const itemId = normalizeItemId(item.id);
-    if (itemId) renderedFeaturedItemLookup.set(itemId, item);
-  });
   renderProductCards(container, safeItems, "featured");
   warmImagesFromItems(safeItems, 8);
 }
@@ -6914,13 +6907,11 @@ function ensureHomeEnhancementStyles() {
     .menu-item,
     .cms-menu-item,
     .product-card,
-    .specials-card,
     .item-card {
       height: 100%;
     }
     #featured-container .product-card,
-    #menu-container .product-card,
-    #specials-container .product-card {
+    #menu-container .product-card {
       content-visibility: auto;
       contain-intrinsic-size: 360px 420px;
     }

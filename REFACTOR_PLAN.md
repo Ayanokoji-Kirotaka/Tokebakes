@@ -44,7 +44,7 @@ than pages.
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | Built, awaiting owner SQL run + test/commit (SW v46). See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | Built, awaiting owner test/commit + preflight run (no SW bump: no precached file changed). See 8b-2a below |
-| 8b-2b | Storefront dead code left by 8b-1, menu.html/specials.html precache review, specials.html copy | Not started. See "8b-2b: to do" below |
+| 8b-2b | Storefront dead code left by 8b-1, menu.html/specials.html precache review, specials.html copy | Built, awaiting owner test/commit (SW v47). See 8b-2b below |
 | 8b-2c | Owner-run SQL dropping `specials` (backup first), written from the preflight results | Not started. See "8b-2c: to do" below |
 | 8c | Owner-editable site text (flash sale bar, deals switch, fact row) | Not started |
 
@@ -240,22 +240,59 @@ written to production.
     10. menu_items whose image uses the specials bucket.
   - Query B prints the full definition of each matching function.
   - Run them separately: the SQL editor only shows the last result.
-  - Reviewed for SELECT-only, not executed (no local Postgres).
+  - Reviewed for SELECT-only, not executed ### 8b-2b. Phase 8b-2b: what was built (awaiting owner test/commit)
+Files: styles/style.css, the 5 seasonal theme files, scripts/script.js,
+specials.html, service-worker.js (v46 → v47), this file. **No admin file
+touched** (none used any removed selector or token). No storage key, cart
+shape, RLS or sync change. Nothing written to production.
+- **style.css (−96 lines, deletions only):**
+  - Every `#specials-container`, `.specials-section` and `.specials-grid`
+    selector is gone (nothing renders them). Rules where specials was the
+    only selector were deleted whole; in mixed lists only that entry went.
+  - `[data-specials-auto-badge-row]` and the default
+    `--tb-card-accent-special*` tokens are gone too.
+  - The duplicated `[data-loading]` skeleton groups stay duplicated
+    (out of scope).
+- **Theme files:** the two `--tb-card-accent-special*` lines in each.
+  Nothing read them.
+- **script.js:**
+  - `renderedFeaturedItemLookup` deleted (declaration, reset, write; it
+    was never read).
+  - `.specials-card` and `#specials-container .product-card` removed from
+    the injected `#home-enhancement-styles`.
+- **Kept on purpose:** `CONTENT_CONTAINER_IDS` and spa-manager.js
+  `primeCmsLoadingState` still list `specials-container` (harmless;
+  spa-manager stays out of the diff). `SPECIALS_CACHE_KEY`, the "specials"
+  sync type and `?view=specials` stay (hard constraints).
+- **Precache review:** menu.html and specials.html **stay** in
+  PRECACHE_URLS, with a comment saying why. Offline, the precached stub
+  still forwards to the precached index.html. Without it, the navigation
+  fallback serves index.html *at* `/specials.html`, where
+  `loadDynamicContent` has no matching loader and the shop stays empty.
+- **specials.html:**
+  - The comment now describes the Deals chip, and `og:description` reads
+    "Discounted Toke Bakes cakes and treats…".
+  - Beyond the to-do: `<title>` / `og:title` are "Deals | Toke Bakes" and
+    the body text says "deals", because link previews show it.
+  - The redirect script and the URLs are unchanged.
+- **Verified headless** (mock Supabase, section 8):
+  - the 390 grid has 4 cards and the chips All/Deals/Cakes/Cupcakes/Desserts;
+    the Deals click gives 2 deals;
+  - cold `?view=specials` at 1280 lands on Deals;
+  - cold `specials.html?q=brownie` → `index.html?q=brownie&view=specials`
+    (1 deal);
+  - an SPA card click → PDP;
+  - no request to `/rest/v1/specials`.
+  - Computed styles of every header/main element are identical to HEAD at
+    390 light, 1280 dark, 390 Christmas, 1280 dark Halloween and 390 dark
+    Ramadan. The same-run pairs matched exactly; one apparent difference
+    was run-to-run `content-visibility` timing, which also showed up
+    between two HEAD runs.
+  - Headless gotcha: after SPA → PDP → `history.back()`, the grid is still
+    empty within the virtual-time budget on **both HEAD and this tree**.
+    It's a headless timing artefact; check Back manually.
 
-### 8b-2b: to do (not started)
-- Dead code left by 8b-1:
-  - in style.css: the legacy `#specials-container` / `.specials-section`
-    blocks and `[data-specials-auto-badge-row]` (moved here from 8b-2a);
-  - the `--tb-card-accent-special*` tokens in style.css and the 5 theme
-    files;
-  - script.js's injected `#specials-container` / `.specials-card` rules.
-- `CONTENT_CONTAINER_IDS` and SPAManager `primeCmsLoadingState` still list
-  `specials-container` (harmless).
-- `renderedFeaturedItemLookup` is now written but never read.
-- Revisit `menu.html` / `specials.html` in PRECACHE_URLS (owner: 8b-2).
-- specials.html's comment and og:description still talk about a
-  "Specials" chip and specials; they should say Deals.
-- Needs a SW bump (style.css, theme files, script.js are precached).
+t.js are precached).
 
 ### 8b-2c: to do (not started; needs the preflight results)
 1. **Owner backs up first (owner, 2026-12-13).** The DROP is irreversible
@@ -1811,14 +1848,14 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v46** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v47** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
   v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
   removed, v42 = Phase 6c, v43 = Phase 7, v44 = Phase 8a, v45 = admin assets
   network-first + legacy logo path, v46 = Phase 8b-1 + admin-panel.html out
-  of precache).
+  of precache, v47 = Phase 8b-2b).
   Always read line 1 of service-worker.js before bumping.
 - **No surface holds its own product list** (owner, 2026-12-13). A row,
   section, sale or any other grouping on the storefront is a VIEW over
@@ -1903,7 +1940,8 @@ image files (section 7).
   requests.
 - `CONTENT_CONTAINER_IDS` (≈453) and SPAManager `primeCmsLoadingState`
   (spa-manager.js ≈166) hardcode the container ids `featured-container`,
-  `menu-container` and `specials-container`. Reusing `#menu-container` on
+  `menu-container` and `specials-container` (the last is dead since 8b-1,
+  kept on purpose in 8b-2b as harmless). Reusing `#menu-container` on
   index is why the update-sync refresh and the configurator work there for
   free.
 - `WebsiteAutoUpdater.refreshAffectedContent` / `runContentRefresh` (≈204)
@@ -2007,7 +2045,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v46 after 8b-1) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v47 after 8b-2b) of service-worker.js. PRECACHE_URLS covers the
   public pages (not admin-panel.html since v46), the public scripts (admin.js and admin.css
   are not precached since 6b; since v45 they, and admin-auth-core.js, are served network-first so a deploy never pairs new admin HTML with an old admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
