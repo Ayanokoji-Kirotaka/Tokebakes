@@ -64,9 +64,10 @@ const ThemeManager = {
       localStorage.setItem(THEME_STORAGE_KEYS.globalCss, savedTheme);
     }
     const savedLogo =
-      localStorage.getItem(THEME_STORAGE_KEYS.globalLogo) ||
-      localStorage.getItem(THEME_STORAGE_KEYS.legacyLogo) ||
-      this.getLogoForTheme(savedTheme);
+      this.fixLegacyLogoPath(
+        localStorage.getItem(THEME_STORAGE_KEYS.globalLogo) ||
+          localStorage.getItem(THEME_STORAGE_KEYS.legacyLogo)
+      ) || this.getLogoForTheme(savedTheme);
 
     this.currentTheme = savedTheme;
     this.currentMode = savedMode;
@@ -220,9 +221,11 @@ const ThemeManager = {
           ) || "styles/style.css"
         );
         const newLogo =
-          this.normalizeAssetPath(
-            localStorage.getItem(THEME_STORAGE_KEYS.globalLogo) ||
-              localStorage.getItem(THEME_STORAGE_KEYS.legacyLogo)
+          this.fixLegacyLogoPath(
+            this.normalizeAssetPath(
+              localStorage.getItem(THEME_STORAGE_KEYS.globalLogo) ||
+                localStorage.getItem(THEME_STORAGE_KEYS.legacyLogo)
+            )
           ) || this.getLogoForTheme(newTheme);
 
         localStorage.setItem(THEME_STORAGE_KEYS.localCheck, String(lastUpdate));
@@ -807,7 +810,9 @@ const ThemeManager = {
   },
 
   resolveLogoFile(cssFile, logoFile) {
-    const cleanedLogo = this.normalizeAssetPath(logoFile);
+    const cleanedLogo = this.fixLegacyLogoPath(
+      this.normalizeAssetPath(logoFile)
+    );
     if (cleanedLogo) {
       return cleanedLogo;
     }
@@ -815,7 +820,9 @@ const ThemeManager = {
   },
 
   updateThemeLogo(logoFile) {
-    const normalizedLogo = this.normalizeAssetPath(logoFile);
+    const normalizedLogo = this.fixLegacyLogoPath(
+      this.normalizeAssetPath(logoFile)
+    );
     if (!normalizedLogo) return;
     const fallbackLogo = this.normalizeAssetPath("images/logos/logo.webp") || "images/logos/logo.webp";
     const logoTargets = document.querySelectorAll(
@@ -1401,6 +1408,28 @@ const ThemeManager = {
 
     // Otherwise return as-is
     return cssFile;
+  },
+
+  // Logos moved from images/ to images/logos/ (commit 56d01d6). Browsers that
+  // ran older code still hold "images/logo.webp" etc. in the theme logo
+  // storage values (keys unchanged), and that path 404s. Map the known files
+  // to their current folder; anything else is returned untouched.
+  fixLegacyLogoPath(logoFile) {
+    if (!logoFile) return logoFile;
+    const match = /^(\/?)images\/([a-z0-9-]+\.(?:webp|jpg|png))(\?.*)?$/i.exec(
+      logoFile
+    );
+    if (!match) return logoFile;
+    const knownLogos = [
+      "logo.webp",
+      "valantine-logo.webp",
+      "ramadan-logo.webp",
+      "halloween-logo.webp",
+      "independence-day-logo.webp",
+      "christmas-logo.webp",
+    ];
+    if (!knownLogos.includes(match[2].toLowerCase())) return logoFile;
+    return `${match[1]}images/logos/${match[2]}${match[3] || ""}`;
   },
 };
 
