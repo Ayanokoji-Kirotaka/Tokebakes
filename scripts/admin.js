@@ -261,6 +261,9 @@ function getExistingImageUrlForItem(itemType, id) {
 const STORAGE_BUCKETS = {
   featured: "featured-items",
   menu: "menu-items",
+  // The specials table is retired (Phase 8b) and has no admin tab, but this
+  // bucket still holds the images of the specials migrated into menu_items,
+  // so storage usage keeps counting it.
   specials: "specials",
   carousel: "hero-carousel",
 };
@@ -268,7 +271,6 @@ const STORAGE_BUCKETS = {
 const STORAGE_LIMITS_KB = {
   featured: 2000,
   menu: 2000,
-  specials: 5000,
   carousel: 5000,
 };
 
@@ -277,11 +279,10 @@ const BYTES_PER_MB = 1024 * 1024;
 const STORAGE_CAPACITY_BYTES = STORAGE_CAPACITY_MB * BYTES_PER_MB;
 const STORAGE_LIST_PAGE_SIZE = 100;
 
-const ITEM_TYPES = ["featured", "menu", "specials", "carousel"];
+const ITEM_TYPES = ["featured", "menu", "carousel"];
 const DISPLAY_ORDER_MANAGED_TYPES = new Set([
   "featured",
   "menu",
-  "specials",
   "carousel",
 ]);
 const itemStateCache = ITEM_TYPES.reduce((acc, type) => {
@@ -297,7 +298,6 @@ const PRODUCT_OPTION_ENDPOINTS = {
     window.API_ENDPOINTS?.MENU_OPTION_VALUES ||
     "/rest/v1/product_option_values",
 };
-const SPECIALS_ENDPOINT = window.API_ENDPOINTS?.SPECIALS || "/rest/v1/specials";
 const STATS_ENDPOINTS = {
   counts: "/rest/v1/rpc/get_site_stats_counts",
   daily: "/rest/v1/rpc/get_site_stats_daily",
@@ -1097,7 +1097,6 @@ function getEndpointForType(itemType) {
   const endpoints = {
     featured: API_ENDPOINTS.FEATURED,
     menu: API_ENDPOINTS.MENU,
-    specials: SPECIALS_ENDPOINT,
     carousel: API_ENDPOINTS.CAROUSEL,
   };
   return endpoints[itemType] || null;
@@ -1107,7 +1106,6 @@ function getBucketForType(itemType) {
   const buckets = {
     featured: STORAGE_BUCKETS.featured,
     menu: STORAGE_BUCKETS.menu,
-    specials: STORAGE_BUCKETS.specials,
     carousel: STORAGE_BUCKETS.carousel,
   };
   return buckets[itemType] || null;
@@ -1159,12 +1157,6 @@ async function loadAdminTabData(tabId, force = false) {
     return;
   }
 
-  if (tabId === "specials") {
-    await renderSpecialsItems();
-    loadedAdminTabs.add(tabId);
-    return;
-  }
-
   if (tabId === "carousel") {
     await renderCarouselItems();
     loadedAdminTabs.add(tabId);
@@ -1186,7 +1178,6 @@ function preloadAdminTabsInBackground() {
   const run = () => {
     Promise.allSettled([
       loadAdminTabData("menu"),
-      loadAdminTabData("specials"),
       loadAdminTabData("carousel"),
     ]).catch(() => {});
   };
@@ -1242,7 +1233,6 @@ function renderStatsCountsRow(row = {}) {
     "stat-menu-items-total": "menu_items_total",
     "stat-menu-items-active": "menu_items_active",
     "stat-featured-items-total": "featured_items_total",
-    "stat-specials-items-total": "specials_items_total",
     "stat-carousel-items-total": "carousel_items_total",
     "stat-option-groups-total": "option_groups_total",
     "stat-option-values-total": "option_values_total",
@@ -1438,9 +1428,6 @@ async function refreshAdminUiFromSync(changeType = "all", payload = {}) {
     if (normalizedType === "menu") {
       if (activeTab === "menu") tasks.push(renderMenuItems(true));
       tasks.push(populateFeaturedMenuSelect(null, true));
-    }
-    if (normalizedType === "specials" && activeTab === "specials") {
-      tasks.push(renderSpecialsItems(true));
     }
     if (normalizedType === "carousel" && activeTab === "carousel") {
       tasks.push(renderCarouselItems(true));
@@ -1884,8 +1871,8 @@ async function loadDebugStatePanel(countsRow = {}) {
       signalUpdatedAt;
     const metricsRows = [
       {
-        label: "Menu/Specials/Carousel totals",
-        value: `${countsRow?.menu_items_total || 0} / ${countsRow?.specials_items_total || 0} / ${
+        label: "Menu/Carousel totals",
+        value: `${countsRow?.menu_items_total || 0} / ${
           countsRow?.carousel_items_total || 0
         }`,
       },
@@ -1904,10 +1891,8 @@ async function loadDebugStatePanel(countsRow = {}) {
         )}`,
       },
       {
-        label: "Specials/Carousel updated",
-        value: `${formatDebugDate(stateSnapshot?.specials_last_updated_at)} / ${formatDebugDate(
-          stateSnapshot?.carousel_last_updated_at,
-        )}`,
+        label: "Carousel updated",
+        value: formatDebugDate(stateSnapshot?.carousel_last_updated_at),
       },
       {
         label: "Theme/Options updated",
@@ -2017,7 +2002,6 @@ class ModernConfirmationDialog {
       let itemType = "Item";
       if (itemDetails.type === "featured") itemType = "Featured Item";
       if (itemDetails.type === "menu") itemType = "Menu Item";
-      if (itemDetails.type === "specials") itemType = "Special";
       if (itemDetails.type === "carousel") itemType = "Carousel Image"; // Added
 
       titleEl.textContent = `Delete ${itemType}`;
@@ -2265,7 +2249,6 @@ function getAdminListContainer(itemType) {
   const selectors = {
     featured: "featured-items-list",
     menu: "menu-items-list",
-    specials: "specials-admin-grid",
     carousel: "carousel-admin-grid",
   };
   return document.getElementById(selectors[itemType] || "");
@@ -2371,115 +2354,6 @@ function updateMenuDiscountPreview() {
     : "The original price must be higher than the price, or blank.";
 }
 
-function updateSpecialsDiscountPreview() {
-  const preview = document.getElementById("specials-discount-preview");
-  if (!preview) return null;
-
-  const hiddenSpecialFieldsRow = document
-    .getElementById("specials-special-flag")
-    ?.closest(".form-row");
-  if (hiddenSpecialFieldsRow) {
-    hiddenSpecialFieldsRow.style.display = "none";
-  }
-
-  const originalField = document.getElementById("specials-original-price");
-  const discountedField = document.getElementById("specials-price");
-  const specialFlagField = document.getElementById("specials-special-flag");
-  const badgeTextField = document.getElementById("specials-badge-right-text");
-  const badgeIconField = document.getElementById("specials-badge-right-icon");
-  const originalRaw = toSafeString(originalField?.value).trim();
-  const discountedRaw = toSafeString(discountedField?.value).trim();
-
-  const discountMeta = calculateDiscountPreviewMeta(
-    originalRaw === "" ? null : originalRaw,
-    discountedRaw === "" ? null : discountedRaw,
-  );
-
-  preview.classList.toggle("is-active", Boolean(discountMeta));
-  if (!discountMeta) {
-    if (specialFlagField) specialFlagField.value = "false";
-    if (badgeTextField) badgeTextField.value = "";
-    if (badgeIconField) badgeIconField.value = "fire";
-    preview.innerHTML = `
-      <strong>No discount yet</strong>
-      <span>Enter both prices to generate the live badge and comparison.</span>
-    `;
-    return null;
-  }
-
-  if (specialFlagField) specialFlagField.value = "true";
-  if (badgeTextField) badgeTextField.value = `${discountMeta.percent}% OFF`;
-  if (badgeIconField) badgeIconField.value = "fire";
-
-  preview.innerHTML = `
-    <strong>-${escapeHtml(String(discountMeta.percent))}% OFF</strong>
-    <span>Was \u20A6${escapeHtml(formatPrice(discountMeta.original))}</span>
-    <span>Now \u20A6${escapeHtml(formatPrice(discountMeta.discounted))}</span>
-  `;
-  return discountMeta;
-}
-
-function buildSpecialsAdminCardElement(item = {}, badgeOrder = null) {
-  const id = toSafeString(item.id).trim();
-  if (!id) return null;
-  const imgSrc = resolveImageForDisplay(
-    resolveRecordImage(item),
-    ADMIN_IMAGE_PLACEHOLDERS.specials,
-  );
-  const title = toSafeString(item.title || item.alt, "Special Offer");
-  const price = toMoney(item.price, 0);
-  const originalPrice =
-    item.original_price === null || item.original_price === undefined
-      ? null
-      : toMoney(item.original_price, 0);
-  const discountMeta = calculateDiscountPreviewMeta(originalPrice, price);
-  const isActive = parseRecordBoolean(item.is_active, true);
-  const orderValue = parseDisplayOrderValue(item.display_order, 0);
-  const badgeValue =
-    Number.isFinite(Number(badgeOrder)) && Number(badgeOrder) > 0
-      ? Math.trunc(Number(badgeOrder))
-      : orderValue + 1;
-  const escapedId = escapeHtml(id);
-
-  const card = document.createElement("div");
-  card.className = "specials-admin-item";
-  card.dataset.id = id;
-  card.dataset.order = String(orderValue);
-  card.innerHTML = `
-      <div class="carousel-slide-number" data-order-badge="true">${badgeValue}</div>
-      <img src="${imgSrc}" alt="${escapeHtml(title)}" loading="lazy" decoding="async"
-        onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.specials}';">
-    <div class="specials-admin-overlay">
-      ${
-        discountMeta
-          ? `<p><strong>Badge:</strong> -${escapeHtml(String(discountMeta.percent))}% OFF</p>`
-          : ""
-      }
-      <p><strong>Title:</strong> ${escapeHtml(title)}</p>
-      <p><strong>Price:</strong> \u20A6${escapeHtml(formatPrice(price))}</p>
-      ${
-        discountMeta
-          ? `<p><strong>Original:</strong> <span style="text-decoration:line-through;opacity:.75;">\u20A6${escapeHtml(
-              formatPrice(discountMeta.original),
-            )}</span></p>`
-          : ""
-      }
-      <p><strong>Status:</strong> ${isActive ? "Active" : "Inactive"}</p>
-      <p><strong>Order:</strong> <span data-order-label="true">${badgeValue}</span></p>
-      <div class="specials-admin-actions">
-        <button class="btn-edit" onclick="editSpecialsItem('${escapedId}')">
-          <i class="fas fa-edit"></i> Edit
-        </button>
-        <button class="btn-delete" onclick="deleteSpecialsItem('${escapedId}')">
-          <i class="fas fa-trash"></i> Delete
-        </button>
-      </div>
-    </div>
-  `;
-
-  return card;
-}
-
 function buildCarouselAdminCardElement(item = {}, badgeOrder = null) {
   const id = toSafeString(item.id).trim();
   if (!id) return null;
@@ -2523,8 +2397,6 @@ function buildCarouselAdminCardElement(item = {}, badgeOrder = null) {
 
 function buildAdminCardElement(itemType, item, badgeOrder = null) {
   if (itemType === "menu") return buildMenuAdminCardElement(item);
-  if (itemType === "specials")
-    return buildSpecialsAdminCardElement(item, badgeOrder);
   if (itemType === "carousel")
     return buildCarouselAdminCardElement(item, badgeOrder);
   return null;
@@ -2732,7 +2604,6 @@ function removeItemFromUi(itemType, id) {
   const selectorMap = {
     featured: `#featured-items-list [data-id="${id}"]`,
     menu: `#menu-items-list [data-id="${id}"]`,
-    specials: `#specials-admin-grid [data-id="${id}"]`,
     carousel: `#carousel-admin-grid [data-id="${id}"]`,
   };
   const target = document.querySelector(selectorMap[itemType]);
@@ -2756,9 +2627,6 @@ function refreshListAfterDelete(itemType, forceRefresh = false) {
         populateFeaturedMenuSelect(null, forceRefresh),
       ]);
     }
-    if (itemType === "specials") {
-      return renderSpecialsItems(forceRefresh);
-    }
     if (itemType === "carousel") {
       return renderCarouselItems(forceRefresh);
     }
@@ -2780,7 +2648,6 @@ async function deleteItemByType(id, itemType) {
   const labels = {
     featured: "Featured item",
     menu: "Menu item",
-    specials: "Special",
     carousel: "Carousel image",
   };
   const label = labels[itemType] || "Item";
@@ -2868,10 +2735,6 @@ async function deleteFeaturedItem(id) {
 
 async function deleteMenuItem(id) {
   return deleteItemByType(id, "menu");
-}
-
-async function deleteSpecialsItem(id) {
-  return deleteItemByType(id, "specials");
 }
 
 /* ================== CAROUSEL DELETE FUNCTION ================== */
@@ -2969,8 +2832,6 @@ const ADMIN_IMAGE_PLACEHOLDERS = {
   featured:
     "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkZlYXR1cmVkPC90ZXh0Pjwvc3ZnPg==",
   menu: "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPk1lbnUgSXRlbTwvdGV4dD48L3N2Zz4=",
-  specials:
-    "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkdhbGxlcnk8L3RleHQ+PC9zdmc+=",
   carousel:
     "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkNhcm91c2VsPC90ZXh0Pjwvc3ZnPg==",
 };
@@ -4104,7 +3965,6 @@ const CACHE_TTL = 60000; // 1 minute
 const ORDERING_MAP = {
   [API_ENDPOINTS.FEATURED]: "display_order.asc,created_at.desc",
   [API_ENDPOINTS.MENU]: "display_order.asc,created_at.desc",
-  [SPECIALS_ENDPOINT]: "display_order.asc,created_at.desc",
   [API_ENDPOINTS.CAROUSEL]: "display_order.asc,created_at.desc",
   [API_ENDPOINTS.THEMES]: "is_active.desc,updated_at.desc,created_at.desc",
 };
@@ -4193,8 +4053,10 @@ function markPublicContentCacheDirty() {
     if (window.API_ENDPOINTS?.FEATURED) {
       localStorage.removeItem(`${window.API_ENDPOINTS.FEATURED}_data`);
     }
-    if (SPECIALS_ENDPOINT) {
-      localStorage.removeItem(`${SPECIALS_ENDPOINT}_data`);
+    // Old specials cache key (nothing writes it since Phase 8b); kept
+    // because storage keys are never removed.
+    if (window.API_ENDPOINTS?.SPECIALS) {
+      localStorage.removeItem(`${window.API_ENDPOINTS.SPECIALS}_data`);
     }
     localStorage.removeItem("toke_bakes_menu_cache_v2");
     localStorage.removeItem("toke_bakes_menu_options_cache_v1");
@@ -4560,7 +4422,6 @@ function logoutAdmin() {
   // Clear forms
   resetFeaturedForm();
   resetMenuForm();
-  resetSpecialsForm();
   resetCarouselForm(); // Added
   closeMenuOptionsManager();
 
@@ -4634,7 +4495,6 @@ async function saveItem(itemType, formData, options = {}) {
     const endpoints = {
       featured: API_ENDPOINTS.FEATURED,
       menu: API_ENDPOINTS.MENU,
-      specials: SPECIALS_ENDPOINT,
       carousel: API_ENDPOINTS.CAROUSEL, // Added
     };
 
@@ -4647,7 +4507,6 @@ async function saveItem(itemType, formData, options = {}) {
     const requiredFields = {
       featured: ["title", "description", "image"],
       menu: ["title", "description", "price", "image"],
-      specials: ["title", "image", "price"],
       carousel: ["alt", "image"], // Added
     };
 
@@ -5912,307 +5771,6 @@ async function openMenuOptionsManager(menuItemId) {
   await loadMenuOptionGroups(true);
 }
 
-// Specials Management
-async function renderSpecialsItems(forceRefresh = false) {
-  const container = document.getElementById("specials-admin-grid");
-  if (!container) return;
-
-  try {
-    const items = await loadDataFromSupabase(
-      SPECIALS_ENDPOINT,
-      null,
-      forceRefresh,
-    );
-    const sortedItems = Array.isArray(items)
-      ? items.slice().sort(compareRecordsByDisplayOrder)
-      : [];
-
-    if (sortedItems.length === 0) {
-      cacheItemsForType("specials", []);
-      container.innerHTML = `
-        <div class="empty-state">
-          <i class="fas fa-tag"></i>
-          <p>No specials yet. Add your first special!</p>
-        </div>
-      `;
-      return;
-    }
-
-    const fragment = document.createDocumentFragment();
-    sortedItems.forEach((item, index) => {
-      const card = buildSpecialsAdminCardElement(item, index + 1);
-      if (card) fragment.appendChild(card);
-    });
-
-    if (!fragment.childNodes.length) {
-      cacheItemsForType("specials", []);
-      container.innerHTML = `
-        <div class="empty-state">
-          <i class="fas fa-tag"></i>
-          <p>No specials yet. Add your first special!</p>
-        </div>
-      `;
-      return;
-    }
-
-    container.replaceChildren(fragment);
-    refreshOrderBadges("specials");
-    cacheItemsForType("specials", sortedItems);
-  } catch (error) {
-    console.error(`Error rendering specials:`, error);
-    cacheItemsForType("specials", []);
-    container.innerHTML = `
-      <div class="empty-state error">
-        <i class="fas fa-exclamation-triangle"></i>
-        <p>Failed to load specials. Please check your connection.</p>
-      </div>
-    `;
-  }
-}
-
-async function saveSpecialsItem(e) {
-  e.preventDefault();
-  const form = e.currentTarget || document.getElementById("specials-form");
-  const submitBtn =
-    e.submitter || form?.querySelector('button[type="submit"], .btn-admin');
-
-  const titleField = document.getElementById("specials-title");
-  const priceField = document.getElementById("specials-price");
-  const originalPriceField = document.getElementById("specials-original-price");
-  const ctaLabelField = document.getElementById("specials-cta-label");
-  const activeField = document.getElementById("specials-active");
-  const displayOrderField = document.getElementById("specials-display-order");
-  const imageField = document.getElementById("specials-image");
-  const idField = document.getElementById("specials-id");
-
-  clearFormFieldErrors(form);
-
-  const title = toSafeString(titleField?.value).trim();
-  const priceValue = toMoney(priceField?.value, 0);
-  const originalPriceRaw = toSafeString(originalPriceField?.value).trim();
-  const originalPrice =
-    originalPriceRaw === "" ? null : toMoney(parseFloat(originalPriceRaw), 0);
-  const ctaLabel = toSafeString(ctaLabelField?.value, "Order Now").trim();
-  const isActive = activeField?.value !== "false";
-  const displayOrderInput = toSafeString(displayOrderField?.value).trim();
-  const imageFile = imageField?.files?.[0] || null;
-  const itemId = toSafeString(idField?.value).trim();
-  const isUpdate = Boolean(itemId);
-  const existingUrl = isUpdate
-    ? getExistingImageUrlForItem("specials", itemId)
-    : "";
-
-  if (!title || title.length > 120) {
-    setFieldError(titleField, "Title must be 1-120 characters.");
-    showNotification("Title must be 1-120 characters", "error");
-    return;
-  }
-
-  if (!Number.isFinite(priceValue) || priceValue < 0) {
-    setFieldError(priceField, "Price must be 0 or higher.");
-    showNotification("Price must be 0 or higher", "error");
-    return;
-  }
-
-  if (
-    originalPriceRaw !== "" &&
-    (!Number.isFinite(originalPrice) || originalPrice < 0)
-  ) {
-    setFieldError(originalPriceField, "Original price must be 0 or higher.");
-    showNotification("Original price must be 0 or higher", "error");
-    return;
-  }
-
-  const discountMeta = calculateDiscountPreviewMeta(originalPrice, priceValue);
-  if (originalPriceRaw !== "" && !discountMeta) {
-    setFieldError(
-      originalPriceField,
-      "Original price must be higher than discounted price.",
-    );
-    showNotification(
-      "Original price must be higher than discounted price",
-      "error",
-    );
-    return;
-  }
-
-  if (!imageFile && !existingUrl) {
-    setFieldError(imageField, "Please choose an image file.");
-    showNotification("Please choose an image file", "error");
-    return;
-  }
-
-  const actionResult = await runAdminAction({
-    actionKey: isUpdate ? `specials-update-${itemId}` : "specials-create",
-    controls: [submitBtn],
-    progressTitle: isUpdate ? "Updating special" : "Creating special",
-    progressText: "Preparing specials data...",
-    task: async (progress) => {
-      let displayOrder;
-      if (displayOrderInput === "" && !isUpdate) {
-        displayOrder = await getNextDisplayOrder(SPECIALS_ENDPOINT);
-      } else {
-        displayOrder = parseInt(displayOrderInput || "0", 10);
-      }
-
-      if (!Number.isFinite(displayOrder) || displayOrder < 0) {
-        setFieldError(displayOrderField, "Display order must be 0 or higher.");
-        throw new Error("Display order must be 0 or higher");
-      }
-
-      const upload = await processImageUpload(
-        "specials",
-        imageFile,
-        existingUrl,
-      );
-
-      const formData = {
-        title,
-        alt: title,
-        image: upload.url,
-        image_url: upload.url,
-        price: priceValue,
-        original_price: originalPrice,
-        is_special: Boolean(discountMeta),
-        badge_right_text: discountMeta ? `${discountMeta.percent}% OFF` : "",
-        badge_right_icon: "fire",
-        cta_label: ctaLabel || "Order Now",
-        is_active: isActive,
-        display_order: displayOrder,
-      };
-
-      if (upload.meta) {
-        formData.width = upload.meta.width || null;
-        formData.height = upload.meta.height || null;
-        formData.file_size = upload.meta.size || null;
-      }
-
-      const result = await saveItem("specials", formData, { itemId });
-
-      if (!result.success) {
-        await rollbackUploadedImage(upload);
-        throw new Error(result.message || "Failed to save special");
-      }
-
-      const recordCandidate =
-        result.record && typeof result.record === "object"
-          ? result.record
-          : null;
-      const savedRecord = {
-        ...(recordCandidate || {}),
-        ...formData,
-        id: recordCandidate?.id || itemId || null,
-      };
-      const savedId = toSafeString(savedRecord.id).trim();
-      const normalization = await normalizeDisplayOrderConflicts(
-        "specials",
-        savedId,
-        displayOrder,
-      );
-
-      await finalizeImageReplacement(upload);
-      resetSpecialsForm();
-      const updatedInPlace = savedId
-        ? upsertItemCardInUi("specials", savedRecord)
-        : false;
-      if (normalization.normalized || !updatedInPlace) {
-        await withPreservedScroll(() => renderSpecialsItems(true));
-      }
-      await updateItemCounts();
-      progress.complete("Special saved");
-      if (normalization.normalized) {
-        showNotification(
-          "Special saved and display order normalized successfully.",
-          "success",
-        );
-      } else {
-        showNotification("Special saved successfully!", "success");
-      }
-      dataSync.notifyDataChanged(result.operation, "specials", {
-        contentVersion: result.contentVersion,
-      });
-      return result;
-    },
-  });
-
-  if (!actionResult.ok && !actionResult.skipped) {
-    console.error("Error saving special:", actionResult.error);
-    showNotification(
-      actionResult.error?.message || "Failed to save special",
-      "error",
-    );
-  }
-}
-
-async function editSpecialsItem(id) {
-  try {
-    const item = await getEditableItem("specials", id);
-
-    if (!item) {
-      showNotification("Special not found", "error");
-      return;
-    }
-
-    document.getElementById("specials-id").value = item.id;
-    document.getElementById("specials-title").value = toSafeString(
-      item.title || item.alt,
-    );
-    document.getElementById("specials-price").value = toMoney(item.price, 0);
-    document.getElementById("specials-original-price").value =
-      item.original_price === null || item.original_price === undefined
-        ? ""
-        : toMoney(item.original_price, 0);
-    document.getElementById("specials-special-flag").value = parseRecordBoolean(
-      item.is_special,
-      false,
-    )
-      ? "true"
-      : "false";
-    document.getElementById("specials-badge-right-text").value = toSafeString(
-      item.badge_right_text,
-      "SPECIAL",
-    );
-    document.getElementById("specials-badge-right-icon").value = toSafeString(
-      item.badge_right_icon,
-      "\uD83D\uDD25",
-    );
-    document.getElementById("specials-cta-label").value = toSafeString(
-      item.cta_label,
-      "Order Now",
-    );
-    document.getElementById("specials-active").value = parseRecordBoolean(
-      item.is_active,
-      true,
-    )
-      ? "true"
-      : "false";
-    document.getElementById("specials-display-order").value =
-      item.display_order ?? 0;
-
-    const imageField = document.getElementById("specials-image");
-    if (imageField) {
-      imageField.required = false;
-    }
-    cacheTempImageForItem(item.id, resolveRecordImage(item));
-
-    const preview = document.getElementById("specials-image-preview");
-    preview.innerHTML = `<img src="${resolveImageForDisplay(resolveRecordImage(item), ADMIN_IMAGE_PLACEHOLDERS.specials)}" alt="Current image" style="max-height: 150px; border-radius: 8px;" decoding="async"
-      onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.specials}';">`;
-
-    document.getElementById("specials-form-container").style.display = "block";
-    isEditing = true;
-    currentEditId = id;
-    updateSpecialsDiscountPreview();
-
-    document
-      .getElementById("specials-form-container")
-      .scrollIntoView({ behavior: "smooth" });
-  } catch (error) {
-    console.error("Error loading special for edit:", error);
-    showNotification("Failed to load special for editing", "error");
-  }
-}
-
 /* ================== CAROUSEL MANAGEMENT FUNCTIONS ================== */
 
 async function renderCarouselItems(forceRefresh = false) {
@@ -6502,7 +6060,6 @@ function getAllStorageItems(itemsByType = {}) {
   return [
     ...(Array.isArray(itemsByType.featured) ? itemsByType.featured : []),
     ...(Array.isArray(itemsByType.menu) ? itemsByType.menu : []),
-    ...(Array.isArray(itemsByType.specials) ? itemsByType.specials : []),
     ...(Array.isArray(itemsByType.carousel) ? itemsByType.carousel : []),
   ];
 }
@@ -6682,14 +6239,13 @@ async function getEstimatedStorageUsage(itemsByType) {
 }
 
 async function loadStorageItemsForEstimate() {
-  const [featured, menu, specials, carousel] = await Promise.all([
+  const [featured, menu, carousel] = await Promise.all([
     loadDataFromSupabase(API_ENDPOINTS.FEATURED),
     loadDataFromSupabase(API_ENDPOINTS.MENU),
-    loadDataFromSupabase(SPECIALS_ENDPOINT),
     loadDataFromSupabase(API_ENDPOINTS.CAROUSEL),
   ]);
 
-  return { featured, menu, specials, carousel };
+  return { featured, menu, carousel };
 }
 
 function renderStorageUsage(usage) {
@@ -6801,21 +6357,18 @@ async function updateStorageUsage(preloadedItemsByType = null) {
 
 async function updateItemCounts() {
   try {
-    const [featured, menu, specials, carousel] = await Promise.all([
+    const [featured, menu, carousel] = await Promise.all([
       loadDataFromSupabase(API_ENDPOINTS.FEATURED),
       loadDataFromSupabase(API_ENDPOINTS.MENU),
-      loadDataFromSupabase(SPECIALS_ENDPOINT),
       loadDataFromSupabase(API_ENDPOINTS.CAROUSEL), // Added carousel
     ]);
 
     const countFeatured = document.getElementById("count-featured");
     const countMenu = document.getElementById("count-menu");
-    const countSpecials = document.getElementById("count-specials");
     const countCarousel = document.getElementById("count-carousel");
 
     if (countFeatured) countFeatured.textContent = featured.length || 0;
     if (countMenu) countMenu.textContent = menu.length || 0;
-    if (countSpecials) countSpecials.textContent = specials.length || 0;
     if (countCarousel) countCarousel.textContent = carousel.length || 0;
 
     await updateStorageUsage();
@@ -6830,25 +6383,23 @@ async function exportData() {
   try {
     showNotification("Preparing export...", "info");
 
-    const [featured, menu, specials, carousel] = await Promise.all([
+    // No specials since Phase 8b: they are menu items (format 2.3.0).
+    const [featured, menu, carousel] = await Promise.all([
       loadDataFromSupabase(API_ENDPOINTS.FEATURED),
       loadDataFromSupabase(API_ENDPOINTS.MENU),
-      loadDataFromSupabase(SPECIALS_ENDPOINT),
       loadDataFromSupabase(API_ENDPOINTS.CAROUSEL), // Added carousel
     ]);
 
     const data = {
       featured,
       menu,
-      specials,
       carousel, // Added carousel
       exportDate: new Date().toISOString(),
-      version: "2.2.0",
+      version: "2.3.0",
       source: "Toke Bakes CMS",
       itemCount: {
         featured: featured.length,
         menu: menu.length,
-        specials: specials.length,
         carousel: carousel.length, // Added carousel
       },
     };
@@ -6884,12 +6435,16 @@ async function importData(file) {
     if (
       !Array.isArray(data.featured) ||
       !Array.isArray(data.menu) ||
-      !Array.isArray(data.specials) ||
       !Array.isArray(data.carousel)
     ) {
       showNotification("Invalid backup file format", "error");
       return;
     }
+    // Backups made before Phase 8b carry a `specials` array. The table is
+    // retired (those rows are menu items now), so it is never imported.
+    const skippedSpecials = Array.isArray(data.specials)
+      ? data.specials.length
+      : 0;
 
     const confirmed = await showPopup({
       title: "Import Data",
@@ -6936,11 +6491,6 @@ async function importData(file) {
               timeout: 26000,
             },
           ),
-          secureRequest(`${SPECIALS_ENDPOINT}?id=not.is.null`, "DELETE", null, {
-            authRequired: true,
-            suppressNotifications: true,
-            timeout: 26000,
-          }),
           secureRequest(
             `${API_ENDPOINTS.CAROUSEL}?id=not.is.null`,
             "DELETE",
@@ -6957,7 +6507,6 @@ async function importData(file) {
         const totalItems =
           data.featured.length +
           data.menu.length +
-          data.specials.length +
           data.carousel.length;
         let imported = 0;
 
@@ -6977,7 +6526,6 @@ async function importData(file) {
 
         await importBatch(data.featured, API_ENDPOINTS.FEATURED);
         await importBatch(data.menu, API_ENDPOINTS.MENU);
-        await importBatch(data.specials, SPECIALS_ENDPOINT);
         await importBatch(data.carousel, API_ENDPOINTS.CAROUSEL);
 
         clearDataCache();
@@ -6990,7 +6538,6 @@ async function importData(file) {
         await Promise.all([
           renderFeaturedItems(true),
           renderMenuItems(true),
-          renderSpecialsItems(true),
           renderCarouselItems(true),
         ]);
         await populateFeaturedMenuSelect(null, true);
@@ -6998,7 +6545,12 @@ async function importData(file) {
 
         dataSync.notifyDataChanged("import", "all", { contentVersion });
         progress.complete("Import complete");
-        showNotification(`Successfully imported ${imported} items!`, "success");
+        showNotification(
+          skippedSpecials > 0
+            ? `Successfully imported ${imported} items! ${skippedSpecials} old specials skipped (they are menu items since Phase 8b).`
+            : `Successfully imported ${imported} items!`,
+          "success",
+        );
       },
     });
 
@@ -7042,40 +6594,6 @@ function resetMenuForm() {
   }
   document.getElementById("menu-image-preview").innerHTML = "";
   document.getElementById("menu-form-container").style.display = "none";
-  isEditing = false;
-  currentEditId = null;
-}
-
-function resetSpecialsForm() {
-  const form = document.getElementById("specials-form");
-  if (form) form.reset();
-  const idField = document.getElementById("specials-id");
-  if (idField) idField.value = "";
-  const imageField = document.getElementById("specials-image");
-  if (imageField) {
-    imageField.required = true;
-  }
-  const preview = document.getElementById("specials-image-preview");
-  if (preview) preview.innerHTML = "";
-  const formContainer = document.getElementById("specials-form-container");
-  if (formContainer) formContainer.style.display = "none";
-
-  const specialFlagField = document.getElementById("specials-special-flag");
-  if (specialFlagField) specialFlagField.value = "false";
-
-  const badgeTextField = document.getElementById("specials-badge-right-text");
-  if (badgeTextField) badgeTextField.value = "";
-
-  const badgeIconField = document.getElementById("specials-badge-right-icon");
-  if (badgeIconField) badgeIconField.value = "fire";
-
-  const ctaField = document.getElementById("specials-cta-label");
-  if (ctaField) ctaField.value = "Order Now";
-
-  const activeField = document.getElementById("specials-active");
-  if (activeField) activeField.value = "true";
-
-  updateSpecialsDiscountPreview();
   isEditing = false;
   currentEditId = null;
 }
@@ -7352,7 +6870,6 @@ function setupEventListeners() {
       // Reset any open forms - ADDED CAROUSEL
       resetFeaturedForm();
       resetMenuForm();
-      resetSpecialsForm();
       resetCarouselForm();
       closeMenuOptionsManager();
     });
@@ -7421,7 +6938,6 @@ function setupEventListeners() {
         await Promise.all([
           renderFeaturedItems(true),
           renderMenuItems(true),
-          renderSpecialsItems(true),
           renderCarouselItems(true),
           updateItemCounts(),
         ]);
@@ -7528,7 +7044,6 @@ function setupEventListeners() {
   // Form submissions - ADDED CAROUSEL
   const featuredForm = document.getElementById("featured-form");
   const menuForm = document.getElementById("menu-form");
-  const specialsForm = document.getElementById("specials-form");
   const carouselForm = document.getElementById("carousel-form"); // Added
   const optionGroupForm = document.getElementById("option-group-form");
   const optionTypeSelect = document.getElementById("option-group-type");
@@ -7549,20 +7064,6 @@ function setupEventListeners() {
         ?.addEventListener("input", updateMenuDiscountPreview);
     });
   }
-  if (specialsForm) {
-    specialsForm.addEventListener("submit", saveSpecialsItem);
-  }
-  const specialsPriceField = document.getElementById("specials-price");
-  const specialsOriginalPriceField = document.getElementById(
-    "specials-original-price",
-  );
-  [specialsPriceField, specialsOriginalPriceField]
-    .filter(Boolean)
-    .forEach((field) => {
-      field.addEventListener("input", updateSpecialsDiscountPreview);
-      field.addEventListener("change", updateSpecialsDiscountPreview);
-    });
-  updateSpecialsDiscountPreview();
   if (carouselForm) {
     // Added
     carouselForm.addEventListener("submit", saveCarouselItem);
@@ -7673,7 +7174,6 @@ function setupEventListeners() {
   // Add buttons - ADDED CAROUSEL
   const addFeaturedBtn = document.getElementById("add-featured-btn");
   const addMenuBtn = document.getElementById("add-menu-btn");
-  const addSpecialsBtn = document.getElementById("add-specials-btn");
   const addCarouselBtn = document.getElementById("add-carousel-btn"); // Added
 
   if (addFeaturedBtn) {
@@ -7703,20 +7203,6 @@ function setupEventListeners() {
     });
   }
 
-  if (addSpecialsBtn) {
-    addSpecialsBtn.addEventListener("click", () => {
-      resetSpecialsForm();
-      const formContainer = document.getElementById("specials-form-container");
-      if (formContainer) {
-        formContainer.style.display = "block";
-        formContainer.scrollIntoView({ behavior: "smooth" });
-      }
-      Promise.resolve(
-        prefillNextDisplayOrder("specials", "specials-display-order"),
-      ).catch(() => {});
-    });
-  }
-
   if (addCarouselBtn) {
     // Added
     addCarouselBtn.addEventListener("click", () => {
@@ -7735,7 +7221,6 @@ function setupEventListeners() {
   // Cancel buttons - ADDED CAROUSEL
   const cancelFeatured = document.getElementById("cancel-featured");
   const cancelMenu = document.getElementById("cancel-menu");
-  const cancelSpecials = document.getElementById("cancel-specials");
   const cancelCarousel = document.getElementById("cancel-carousel"); // Added
 
   if (cancelFeatured) {
@@ -7744,9 +7229,6 @@ function setupEventListeners() {
   if (cancelMenu) {
     cancelMenu.addEventListener("click", resetMenuForm);
   }
-  if (cancelSpecials) {
-    cancelSpecials.addEventListener("click", resetSpecialsForm);
-  }
   if (cancelCarousel) {
     // Added
     cancelCarousel.addEventListener("click", resetCarouselForm);
@@ -7754,7 +7236,6 @@ function setupEventListeners() {
 
   attachImagePreviewHandler("featured-image", "featured-image-preview");
   attachImagePreviewHandler("menu-image", "menu-image-preview");
-  attachImagePreviewHandler("specials-image", "specials-image-preview");
   attachImagePreviewHandler("carousel-image", "carousel-image-preview");
 
   // Data management buttons
@@ -7846,16 +7327,6 @@ function setupEventListeners() {
                 },
               ),
               secureRequest(
-                `${SPECIALS_ENDPOINT}?id=not.is.null`,
-                "DELETE",
-                null,
-                {
-                  authRequired: true,
-                  suppressNotifications: true,
-                  timeout: 26000,
-                },
-              ),
-              secureRequest(
                 `${API_ENDPOINTS.CAROUSEL}?id=not.is.null`,
                 "DELETE",
                 null,
@@ -7879,7 +7350,6 @@ function setupEventListeners() {
             await Promise.all([
               renderFeaturedItems(true),
               renderMenuItems(true),
-              renderSpecialsItems(true),
               renderCarouselItems(true),
             ]);
             await populateFeaturedMenuSelect(null, true);
@@ -7966,8 +7436,6 @@ window.deleteMenuItem = deleteMenuItem;
 window.openMenuOptionsManager = openMenuOptionsManager;
 window.editOptionGroup = editOptionGroup;
 window.deleteOptionGroup = deleteOptionGroup;
-window.editSpecialsItem = editSpecialsItem;
-window.deleteSpecialsItem = deleteSpecialsItem;
 window.editCarouselItem = editCarouselItem; // Added
 window.deleteCarouselItem = deleteCarouselItem; // Added
 

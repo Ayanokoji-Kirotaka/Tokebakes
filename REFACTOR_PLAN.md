@@ -43,7 +43,9 @@ than pages.
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. **After Phase 8** (owner, 2026-12-13): half-blocked on cake photography and the business facts |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | Built, awaiting owner SQL run + test/commit (SW v46). See 8b-1 below |
-| 8b-2 | Retire specials in the admin (Specials tab/form/stats, `cta_label`), then owner-run SQL dropping `specials` | Not started. See "8b-2: to do" below |
+| 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | Built, awaiting owner test/commit + preflight run (no SW bump: no precached file changed). See 8b-2a below |
+| 8b-2b | Storefront dead code left by 8b-1, menu.html/specials.html precache review, specials.html copy | Not started. See "8b-2b: to do" below |
+| 8b-2c | Owner-run SQL dropping `specials` (backup first), written from the preflight results | Not started. See "8b-2c: to do" below |
 | 8c | Owner-editable site text (flash sale bar, deals switch, fact row) | Not started |
 
 Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
@@ -71,6 +73,18 @@ production (ask first).
 migration; 8b-2 admin removal + the table drop. Stop for approval after each.
 Owner answers: the storefront Specials row is **removed** (8c builds the deals
 surface with its switch); the chip is called **"Deals"**.
+
+**Phase 8b-2 split (owner-approved, 2026-12-13):** 8b-2a admin removal +
+read-only preflight SQL; 8b-2b storefront dead code + precache review;
+8b-2c the DROP. Stop for approval after each. Reasons: the whole of 8b-2
+was too large to review in one sitting, and the DROP can't be written
+blind. `get_site_stats_counts` returns `specials_items_total` and
+`get_site_state_snapshot` returns `specials_last_updated_at`, so database
+functions read the table, and the update-signal functions may as well.
+supabase-reset-reborn.sql is not readable in these sessions (auto-mode deny
+rule), so the owner runs the preflight and sends back the results.
+Owner answer: Import **accepts** an old backup that still has a `specials`
+array, **skips** it and says so.
 
 ### 8b-1. Phase 8b-1: what was built (awaiting owner SQL run + test/commit)
 Files: supabase-phase8b-migrate-specials.sql (new, owner runs it),
@@ -156,31 +170,125 @@ cart shape change, no RLS change.
   `*{transition:none!important}`.) The SQL was reviewed, not executed (no
   local Postgres).
 
-### 8b-2: to do (not started)
-- Admin: remove the Specials tab, form, preview, list, save/edit/delete,
-  stats (`stat-specials-items-total`, `count-specials`), the dashboard "View
-  Specials" link, the specials bulk-delete paths, and `cta_label`
-  (`#specials-cta-label`). `[data-specials-auto-badge-row]` (style.css) and
-  the admin.css specials rules go with it.
-- Then the owner-run SQL dropping `public.specials`, only once nothing reads
-  it (8b-1 storefront + 8b-2 admin both deployed). `cta_label` goes with the
-  table.
+### 8b-2a. Phase 8b-2a: what was built (awaiting owner test/commit + preflight run)
+Files: scripts/admin.js, admin-panel.html, styles/admin.css,
+supabase-phase8b-preflight-specials.sql (new, read-only), this file. **No
+precached file changed, so SW stays v46.** admin.js, admin.css and
+admin-panel.html are not precached; admin.js/admin.css are network-first
+since v45. No storage key renamed or removed, no RLS change, nothing
+written to production.
+- **admin-panel.html:** removed the Specials tab button and the whole
+  `#specials-tab` pane: the form, the discount preview, the
+  `[data-specials-auto-badge-row]` badge row, `#specials-cta-label` and the
+  grid. Also removed the "Specials Items" stats card
+  (`stat-specials-items-total`), the `count-specials` line and the footer
+  "View Specials" quick link.
+- **admin.js (−561/+29):**
+  - Deleted functions: `renderSpecialsItems`, `saveSpecialsItem`,
+    `editSpecialsItem`, `deleteSpecialsItem`, `resetSpecialsForm`,
+    `updateSpecialsDiscountPreview`, `buildSpecialsAdminCardElement`, and
+    the `window.*` exports.
+  - Removed every caller: tab load/preload, sync refresh, tab-switch and
+    logout form resets, debug refetch, import, reset-all, and the
+    form/add/cancel/image-preview listeners.
+  - Removed the `specials` entries from `ITEM_TYPES`,
+    `DISPLAY_ORDER_MANAGED_TYPES`, `STORAGE_LIMITS_KB`,
+    `getEndpointForType`, `getBucketForType`, the per-type grid, selector,
+    label and render maps, `saveItem`, `ADMIN_IMAGE_PLACEHOLDERS` and
+    `ORDERING_MAP`.
+  - Deleted `SPECIALS_ENDPOINT`.
+  - The stats mapping drops `specials_items_total`. The debug panel rows
+    are now "Menu/Carousel totals" and "Carousel updated". The RPCs still
+    return the specials fields; the admin just doesn't read them.
+  - `updateItemCounts` and the storage estimate fetch no specials.
+  - Check after the edit: no function lost its last caller.
+- **Backup:**
+  - Export writes no `specials` key; the format version is now `2.3.0`.
+  - Import no longer requires `specials`. An old file's `specials` array
+    is skipped, and the success message says "N old specials skipped (they
+    are menu items since Phase 8b)".
+  - Import and "Reset all data" no longer DELETE `/rest/v1/specials`.
+- **Kept on purpose:**
+  - `STORAGE_BUCKETS.specials`, with a comment. The migrated menu items'
+    images live in that bucket, so storage usage still counts it.
+  - The `${API_ENDPOINTS.SPECIALS}_data` cache clear in
+    `markPublicContentCacheDirty`, now read inline from
+    `window.API_ENDPOINTS` (keys are never removed).
+  - The `"specials"` sync change type in the listener list and the
+    normaliser. The sync contract is untouched; that type now refreshes
+    nothing.
+- **admin.css (−140):** every `.specials-admin-*` rule. In mixed selector
+  lists only the specials selector was removed. Braces still balance.
+- **Deviation:** `[data-specials-auto-badge-row]` in style.css moved to
+  8b-2b. style.css is precached, so changing it here would have forced a
+  SW bump in a phase that otherwise changes no precached file. The rule is
+  now dead (nothing has the attribute).
+- **Known side effect:** deleting a migrated menu item leaves its image in
+  the `specials` bucket. `extractStoragePath` only matches the menu
+  bucket, so the image is orphaned silently. It is not an error.
+- **supabase-phase8b-preflight-specials.sql (read-only):**
+  - Query A lists, in one result set:
+    1. functions whose source mentions specials;
+    2. views and matviews whose definition mentions specials;
+    3. everything in `pg_depend` on `public.specials`;
+    4. triggers;
+    5. policies;
+    6. foreign keys pointing in;
+    7. realtime publications;
+    8. the row count;
+    9. specials NOT in menu_items (must be 0);
+    10. menu_items whose image uses the specials bucket.
+  - Query B prints the full definition of each matching function.
+  - Run them separately: the SQL editor only shows the last result.
+  - Reviewed for SELECT-only, not executed (no local Postgres).
+
+### 8b-2b: to do (not started)
+- Dead code left by 8b-1:
+  - in style.css: the legacy `#specials-container` / `.specials-section`
+    blocks and `[data-specials-auto-badge-row]` (moved here from 8b-2a);
+  - the `--tb-card-accent-special*` tokens in style.css and the 5 theme
+    files;
+  - script.js's injected `#specials-container` / `.specials-card` rules.
+- `CONTENT_CONTAINER_IDS` and SPAManager `primeCmsLoadingState` still list
+  `specials-container` (harmless).
+- `renderedFeaturedItemLookup` is now written but never read.
 - Revisit `menu.html` / `specials.html` in PRECACHE_URLS (owner: 8b-2).
-- Dead code left by 8b-1: legacy `#specials-container` / `.specials-section`
-  blocks in style.css, the `--tb-card-accent-special*` tokens in style.css
-  and the 5 theme files, and script.js's injected `#specials-container` /
-  `.specials-card` rules; `CONTENT_CONTAINER_IDS` and SPAManager
-  `primeCmsLoadingState` still list `specials-container` (harmless).
-  `renderedFeaturedItemLookup` is now written but never read.
-- **Owner report to check, not assumed:** "fetchStorageJson (admin.js:6438)
-  POSTs `/storage/v1/object/list/<bucket>` without `prefix`, so every bucket
-  400s." The current admin.js already sends it: `getBucketUsage` (≈6576)
-  has `prefix: ""` (29aa069), and `fetchStorageJson` is now ≈6529. Line
-  6438 matches the **pre-8a** admin.js (the stale-script case the v45
-  network-first fix addressed). After the 8b-2 deploy, confirm in DevTools
-  that the live admin runs the new file (Sources line numbers, Network
-  payload has `"prefix":""`); debug only if the 400 persists with `prefix`
-  present.
+- specials.html's comment and og:description still talk about a
+  "Specials" chip and specials; they should say Deals.
+- Needs a SW bump (style.css, theme files, script.js are precached).
+
+### 8b-2c: to do (not started; needs the preflight results)
+1. **Owner backs up first (owner, 2026-12-13).** The DROP is irreversible
+   and no code change can undo it. Before running it:
+   - export a fresh backup from the admin panel (Settings → Export) and
+     keep the JSON;
+   - because the 8b-2a export no longer includes specials, also save the
+     output of `SELECT * FROM public.specials` and the preflight results.
+
+   The DROP SQL file's header repeats both steps.
+2. Write the DROP from the preflight results. The DROP is the last
+   statement in that file.
+   - Every function that reads `public.specials` is rewritten first so it
+     no longer reads the table.
+   - `get_site_stats_counts` and `get_site_state_snapshot` are known to.
+     Keep their output columns: return 0 / NULL for the specials fields,
+     or drop the column only if nothing else reads it.
+   - **If `get_update_signal`, `get_content_version`,
+     `bump_update_signal` or any `site_metadata` trigger reads specials,
+     stop and ask the owner.** That is the content_version sync and needs
+     an explicit exception.
+3. Only once 8b-1 and 8b-2a are deployed and the live admin is confirmed
+   to run the new admin.js. `cta_label` goes with the table.
+4. The `specials` storage bucket stays (preflight check 10).
+5. **Owner report to check, not assumed:** "fetchStorageJson (admin.js:6438)
+   POSTs `/storage/v1/object/list/<bucket>` without `prefix`, so every
+   bucket 400s." The current admin.js already sends it: `getBucketUsage`
+   (≈6111 after 8b-2a) has `prefix: ""` (29aa069), and `fetchStorageJson`
+   is ≈6086. Line 6438 matches the **pre-8a** admin.js (the stale-script
+   case the v45 network-first fix addressed). After the 8b-2a deploy,
+   confirm in DevTools that the live admin runs the new file (Sources line
+   numbers, Network payload has `"prefix":""`). Debug only if the 400
+   persists with `prefix` present.
 
 ### 8a. Phase 8a: what was built (awaiting owner SQL run + test/commit)
 Files: supabase-phase8a-menu-discount-lead-time.sql (new, owner runs it),
@@ -1300,23 +1408,67 @@ sticky header already shows the cart count and ring.
 - Simplify the product cards. The "Cinematic Glass" treatment was designed
   for a page with no photography; with real cake photos the card should get
   out of the way: flat surface, consistent image ratio, title, price.
-- The price sits in its own full-width band under the title, so the card
+- ~~The price sits in its own full-width band under the title, so the card
   reads as two blocks. Bring it into the same container, quieter than the
-  title.
-- Decide whether "Fully Customizable" returns as a small badge.
+  title.~~ Superseded by the card spec below (price on its own full-width
+  line, same size on every card).
+- ~~Decide whether "Fully Customizable" returns as a small badge.~~
+  Decided in the card spec below: product page only, never on cards.
+
+*Card spec (owner, 2026-12-13, approved from a mockup).* This is the
+target for every catalogue card (menu grid, product rows, featured).
+The mockup is a design canvas made on 2026-12-13. It shows the three card
+states at desktop width and a 390px
+two-up phone grid: https://claude.ai/artifact/6SGj1KQKsWeX76N8f1TxRX
+- **No description on cards.** It stays on the product page. The
+  description is the main cause of today's card height.
+- **Order inside the card:** image, name, category, price.
+  - The category is a quiet subtitle **under** the name, and it links to
+    that category's filter.
+  - If the product has `lead_time_days`, it is appended to the category
+    line after a middle dot ("Weddings · 3 days' notice"), so it adds no
+    height.
+- **Add action: a circular icon button floating on the image,
+  bottom-right**, not a row in the text block. It must have an
+  `aria-label`. If a product has required options, the button links to
+  the configurator instead of doing a quick add.
+- **Price on its own full-width line.** On a given breakpoint every price
+  is the same size (desktop ~27px, phone ~16px).
+- **Discounted products:** a "-N% OFF" chip at the image's top-left. The
+  old price is struck through directly above the new price, at ~60% of
+  the new price's size. It is not a caption. The discount % still rounds
+  down (8a).
+- **Price ranges:** a product whose options change the price shows a
+  range with a hyphen and no spaces, e.g. `₦90,000-₦120,000`. Never
+  "from X".
+- **Naira sign site-wide.** Show `₦` instead of the letters "NGN"
+  everywhere (cards, PDP, cart, configurator, WhatsApp message). This
+  changes the display format in `formatNairaValue` only. The money helpers
+  and stored values stay the same. When it lands, update section 5 and
+  CLAUDE.md, which both say "NGN 12,500". Check that the WhatsApp message
+  renders `₦` correctly through wa.me encoding.
+- **No "Fully Customizable" badge on cards.** Nearly every product has
+  it, so on a card it tells the customer nothing. It stays on the product
+  page.
+- **Size:** desktop card ~336px wide. The phone grid stays two-up (6.1).
+- **OPEN: dark card on cream vs light card on cream.** Decide this once
+  real product photography exists, not before.
 - ~~Horizontal product rows need prev/next controls on desktop.~~ Moved
   to Phase 7, together with the crude desktop scrollbar.
 
 *COPY (blocked on owner input: the business isn't fully set up yet)*
 - Delivery area and fee, lead time for custom cakes and a price floor don't
   exist yet. So:
-  - **Remove the "about" block entirely.** Don't rewrite it and don't
-    replace it with filler.
-  - **Its eventual replacement is a compact fact row, not prose:** three
-    items with icons (delivery area, notice required for custom cakes, how
-    to order). Blocked on the business facts. Built in Phase 8 and
-    owner-editable from the admin panel, because delivery areas and notice
-    periods change seasonally.
+  - **Remove the "about" block above the footer entirely** (owner,
+    2026-12-13). It is removed, not replaced: don't rewrite it and don't
+    put filler or the fact row in its slot. It goes whether or not the
+    fact row is ever turned on.
+  - **The fact row is a separate, optional element**, not the about
+    block's replacement: a compact row, not prose, of three items with
+    icons (delivery area, notice required for custom cakes, how to order).
+    Blocked on the business facts. Built in 8c and owner-editable from the
+    admin panel, because delivery areas and notice periods change
+    seasonally. Hidden entirely while empty.
 - When those facts exist, the owner edits them in the admin panel; they
   are not hardcoded. Folded into Phase 8 together with the flash sale bar:
   both are owner-editable text, one piece of work.
@@ -1357,6 +1509,10 @@ after each; different risk profiles, different test rounds:
   - **Two separate switches** for the flash sale bar and the deals
     surface. The bar is an announcement (it may not be a sale: a holiday
     closure, a lead-time change); the deals surface is a product row.
+  - **The flash sale / deals surface is a VIEW over discounted
+    `menu_items`** (`original_price > price`), never its own product list.
+    Adding a product to a sale means setting `original_price` on that
+    product. See section 5, "No surface holds its own product list".
   - **Fact row:** editable in the admin and **hidden entirely while
     empty** (same rule as the admin-facing empty states removed in
     Phase 2).
@@ -1365,9 +1521,10 @@ after each; different risk profiles, different test rounds:
   larger saving than the real one.
 
 Owner-editable text, done as one piece of work: the flash sale bar, plus
-the three-item fact row with icons that replaces the about block (delivery
-area, notice required for custom cakes, how to order; see Visual Pass,
-COPY). Both are edited by the owner in the admin panel, because delivery
+the optional three-item fact row with icons (delivery area, notice
+required for custom cakes, how to order; see Visual Pass, COPY). The fact
+row does not replace the about block: the about block is removed
+regardless. Both are edited by the owner in the admin panel, because delivery
 areas and notice periods change seasonally. The owner has also
 called Phase 8 "specials merge"; that is now settled by the amendment below.
 Also unwritten: what the flash sale bar does.
@@ -1387,6 +1544,8 @@ in section 4.
   products still show was/now pricing in the catalogue; only the
   promotional surface disappears. Two independent controls: discount a
   product, and separately decide whether to run a campaign.
+  The surface is a view over discounted `menu_items`, never its own
+  product list (section 5, "No surface holds its own product list").
 - **The Specials chip survives only as a filter over discounted products**,
   not as a separate data source. Revisit whether it earns its place once
   discounts are a normal product property.
@@ -1530,17 +1689,39 @@ touches):
    split (D3). The admin page keeps working: the service worker's normal
    runtime route caches admin.js on the first admin visit.
 
-3. **Section customiser / page builder for the admin: deliberately
-   deferred.** A drag-to-reorder page builder was considered and rejected
-   for now. The cheap version, when it comes: a `promo_sections` table
-   (title, subtitle, background, is_active, display_order, ends_at, product
-   rule) that reuses the admin's existing display-order controls rather
-   than drag-and-drop (additive SQL, public read, `is_admin()` write).
-   **Build it only after the owner has run two or three campaigns by
-   hand**, so it is designed around real needs. Any countdown must use a
-   real `ends_at`, never a timer that resets on reload. Don't show stock
-   counts: there is no stock tracking. Overlaps with Phase 8's deals
-   surface; Phase 8 should not grow into this.
+3. **Home-page sections: ordered category rows** (owner, 2026-12-13).
+   This replaces the earlier "section customiser / `promo_sections` table
+   with display-order controls" entry. The plan is now:
+   - One row per category on the home page.
+   - **Each section row carries** (owner, 2026-12-13):
+     - the **category** it draws its products from. That is a selector,
+       not a product list: the row shows whatever `menu_items` have that
+       category (section 5, "No surface holds its own product list");
+     - an owner-editable **heading**. It defaults to the category name
+       and can be overridden, so the copy can change without renaming the
+       category;
+     - an optional one-line **description** shown under the heading,
+       hidden entirely when blank;
+     - an **order position**;
+     - an **on/off toggle**.
+   - **Sections admin** (owner, 2026-12-13; supersedes "existing
+     display-order controls, no drag-and-drop"): a Sections list in the
+     admin panel, one entry per category row on the home page. Each entry
+     has an on/off toggle and the list is **reordered by dragging**.
+     - Must work with **touch on a phone**, not only a mouse. HTML5
+       drag-and-drop does not fire on mobile, so build it on **pointer
+       events**.
+     - **Auto-scroll** the page while dragging near the top or bottom
+       edge of the viewport.
+     - A **keyboard-accessible alternative** (e.g. focus an entry, move
+       it with arrow keys, announce the new position).
+     - The owner chose drag over up/down buttons knowing it costs more to
+       build.
+   - No arbitrary section types, no page builder.
+   - **Depends on occasion-based categories (Blocked on the owner, item 2)
+     and a real catalogue. Do not build it before both exist.**
+   - It is an admin change, so it needs explicit approval like other admin
+     work ("Out of scope" below).
 4. **"Successful deliveries" counter (Jumia-style): not until there is a
    real orders table with a paid status** (the bank-transfer project, D6).
    `order_submitted` counts WhatsApp opens, not sales, so a counter built
@@ -1577,9 +1758,16 @@ together so it stays visible.
    field in the admin featured form). Since Phase 7 a featured row without it
    shows no price and no "Add to cart", only "Ask about this", so a blank
    link is visible to customers.
+   **Categories should be occasion-based** (owner, 2026-12-13): e.g.
+   Birthdays, Weddings, Children, Christmas, Express. Not product types
+   (Cakes, Cupcakes, Desserts). This one choice gates three things: the
+   per-slide hero CTAs (Visual A), the home-page category rows (Deferred
+   item 3) and the chip row. It needs no code change. It only decides what
+   goes in the category field.
 3. **Business facts:** delivery area (and fee), notice period for custom
-   cakes, and a price floor. Blocks the hero copy (interim, SW v37), the
-   fact row that replaces the about block (Phase 8). The "needs N days'
+   cakes, and a price floor. Blocks the hero copy (interim, SW v37) and the
+   optional fact row (8c). It does not block removing the about block,
+   which goes regardless. The "needs N days'
    notice" label is per product (`lead_time_days`, Phase 8), so it needs
    each product's lead time, not one global notice period.
 
@@ -1632,6 +1820,16 @@ image files (section 7).
   network-first + legacy logo path, v46 = Phase 8b-1 + admin-panel.html out
   of precache).
   Always read line 1 of service-worker.js before bumping.
+- **No surface holds its own product list** (owner, 2026-12-13). A row,
+  section, sale or any other grouping on the storefront is a VIEW over
+  `menu_items`, selected by a property of the product itself: its
+  category, or a discount (`original_price > price`). The surface stores
+  only its own settings (on/off, heading, description, link, order, end
+  time), never which products belong to it. Putting a product in a group
+  means editing that product. If a surface ever gains a membership list,
+  a product lives in two places and they drift: that is what the specials
+  table was, and why 8b removed it. Applies to the deals surface / flash
+  sale (8c) and the home-page category sections (Deferred item 3).
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
   deferred scripts) and is added to PRECACHE_URLS and sitemap.xml
