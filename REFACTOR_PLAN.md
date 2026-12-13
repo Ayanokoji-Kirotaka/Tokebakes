@@ -907,10 +907,29 @@ same testing. Build them as one row helper.
 - Report requests, bytes and time to first card, before and after.
 
 **Phase 7: conversion**
-Quick add-to-cart from a card when the item has no *required* option groups
-(through `addEntryToCart` + `normalizeCartEntry`, with the same
-configuration_key). Otherwise the card goes to the PDP. A sticky mobile cart
-mini-bar driven by `cart:updated`. An availability label.
+Owner's scope (confirmed 2026-12-13): three items.
+1. **Quick add-to-cart from a catalogue card** when the product has no
+   *required* option groups (through `addEntryToCart` +
+   `normalizeCartEntry`, with the same configuration_key). Otherwise the
+   card goes to the product page.
+2. **Prev/next controls on horizontal product rows at desktop widths**
+   (moved here from Visual B). Swipe is discoverable on phones; sideways
+   scroll on a laptop often isn't. Same component: the row's horizontal
+   scrollbar is visually crude at desktop widths. Restyle or hide it once
+   the buttons exist (keep it usable by keyboard and trackpad).
+3. **Clearer availability state on cards.**
+   *Open question, settle before building:* RLS
+   (`menu_items_public_read USING (is_available = true)`, section 7) means
+   the storefront never receives an unavailable product, and there is no
+   stock tracking. So today a card has no "unavailable" state to show. Either
+   define what "availability" means here (e.g. "made to order / needs N
+   days' notice", which is blocked on the notice period, see "Blocked on the
+   owner"), or show unavailable items, which needs an RLS change, and that
+   is a hard constraint (section 5). Don't invent stock counts.
+
+*Was in the earlier draft, not in the owner's list:* a sticky mobile cart
+mini-bar driven by `cart:updated`. Owner to confirm whether it stays in
+Phase 7, moves, or goes.
 
 **Visual Pass (after Phase 7, before Phase 8)**
 
@@ -942,6 +961,9 @@ mini-bar driven by `cart:updated`. An availability label.
   prices, active chips), so orange always means "you can do something here".
 - Unify the two oranges. Specials CTAs use a salmon/coral that doesn't
   match the brand brown-orange used elsewhere.
+- Specials cards render washed out next to menu cards (lower contrast
+  surface and text). Fix with the orange above. If Phase 8 has already
+  scrapped the special card type by then, both items go with it.
 - Simplify the product cards. The "Cinematic Glass" treatment was designed
   for a page with no photography; with real cake photos the card should get
   out of the way: flat surface, consistent image ratio, title, price.
@@ -949,8 +971,8 @@ mini-bar driven by `cart:updated`. An availability label.
   reads as two blocks. Bring it into the same container, quieter than the
   title.
 - Decide whether "Fully Customizable" returns as a small badge.
-- Horizontal product rows (Phase 5) need prev/next controls on desktop.
-  Swipe is discoverable on phones; sideways scroll on a laptop often isn't.
+- ~~Horizontal product rows need prev/next controls on desktop.~~ Moved
+  to Phase 7, together with the crude desktop scrollbar.
 
 *COPY (blocked on owner input: the business isn't fully set up yet)*
 - Delivery area and fee, lead time for custom cakes and a price floor don't
@@ -1113,6 +1135,51 @@ touches):
    refactor: it's scheduled in **Phase 6**, together with the admin CSS
    split (D3). The admin page keeps working: the service worker's normal
    runtime route caches admin.js on the first admin visit.
+
+3. **Section customiser / page builder for the admin: deliberately
+   deferred.** A drag-to-reorder page builder was considered and rejected
+   for now. The cheap version, when it comes: a `promo_sections` table
+   (title, subtitle, background, is_active, display_order, ends_at, product
+   rule) that reuses the admin's existing display-order controls rather
+   than drag-and-drop (additive SQL, public read, `is_admin()` write).
+   **Build it only after the owner has run two or three campaigns by
+   hand**, so it is designed around real needs. Any countdown must use a
+   real `ends_at`, never a timer that resets on reload. Don't show stock
+   counts: there is no stock tracking. Overlaps with Phase 8's deals
+   surface; Phase 8 should not grow into this.
+4. **"Successful deliveries" counter (Jumia-style): not until there is a
+   real orders table with a paid status** (the bank-transfer project, D6).
+   `order_submitted` counts WhatsApp opens, not sales, so a counter built
+   from it would be dishonest.
+
+**Smaller items (not yet scheduled):**
+- **Admin sync badge is misleading.** The admin sync badge (admin.js
+  ≈158, `badge.textContent = …`) shows `Up to date (v133)`. That number is the site_metadata
+  content_version, but it reads like a build version. Relabel it (e.g.
+  "Content v133"), and show the live `SW_VERSION` next to it, because that
+  is the number that tells you whether a deploy landed. The SW version can
+  be read from the active cache names (`toke-bakes-precache-vNN`) or by
+  messaging the service worker. This is an admin.js change, so it needs the
+  same explicit approval as other admin work (section 4 "Out of scope").
+  Label only: don't rename the content_version sync (section 5).
+- Specials washed out + salmon CTAs: folded into Visual B (above).
+- Crude desktop scrollbar under product rows: folded into Phase 7 item 2.
+
+### Blocked on the owner
+Nothing below can be built well until the owner supplies it. Listed
+together so it stays visible.
+1. **Real product photography.** Two or three photos for the hero
+   carousel, plus product shots. **This has the longest lead time in the
+   project.** Visual A (photo hero, colour wash, header over the hero) and
+   Visual B (flat cards built for real photos) both depend on it. Today
+   every image path points at folders that don't exist (section 7, 6c).
+2. **A real catalogue** with category and tags filled in, replacing the 4
+   dummy menu rows (and the dummy featured/specials/hero rows). Chips,
+   search ranking and related products are all driven by this data.
+3. **Business facts:** delivery area (and fee), notice period for custom
+   cakes, and a price floor. Blocks the hero copy (interim, SW v37), the
+   fact row that replaces the about block (Phase 8), and any "needs N days'
+   notice" availability label (Phase 7 item 3).
 
 Responsive image sizes are **not** a deferred item. They are a conditional
 inside Phase 6 ("if Supabase Storage allows it", see Phase 6).
