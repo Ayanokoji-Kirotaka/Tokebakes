@@ -1346,7 +1346,9 @@ async function getMenuOptionMap(forceRefresh = false) {
   }
 
   try {
-    return await requestPromise;
+    const optionMap = await requestPromise;
+    syncQuickAddButtons();
+    return optionMap;
   } finally {
     if (!forceRefresh) {
       inFlightMenuOptionRequest = null;
@@ -1358,6 +1360,26 @@ function getOptionsForMenuItem(itemId) {
   const key = normalizeItemId(itemId);
   if (!key) return [];
   return cachedMenuOptionMap.get(key) || [];
+}
+
+// True only when the option map is loaded and the product has a required
+// group. Before the map arrives this says false; the quick-add click
+// re-checks after awaiting the map.
+function menuItemNeedsOptions(itemId) {
+  return getOptionsForMenuItem(itemId).some((group) => group?.required);
+}
+
+// Cards drawn before the option map arrived may carry "Add to cart" for a
+// product that needs options. Once the map is known, take those buttons off
+// (the card then goes to the product page, like any card with options).
+function syncQuickAddButtons(root = document) {
+  if (!root?.querySelectorAll) return;
+  root.querySelectorAll(".product-card[data-quick-add-id]").forEach((card) => {
+    if (!menuItemNeedsOptions(card.dataset.quickAddId)) return;
+    card.querySelector(".product-card-actions")?.remove();
+    delete card.dataset.quickAddId;
+    card.dataset.hasCta = "false";
+  });
 }
 
 function normalizeQuery(query) {
@@ -2378,9 +2400,17 @@ function renderProductCard(
     contextKey === "specials"
       ? getSpecialPageHref(item?.id)
       : getProductPageHref(linkedMenuId);
-  const showActionCta = isSpecialCard;
   const showPricing =
     contextKey !== "featured" || Boolean(normalizeItemId(linkedMenuId));
+  // Quick add (Phase 7): any card that stands for a menu item, unless that
+  // item is known to need options (then the card goes to the product page).
+  const quickAddId =
+    !isSpecialCard && showPricing ? normalizeItemId(linkedMenuId) : "";
+  const showQuickAdd = Boolean(quickAddId) && !menuItemNeedsOptions(quickAddId);
+  // A featured card with no menu item behind it: a WhatsApp enquiry instead,
+  // so every featured card ends in an action.
+  const showAskLink = contextKey === "featured" && !showPricing;
+  const showActionCta = isSpecialCard || showQuickAdd || showAskLink;
   const imageHints = getAdaptiveImageHints(index, { belowFold });
   const placeholder =
     PUBLIC_IMAGE_PLACEHOLDERS[contextKey] || PUBLIC_IMAGE_PLACEHOLDERS.specials;
@@ -2528,13 +2558,36 @@ function renderProductCard(
   if (showActionCta) {
     const actions = document.createElement("div");
     actions.className = "product-card-actions";
-    const cta = document.createElement("button");
-    cta.type = "button";
-    cta.className = "product-card-cta";
-    cta.dataset.orderDirect = "true";
-    cta.textContent = ctaLabel;
-    cta.setAttribute("aria-label", `Order ${titleText}`);
-    actions.appendChild(cta);
+    if (isSpecialCard) {
+      const cta = document.createElement("button");
+      cta.type = "button";
+      cta.className = "product-card-cta";
+      cta.dataset.orderDirect = "true";
+      cta.textContent = ctaLabel;
+      cta.setAttribute("aria-label", `Order ${titleText}`);
+      actions.appendChild(cta);
+    } else if (showQuickAdd) {
+      card.dataset.quickAddId = quickAddId;
+      const add = document.createElement("button");
+      add.type = "button";
+      add.className = "product-card-cta product-card-cta--add";
+      add.dataset.quickAdd = "true";
+      add.textContent = "Add to cart";
+      add.setAttribute("aria-label", `Add ${titleText} to cart`);
+      actions.appendChild(add);
+    } else if (showAskLink) {
+      actions.classList.add("product-card-actions--ask");
+      const ask = document.createElement("a");
+      ask.className = "product-card-cta product-card-cta--ask";
+      ask.href = `https://wa.me/${BUSINESS_PHONE_WAME}?text=${encodeURIComponent(
+        `Hi Toke Bakes, I'd like to ask about "${titleText}".`,
+      )}`;
+      const askLabel = document.createElement("span");
+      askLabel.textContent = "Ask about this";
+      ask.append(tbIcon("whatsapp"), askLabel);
+      ask.setAttribute("aria-label", `Ask about ${titleText} on WhatsApp`);
+      actions.appendChild(ask);
+    }
     body.appendChild(actions);
   }
 
@@ -2595,6 +2648,88 @@ function fillProductRow(section, items, context) {
   // Rows sit below the first row on every page that has them.
   renderProductCards(track, list, context, { belowFold: true });
   section.hidden = false;
+  enhanceProductRow(section);
+}
+
+let productRowNavCounter = 0;
+
+// Prev/next buttons for a product row (Phase 7). CSS shows them at desktop
+// widths only, where sideways scrolling is hard to discover; phones swipe.
+// Safe to call repeatedly: each row (and each SPA-swapped copy) is set up once.
+function enhanceProductRow(section) {
+  const track = section?.querySelector(".product-row-track");
+  const head = section?.querySelector(".product-row-head");
+  if (!track || !head) {
+    return;
+  }
+  if (track.dataset.rowNavReady === "true") {
+    if (typeof track.__tbRowNavUpdate === "function") track.__tbRowNavUpdate();
+    return;
+  }
+  track.dataset.rowNavReady = "true";
+  if (!track.id) {
+    productRowNavCounter += 1;
+    track.id = `product-row-track-${productRowNavCounter}`;
+  }
+
+  const heading = toSafeString(
+    head.querySelector(".product-row-title")?.textContent,
+    "products",
+  ).trim();
+  const nav = document.createElement("div");
+  nav.className = "product-row-nav";
+  nav.hidden = true;
+  const makeButton = (direction) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `product-row-nav-btn product-row-nav-btn--${direction}`;
+    button.setAttribute("aria-controls", track.id);
+    button.setAttribute(
+      "aria-label",
+      `${direction === "prev" ? "Previous" : "Next"} ${heading}`,
+    );
+    button.appendChild(tbIcon("chevron"));
+    button.addEventListener("click", () => {
+      const reduceMotion =
+        window.matchMedia &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      track.scrollBy({
+        left: (direction === "prev" ? -1 : 1) * track.clientWidth * 0.9,
+        behavior: reduceMotion ? "auto" : "smooth",
+      });
+      // An instant scroll is done now; a smooth one updates on scrollend.
+      if (reduceMotion && track.__tbRowNavUpdate) track.__tbRowNavUpdate();
+    });
+    return button;
+  };
+  const prev = makeButton("prev");
+  const next = makeButton("next");
+  nav.append(prev, next);
+  head.appendChild(nav);
+
+  let frame = 0;
+  const update = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    const maxScroll = track.scrollWidth - track.clientWidth;
+    nav.hidden = maxScroll <= 1;
+    prev.disabled = track.scrollLeft <= 1;
+    next.disabled = track.scrollLeft >= maxScroll - 1;
+  };
+  // Scrolling is throttled to a frame; setup, resize and refills update now.
+  const onScroll = () => {
+    if (!frame) frame = requestAnimationFrame(update);
+  };
+  track.__tbRowNavUpdate = update;
+  track.addEventListener("scroll", onScroll, { passive: true });
+  track.addEventListener("scrollend", update, { passive: true });
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(update).observe(track);
+  } else {
+    window.addEventListener("resize", update, { passive: true });
+  }
+  section.dataset.rowNav = "true";
+  update();
 }
 
 const STOREFRONT_SPECIALS_ROW_LIMIT = 8;
@@ -3301,6 +3436,8 @@ window.TBStorefront = (function createStorefront() {
       }
       container.insertBefore(node, cursor);
     });
+    // Cached cards built before the option map arrived.
+    syncQuickAddButtons(container);
     schedulePostRenderEnhancements();
   }
 
@@ -6425,6 +6562,100 @@ function initProductCardLinkInteractions() {
   window.productCardLinkClickHandler = clickHandler;
 }
 
+// The menu row behind a quick-add card: the menu row, not the card dataset,
+// supplies price, title and image.
+async function findMenuItemForQuickAdd(itemId) {
+  const id = normalizeItemId(itemId);
+  if (!id) return null;
+  const matches = (item) => normalizeItemId(item?.id) === id;
+  if (renderedMenuItemLookup.has(id)) return renderedMenuItemLookup.get(id);
+  const cached = toArray(cachedMenuItems).find(matches);
+  if (cached) return cached;
+  try {
+    return toArray(await getMenuItems(false)).find(matches) || null;
+  } catch {
+    return null;
+  }
+}
+
+// Quick add (Phase 7): "Add to cart" on a card adds one of a product that
+// has no required options, as a configurator add with nothing selected would
+// (same configuration_key, so the lines merge). Registered once on document.
+function initProductCardQuickAdd() {
+  if (window.productCardQuickAddHandler) return;
+
+  const clickHandler = async (event) => {
+    const target =
+      event.target instanceof Element ? event.target : event.target?.parentElement;
+    const button = target?.closest("button[data-quick-add='true']");
+    if (!button) return;
+    const card = button.closest(".product-card[data-quick-add-id]");
+    if (!card) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (button.disabled) return;
+    button.disabled = true;
+
+    const openProductPage = () => {
+      button.disabled = false;
+      const link = card.querySelector(".product-card-link");
+      if (link) link.click();
+    };
+
+    try {
+      const itemId = card.dataset.quickAddId;
+      // The card may have been drawn before the option map arrived.
+      await getMenuOptionMap(false).catch(() => null);
+      if (menuItemNeedsOptions(itemId)) {
+        openProductPage();
+        return;
+      }
+      const item = await findMenuItemForQuickAdd(itemId);
+      if (!item || !isMenuItemAvailable(item)) {
+        openProductPage();
+        return;
+      }
+
+      const name = toSafeString(item.title, "Menu Item");
+      const basePrice = Math.max(0, toMoney(item.price, 0));
+      addEntryToCart({
+        id: item.id,
+        name,
+        image: toSafeString(item.image),
+        quantity: 1,
+        base_price: basePrice,
+        option_adjustment: 0,
+        unit_price: basePrice,
+        price: basePrice,
+        selected_options: [],
+        custom_message: null,
+        configuration_key: buildCartConfigurationKey({
+          id: item.id,
+          name,
+          selectedOptions: [],
+          customMessage: "",
+        }),
+      });
+      showNotification("Item added to cart", "success");
+
+      button.textContent = "Added";
+      button.dataset.added = "true";
+      setTimeout(() => {
+        button.textContent = "Add to cart";
+        delete button.dataset.added;
+        button.disabled = false;
+      }, 1500);
+    } catch (error) {
+      console.error("Quick add failed:", error);
+      button.disabled = false;
+      showNotification("Couldn't add that item. Please try again.", "error");
+    }
+  };
+
+  document.addEventListener("click", clickHandler);
+  window.productCardQuickAddHandler = clickHandler;
+}
+
 function getMenuItemFromElement(menuItem) {
   if (!menuItem) return null;
   const itemId = normalizeItemId(menuItem.dataset.id);
@@ -7615,6 +7846,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initMenuInteractions();
   initProductCardOrderInteractions();
   initProductCardLinkInteractions();
+  initProductCardQuickAdd();
   initOrderFunctionality();
   initPwaInstallUi();
 

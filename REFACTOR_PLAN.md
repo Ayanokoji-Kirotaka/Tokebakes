@@ -36,7 +36,7 @@ than pages.
 | 6a | Efficiency: gates, skeletons, loaders | **Done**, commit cc70cd9 (SW v38). See 6a below |
 | 6b | Efficiency: admin CSS split + drop admin.js from precache | **Built, awaiting owner test/commit** (SW v40). See 6b below |
 | 6c | Efficiency: icons, polling, image hints, srcset go/no-go, final metrics | **Built, awaiting owner test/commit** (SW v42). See 6c below |
-| 7 | Conversion details | Not started |
+| 7 | Conversion details: quick add, row prev/next (item 3 moved to Phase 8, mini-bar dropped) | **Built, awaiting owner test/commit** (SW v43). See 7 below |
 | — | Decorative effects removed: scroll reveal, ripple, 3D tilt, cursor glow (outside the phases) | **Built, awaiting owner test** (SW v41). See "Decorative effects removed" below |
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
 | — | Interim hero copy (outside the phases) | **Built, awaiting owner test/commit** (SW v37). See Visual Pass, COPY |
@@ -63,6 +63,74 @@ links, so admin rules moved to admin.css may lose to it (check the link order
 on admin-panel.html before moving anything); 6c, theme-manager.js is also
 loaded by admin-panel.html; the srcset check needs a read request to
 production (ask first).
+
+### 7. Phase 7: what was built (awaiting owner test/commit)
+Files: scripts/script.js, styles/product-card.css, styles/style.css,
+index.html, product.html, order.html, privacy.html, terms-of-use.html (one
+sprite symbol each), service-worker.js (v42 → v43), this file. No admin
+files, no SQL, no storage keys, no cart shape change.
+Owner decisions (2026-12-13): item 3 (availability) deferred to Phase 8 as a
+per-product `lead_time_days`; the sticky mobile cart mini-bar dropped; quick
+add on every menu-item card, featured included; an unresolved featured card
+gets a WhatsApp "Ask about this" action.
+- **Quick add.** `renderProductCard` puts "Add to cart"
+  (`button.product-card-cta.product-card-cta--add[data-quick-add]`, the same
+  CTA slot and styling as "Order now") on every card that stands for a menu
+  item: catalogue (`menu`), PDP related/suggestion rows (`menu`), and
+  `featured` cards whose `linked_menu_item_id` resolved. Never on specials
+  (D2). The card carries `data-quick-add-id`.
+  - Hidden when the product has a **required** option group
+    (`menuItemNeedsOptions`, from `cachedMenuOptionMap`). Cards drawn before
+    the option map arrived are fixed by `syncQuickAddButtons()`, which runs
+    after every `getMenuOptionMap` and after each keyed-grid reconcile (cached
+    cards). Optional-only groups still get quick add (nothing selected, as
+    the configurator would).
+  - `initProductCardQuickAdd` (document-level, bound once at boot): awaits
+    the option map, re-checks required groups (→ follows the title link to
+    the PDP), resolves the menu row (`findMenuItemForQuickAdd`: rendered
+    lookup → `cachedMenuItems` → `getMenuItems`), then `addEntryToCart` with
+    an entry identical to a configurator add with nothing selected: same
+    `configuration_key` (`id::[]::`), so the lines merge. Toast "Item added
+    to cart"; the button reads "Added" (disabled) for 1.5s.
+  - **Unresolved featured card** (no `menu_item_id` match): no price, no
+    link, so it gets `a.product-card-cta--ask` "Ask about this" →
+    `wa.me/BUSINESS_PHONE_WAME` with "Hi Toke Bakes, I'd like to ask about
+    "<title>"." (encodeURIComponent), outline style, pinned to the card
+    bottom (`.product-card-actions--ask { margin-top: auto }`) so it lines up
+    with the Add buttons. **Leaving `menu_item_id` blank on a featured row
+    now has a visible cost** (see "Blocked on the owner" 2).
+- **Row prev/next.** `enhanceProductRow(section)` runs at the end of
+  `fillProductRow` (Specials row, PDP rows). Idempotent per track. Adds
+  `.product-row-nav` (two buttons, `aria-controls` the track, labels
+  "Previous/Next <heading>", icon `tb-i-chevron`, prev mirrored in CSS) to
+  `.product-row-head`; click scrolls 90% of the track width (smooth unless
+  reduced motion). Disabled at each end; hidden when the row doesn't
+  overflow. Updates on setup/resize (ResizeObserver)/scrollend directly, on
+  scroll via rAF. CSS shows the buttons at ≥769px only; there, and only once
+  JS set `data-row-nav`, the track scrollbar is hidden (trackpad/shift-wheel
+  still scroll). Phones unchanged (swipe). The featured row wraps on desktop,
+  so it has no buttons.
+- **Sprite:** new `tb-i-chevron` (FA Free 6.5.1 chevron-right, verbatim)
+  in all 5 public pages.
+- Verified headless (mock data incl. a required-option product and an
+  unlinked featured row), 390 and 1280: buttons on the right cards, required
+  one excluded (also after a late option map), two adds → one line qty 2 with
+  the configurator's key, required featured → PDP, Specials keep "Order now",
+  ask href encoded, nav visible/disabled/hidden correctly, scroll 727px with
+  prev enabled after; SPA index → PDP → Back: PDP related row has quick add
+  + nav, one add per click, index row re-enhanced once. Dark mode computed
+  colours (nav: dark surface, light icon) and Christmas/Halloween
+  screenshots. Admin login: no errors, FA intact (admin doesn't load
+  script.js).
+- **Known, not changed:** white CTA text on the light featured/menu orange
+  gradient is low contrast (same as the existing "Order now"); belongs to
+  Visual B's "orange for actions" pass. A keyed-grid card cached off-screen
+  keeps its button until it is re-inserted (then synced); a click before
+  that still routes to the PDP.
+- Headless gotchas: rAF doesn't fire in these `--dump-dom` runs (polyfill it
+  with setTimeout in the test to exercise SPA re-init); CSS transitions don't
+  advance either, so check dark-mode colours with `transition:none`. The
+  theme comes from the `website_themes` mock answer, not localStorage.
 
 ### Decorative effects removed (outside the phases, SW v41)
 Owner decision: removed outright, not gated behind conservative perf mode.
@@ -917,8 +985,9 @@ Owner's scope (confirmed 2026-12-13): three items.
    scroll on a laptop often isn't. Same component: the row's horizontal
    scrollbar is visually crude at desktop widths. Restyle or hide it once
    the buttons exist (keep it usable by keyboard and trackpad).
-3. **Clearer availability state on cards.**
-   *Open question, settle before building:* RLS
+3. ~~**Clearer availability state on cards.**~~ **Deferred to Phase 8
+   (owner, 2026-12-13)** as a per-product `lead_time_days` (see the Phase 8
+   stub). Original note: RLS
    (`menu_items_public_read USING (is_available = true)`, section 7) means
    the storefront never receives an unavailable product, and there is no
    stock tracking. So today a card has no "unavailable" state to show. Either
@@ -928,8 +997,8 @@ Owner's scope (confirmed 2026-12-13): three items.
    is a hard constraint (section 5). Don't invent stock counts.
 
 *Was in the earlier draft, not in the owner's list:* a sticky mobile cart
-mini-bar driven by `cart:updated`. Owner to confirm whether it stays in
-Phase 7, moves, or goes.
+mini-bar driven by `cart:updated`. **Dropped (owner, 2026-12-13):** the
+sticky header already shows the cart count and ring.
 
 **Visual Pass (after Phase 7, before Phase 8)**
 
@@ -1024,6 +1093,15 @@ in section 4.
 - **The Specials chip survives only as a filter over discounted products**,
   not as a separate data source. Revisit whether it earns its place once
   discounts are a normal product property.
+
+*Amendment (owner, 2026-12-13): availability as lead time, per product.*
+Phase 7 item 3 moves here. `menu_items` gets a nullable `lead_time_days`
+(integer), edited in the admin item form next to `original_price`, and the
+card/PDP show "Needs N days' notice" when it is set. Per product, not a
+global label: a cupcake and a three-tier wedding cake have different lead
+times, and that difference is what makes the label worth showing. Schema
+work (additive SQL, owner-run), so it belongs with `original_price`, not
+with the owner-editable site text. Don't invent stock counts.
 
 *To settle when Phase 8 is written* (constraints from section 5 that this
 touches):
@@ -1163,7 +1241,7 @@ touches):
   same explicit approval as other admin work (section 4 "Out of scope").
   Label only: don't rename the content_version sync (section 5).
 - Specials washed out + salmon CTAs: folded into Visual B (above).
-- Crude desktop scrollbar under product rows: folded into Phase 7 item 2.
+- Crude desktop scrollbar under product rows: done in Phase 7 item 2.
 
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed
@@ -1176,10 +1254,16 @@ together so it stays visible.
 2. **A real catalogue** with category and tags filled in, replacing the 4
    dummy menu rows (and the dummy featured/specials/hero rows). Chips,
    search ranking and related products are all driven by this data.
+   **Catalogue-entry checklist** for every row the owner adds: category,
+   tags, and on every featured row a `menu_item_id` (the "Linked Menu Item"
+   field in the admin featured form). Since Phase 7 a featured row without it
+   shows no price and no "Add to cart", only "Ask about this", so a blank
+   link is visible to customers.
 3. **Business facts:** delivery area (and fee), notice period for custom
    cakes, and a price floor. Blocks the hero copy (interim, SW v37), the
-   fact row that replaces the about block (Phase 8), and any "needs N days'
-   notice" availability label (Phase 7 item 3).
+   fact row that replaces the about block (Phase 8). The "needs N days'
+   notice" label is per product (`lead_time_days`, Phase 8), so it needs
+   each product's lead time, not one global notice period.
 
 Responsive image sizes are **not** a deferred item. They are a conditional
 inside Phase 6 ("if Supabase Storage allows it", see Phase 6).
@@ -1221,12 +1305,12 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v42** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v43** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
   v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
-  removed, v42 = Phase 6c).
+  removed, v42 = Phase 6c, v43 = Phase 7).
   Always read line 1 of service-worker.js before bumping.
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
@@ -1405,7 +1489,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v42 after Phase 6c) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v43 after Phase 7) of service-worker.js. PRECACHE_URLS covers the
   public pages, admin-panel.html, the public scripts (admin.js and admin.css
   are not precached since 6b; runtime-cached on the first admin visit) and the
   styles. Navigation is network-first (16s), with index.html as the offline

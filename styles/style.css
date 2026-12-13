@@ -4620,9 +4620,74 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 }
 
 .product-row-title {
-  margin: 0;
+  margin: 0 auto 0 0;
   font-size: clamp(1.3rem, 3vw, 1.8rem);
   color: var(--text);
+}
+
+/* Prev/next (Phase 7, enhanceProductRow): desktop only. JS hides the pair
+   when the row doesn't overflow. */
+.product-row-nav {
+  display: none;
+}
+
+@media (min-width: 769px) {
+  .product-row-head {
+    align-items: center;
+  }
+
+  .product-row-nav:not([hidden]) {
+    display: flex;
+    flex-shrink: 0;
+    gap: 0.5rem;
+  }
+
+  .product-row-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.9rem;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition:
+      background-color var(--motion-fast) ease,
+      opacity var(--motion-fast) ease;
+  }
+
+  .product-row-nav-btn--prev .tb-icon {
+    transform: scaleX(-1);
+  }
+
+  .product-row-nav-btn:hover:not(:disabled) {
+    background: var(--primary-soft);
+  }
+
+  .product-row-nav-btn:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  .product-row-nav-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  /* Buttons replace the crude scrollbar; only once they exist, so a row
+     without JS keeps its scrollbar. Trackpad and shift+wheel still scroll. */
+  .product-row[data-row-nav] .product-row-track {
+    scrollbar-width: none;
+  }
+
+  .product-row[data-row-nav] .product-row-track::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .product-row-more {

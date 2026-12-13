@@ -605,6 +605,50 @@ html:not([data-theme="dark"]) .product-card-desc {
   padding-bottom: 0.9rem;
 }
 
+/* Quick add (Phase 7): the same CTA as "Order now". Above the stretched
+   title link, keyboard-visible, and calmer while showing "Added". */
+.product-card-cta:focus-visible {
+  outline: 3px solid var(--tb-card-accent);
+  outline-offset: 3px;
+}
+
+.product-card-cta--add[data-added="true"] {
+  opacity: 0.85;
+  cursor: default;
+}
+
+.product-card-cta:disabled {
+  cursor: default;
+}
+
+/* Featured card with no menu item behind it: a WhatsApp enquiry, quieter
+   than an add (outline, no fill), pinned to the bottom like the other cards'
+   actions so the card reads as complete. */
+.product-card-actions--ask {
+  margin-top: auto;
+}
+
+.product-card-cta--ask {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--tb-product-title);
+  text-decoration: none;
+  background: transparent;
+  border: 1.5px solid var(--tb-card-accent);
+  box-shadow: none;
+}
+
+.product-card-cta--ask::before {
+  display: none;
+}
+
+.product-card:is(:hover, :focus-within) .product-card-cta--ask {
+  background: color-mix(in srgb, var(--tb-card-accent) 14%, transparent);
+  box-shadow: none;
+}
+
 /* Overlays stay hidden until the theme has painted (see inline head script). */
 html[data-overlay-ready="0"] .product-chip,
 html[data-overlay-ready="0"] .product-card-cta {
