@@ -48,7 +48,7 @@ than pages.
 | 8b-2c | Owner-run SQL dropping `specials` (backup first), written from the preflight results | Built: supabase-phase8b-drop-specials.sql, awaiting owner dump + run. No SW bump (no frontend file). See 8b-2c below |
 | 8c-1 | `site_settings` table (owner-run SQL) + admin "Content" tab | Built: supabase-phase8c-site-settings.sql + Content tab, **awaiting owner SQL run + test/commit**. No SW bump (no precached file). See 8c-1 below |
 | 8c-2 | Storefront flash sale bar (SW v48) | Built, **awaiting owner test/commit** (SW v48). See 8c-2 below |
-| 8c-3 | Deals row + fact row + about block removed (SW v49) | Not started |
+| 8c-3 | Fact row + about block removed + Content tab tidy (SW v49); **no deals row** (owner) | Built, **awaiting owner test/commit** (SW v49). See 8c-3 below |
 
 Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
 home), fcdcdd7 (hotfix: WhatsApp ordering via real links, no popup
@@ -93,7 +93,12 @@ array, **skips** it and says so.
   `site_settings` SQL and the admin "Content" tab. No precached file
   changes, so no SW bump.
 - **8c-2:** the storefront flash sale bar.
-- **8c-3:** the deals row, the fact row, and removing the about block.
+- **8c-3:** the fact row and removing the about block. **No storefront
+  deals row** (owner, 2026-12-14, superseding an earlier "interim
+  hardcoded section" note): the owner waits for the sections system
+  (Deferred item 3) to build it once, properly. The admin "Deals row"
+  card is removed with it, and "Flash sale bar" is relabelled
+  "Announcement bar".
 
 Stop for approval after each. Reason: the whole of 8c is SQL + RLS + sync
 trigger + a new admin tab + three storefront surfaces, which is too large
@@ -105,7 +110,10 @@ Owner answers:
 - **Columns:**
   - flash bar: `flash_bar_enabled`, `flash_bar_text` (≤ 160),
     `flash_bar_link`, `flash_bar_ends_at`;
-  - deals: `deals_row_enabled`;
+  - deals: `deals_row_enabled`. **Present but unused** since 8c-3 (owner):
+    no storefront row reads it and its admin card is gone. Kept, not
+    dropped (a migration for no benefit); the sections system may reuse
+    it when a section can take "discounted" as a source;
   - fact row: `fact_delivery`, `fact_notice`, `fact_how_to_order`
     (≤ 80 each);
   - `updated_at`.
@@ -118,12 +126,107 @@ Owner answers:
   key `toke_bakes_flash_bar_dismissed`, which holds a hash of text +
   link. Settings are cached under `toke_bakes_site_settings_data`. Both
   keys are additive.
-- **About block:** removed in 8c-3. The fact row does not take its slot.
+- **About block:** removed in 8c-3. The fact row does not take its slot;
+  that space stays empty.
+- **Fact row placement** (owner, 8c-3): a thin band directly below the
+  hero, above the catalogue, on index.html. No heading, no card styling
+  (furniture, not a section). **Reason:** the announcement bar is a
+  dismissible, time-bound message; the fact row is permanent standing
+  information. They must not share the top edge, or a visitor can
+  dismiss away the answer to "do you deliver to me?".
 - **`flash_bar_ends_at` only hides the bar. It does not expire any
   discount.** A discount stays on its product until the owner clears
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### 8c-3. Phase 8c-3: what was built (awaiting owner test/commit)
+Files: index.html, order.html, product.html, privacy.html,
+terms-of-use.html (sprite only), scripts/script.js, styles/style.css,
+service-worker.js (**v49**), admin-panel.html, scripts/admin.js, this
+file. No SQL, RLS, storage key, sync, spa-manager.js, update-sync.js or
+admin.css change. Nothing written to production.
+
+**Owner scope corrections (2026-12-14)**, given before approval:
+- no storefront deals row;
+- the admin "Deals row" card is removed;
+- `deals_row_enabled` is kept but unused;
+- "Flash sale bar" → "Announcement bar" (label only);
+- the fact row goes under the hero;
+- the about block is deleted with nothing in its place.
+
+- **About block removed:**
+  - index.html `section.about-preview` is gone. `#main-content` now ends
+    with `#catalogue`, and nothing fills the space.
+  - In style.css, every `.about-*` and `.feature*` rule went, including
+    the media-query copies. In the grouped `.about-preview, .featured, …`
+    rules, only the about member went. About 200 lines.
+  - `grep -nE "about-|\.feature\b" styles/` returns nothing.
+- **Fact row** (index.html, static markup right after the hero, before
+  `.storefront-featured`):
+  - Markup: `div.fact-row[data-fact-row][hidden]`, `role="note"`,
+    `aria-label="Ordering information"`, no heading. It holds three
+    `li.fact-row-item[data-fact=delivery|notice|how][hidden]`, each with an
+    icon (truck, clock, WhatsApp) and `span.fact-row-text`.
+  - **script.js** (in the site settings block):
+    - `renderFactRow(settings)` fills the items through textContent,
+      hides each empty item, and hides the band when all three are empty
+      or the settings are missing.
+    - `renderSiteSettingsSurfaces` renders the flash bar and then the
+      fact row.
+    - `refreshFlashBar` was **renamed `refreshSiteSettings`** (same
+      logic, both callers updated) and now renders both.
+    - `refreshFactRow()` runs in `loadStorefrontContent`. It renders from
+      a fresh cache without touching the flash bar; otherwise it calls
+      `refreshSiteSettings(false)`. Needed because the band is inside
+      `#main-content`, so an SPA navigation into index brings an empty
+      copy.
+    - No new storage key or change type.
+  - **CSS:** a "Fact row (Phase 8c-3)" block at the end of style.css,
+    tokens only:
+    - A thin band with a `--border` hairline below it, and no
+      background, card, radius or shadow.
+    - Stacked on phones; three across, centred, at ≥769px.
+    - Icons use `--primary-strong`, and `--primary` in dark mode.
+    - `[hidden]` wins with `!important`.
+    - **The FA 7 truck and clock get a `tb-icon--fa7` class and draw at
+      1.2em inside the fact row only.** Their 640×640 box has padding,
+      so at 1em they looked visibly smaller than the FA 6 WhatsApp glyph
+      (checked in screenshots). The global `.tb-icon` is unchanged.
+- **Sprite:**
+  - `tb-i-truck` and `tb-i-clock` were added to all 5 pages identically
+    (same md5 for the sprite block).
+  - They are FA Free 7.3.1 paths, supplied verbatim by the owner, with
+    `viewBox 0 0 640 640`.
+  - They have no `TB_ICON_WIDTH_CLASSES` entry, because the box is
+    square.
+- **Admin (owner-approved):**
+  - admin-panel.html: the "Deals row" card is deleted, and the heading
+    "Flash sale bar" now reads "Announcement bar" (same icon, ids and
+    fields).
+  - admin.js: the `site-deals-enabled` fill is dropped, and
+    `deals_row_enabled` is no longer sent in the PATCH, so a save leaves
+    the column as it is.
+  - Two validation messages now say "announcement bar".
+  - The Content tab now has two cards: Announcement bar and Fact row.
+- **Verified** (local mock Supabase + headless Chrome, section 8):
+  - `node --check` passes on script.js, admin.js and service-worker.js,
+    and the new names are unique.
+  - The band sits right after `.hero` and before `.storefront-featured`.
+  - One empty fact → that item hidden; all empty → band hidden.
+  - `<img onerror>` as fact text → literal text, no `<img>`.
+  - site_settings 404 → band hidden, no console error.
+  - No `.about-preview` remains.
+  - SPA order.html → index → band filled, icons resolve from
+    order.html's sprite, one flash bar.
+  - Screenshots at 390px: default light, default dark, Christmas light,
+    Halloween dark. At 1280px: light.
+  - **Headless caveat:** SPA reinit into index sometimes doesn't run in
+    headless (0 catalogue cards too). HEAD shows the same (5 of 6 runs),
+    so it is the known rAF gotcha, not 8c-3. In every run where the
+    catalogue loaded, the band was filled.
+- **Not exercised:** a real browser against live Supabase, and the admin
+  save round trip (needs a live save).
 
 ### 8c-2. Phase 8c-2: what was built (awaiting owner test/commit)
 Files: scripts/config.js, scripts/script.js, styles/style.css,
@@ -267,7 +370,8 @@ between Hero Carousel and Themes):
     optional link, and "Hide after" (`datetime-local`). The hint reads
     "Hides the bar only. Discounts stay until you clear a product's
     original price."
-  - **Deals row:** status, with a hint about original price.
+  - **Deals row:** status, with a hint about original price. (Removed in
+    8c-3, owner.)
   - **Fact row:** three inputs, with the hidden-while-empty hint.
 - admin.js:
   - `loadAdminTabData("content")` → `loadSiteSettingsPanel()` (GET
@@ -843,6 +947,10 @@ unchanged.
   Free 6.5.1 (CC BY 4.0, credited in the comment). The 3 cdnjs `<link>`s are
   gone from those pages. Usage: `<svg class="tb-icon"><use href="#tb-i-x">`.
   **A new icon needs a symbol added to all 5 pages identically.**
+  8c-3 added `tb-i-truck` and `tb-i-clock` (17 symbols now). They are
+  **Font Awesome Free 7.3.1** paths supplied verbatim by the owner, with
+  a square `viewBox="0 0 640 640"`, so no width class; the sprite comment
+  says so.
   - CSS (style.css, before `.theme-toggle .icon`): `.tb-icon` is 1em tall,
     `fill: currentColor`, `vertical-align: -0.125em`; width classes
     `--w75 / --w875 / --w1125 / --w125` reproduce the FA glyph widths
@@ -1807,7 +1915,7 @@ two-up phone grid: https://claude.ai/artifact/6SGj1KQKsWeX76N8f1TxRX
 - Delivery area and fee, lead time for custom cakes and a price floor don't
   exist yet. So:
   - **Remove the "about" block above the footer entirely** (owner,
-    2026-12-13). It is removed, not replaced: don't rewrite it and don't
+    2026-12-13). **Done in 8c-3.** It is removed, not replaced: don't rewrite it and don't
     put filler or the fact row in its slot. It goes whether or not the
     fact row is ever turned on.
   - **The fact row is a separate, optional element**, not the about
@@ -2065,6 +2173,38 @@ touches):
      - The owner chose drag over up/down buttons knowing it costs more to
        build.
    - No arbitrary section types, no page builder.
+   - **End time and countdown** (owner, 2026-12-14). A section may have an
+     optional **end time**. When it passes, the section hides itself
+     automatically. Separately and optionally, a section may show a
+     **visible countdown** to that time. These are two fields, not one: a
+     seasonal section can expire quietly while a promo section shows the
+     clock.
+   - **"Flash sale" is NOT a special section type** (owner, 2026-12-14).
+     The owner makes a section (e.g. "Hot Deals", a name the owner chooses,
+     not a built-in), orders it first and gives it a countdown. No bespoke
+     flash-sale feature is built.
+   - **Discount chips stay on product cards everywhere** the product
+     appears, including inside ordinary category rows. A deals section
+     gathers discounted products; it does not hide the chip elsewhere.
+   - **No interim deals row** (owner, 2026-12-14, superseding an earlier
+     "interim hardcoded section" plan). The sections system builds it,
+     with a section source of **"discounted"** alongside **"category"**.
+     `site_settings.deals_row_enabled` is present but unused, and may be
+     reused then.
+   - **`featured_items` is the last product membership list** (owner,
+     2026-12-14). Each row points at a product through `menu_item_id`, the
+     same pattern retired with specials in 8b (section 5, "No surface
+     holds its own product list"). When the sections system lands,
+     consider replacing it with an `is_featured` boolean on `menu_items`,
+     so the featured row becomes a view like the others. A section's
+     source then becomes **"featured"** alongside **"category"** and
+     **"discounted"**. **Do not build it before then.**
+   - **Rename the admin Content tab's "Flash sale bar" card to
+     "Announcement bar"** (owner, 2026-12-14). **Done in 8c-3.** It is a site-wide
+     announcement line, not a sale: the storefront already labels it
+     `aria-label="Announcement"` (8c-2), and sales now belong to sections.
+     **Label change only:** the `site_settings` field names
+     (`flash_bar_*`) stay as they are.
    - **Depends on occasion-based categories (Blocked on the owner, item 2)
      and a real catalogue. Do not build it before both exist.**
    - It is an admin change, so it needs explicit approval like other admin
@@ -2158,14 +2298,14 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v48** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v49** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
   v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
   removed, v42 = Phase 6c, v43 = Phase 7, v44 = Phase 8a, v45 = admin assets
   network-first + legacy logo path, v46 = Phase 8b-1 + admin-panel.html out
-  of precache, v47 = Phase 8b-2b, v48 = Phase 8c-2).
+  of precache, v47 = Phase 8b-2b, v48 = Phase 8c-2, v49 = Phase 8c-3).
   Always read line 1 of service-worker.js before bumping.
 - **No surface holds its own product list** (owner, 2026-12-13). A row,
   section, sale or any other grouping on the storefront is a VIEW over
@@ -2355,7 +2495,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v48 after 8c-2) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v49 after 8c-3) of service-worker.js. PRECACHE_URLS covers the
   public pages (not admin-panel.html since v46), the public scripts (admin.js and admin.css
   are not precached since 6b; since v45 they, and admin-auth-core.js, are served network-first so a deploy never pairs new admin HTML with an old admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline

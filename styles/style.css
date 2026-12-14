@@ -809,141 +809,7 @@ header {
 }
 
 /* ================== COMPONENTS ================== */
-/* ABOUT, FEATURED, MENU, SPECIALS, ORDER SECTIONS */
-
-/* ================== ABOUT PREVIEW ================== */
-.about-preview {
-  background: var(--surface);
-  border: 1px solid rgba(141, 93, 60, 0.12);
-  border-radius: var(--radius-xl);
-  padding: clamp(3rem, 5vw, 4.5rem);
-  position: relative;
-  overflow: hidden;
-  box-shadow: var(--shadow-lg);
-  margin: 0 1.25rem;
-}
-
-.about-preview::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 20% 20%, rgba(255, 236, 214, 0.42), transparent 30%);
-  pointer-events: none;
-}
-
-.about-preview::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 85% 80%, rgba(183, 108, 51, 0.16), transparent 24%);
-  pointer-events: none;
-}
-
-.about-grid {
-  display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
-  align-items: start;
-  gap: 2rem;
-}
-
-.about-copy {
-  position: relative;
-  z-index: 2;
-  padding-right: 1rem;
-}
-
-.about-copy .eyebrow {
-  display: inline-block;
-  margin-bottom: 1rem;
-  color: var(--primary-strong);
-  letter-spacing: 0.18em;
-  font-size: 0.82rem;
-  text-transform: uppercase;
-  font-weight: 700;
-}
-
-.about-copy h3 {
-  font-size: clamp(2.1rem, 3.8vw, 2.75rem);
-  margin-bottom: 1rem;
-  line-height: 1.05;
-  color: var(--text);
-}
-
-.about-copy p {
-  max-width: 620px;
-  color: var(--text-light);
-  line-height: 1.9;
-  margin-bottom: 1.75rem;
-}
-
-.about-meta {
-  display: grid;
-  gap: 1rem;
-  color: var(--text-light);
-  font-size: 0.98rem;
-}
-
-.about-meta div {
-  padding-left: 1.15rem;
-  position: relative;
-}
-
-.about-meta div::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0.6rem;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--primary-strong);
-}
-
-.about-features {
-  display: grid;
-  gap: 1.3rem;
-}
-
-.feature {
-  background: rgba(255, 255, 255, 0.92);
-  padding: 1.9rem;
-  border-radius: 30px;
-  border: 1px solid rgba(141, 93, 60, 0.12);
-  box-shadow: 0 26px 56px rgba(45, 24, 13, 0.08);
-  position: relative;
-  overflow: hidden;
-}
-
-.feature::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(45deg, rgba(255, 235, 214, 0.16), transparent 45%);
-  pointer-events: none;
-}
-
-.feature h4 {
-  font-size: 1.2rem;
-  margin-bottom: 0.85rem;
-  color: var(--text);
-}
-
-.feature p {
-  margin: 0;
-  color: var(--text-light);
-  line-height: 1.85;
-}
-
-.feature:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 32px 72px rgba(45, 24, 13, 0.12);
-}
-
-@media (max-width: 900px) {
-  .about-grid {
-    grid-template-columns: 1fr;
-  }
-}
+/* FEATURED, MENU, SPECIALS, ORDER SECTIONS */
 
 /* ================== FEATURED CREATIONS ================== */
 .featured {
@@ -2567,10 +2433,6 @@ body.spa-navigating button {
     font-size: 1.8rem;
   }
 
-  .feature:hover {
-    transform: translateY(-3px) scale(1.01);
-  }
-
   .btn:hover {
     transform: translateY(-2px) scale(1.02);
   }
@@ -2604,10 +2466,6 @@ body.spa-navigating button {
 
 /* Extra Small Screens (480px and down) */
 @media (max-width: 480px) {
-  .about-features {
-    grid-template-columns: 1fr;
-  }
-
   .cart-row img {
     width: 60px;
     height: 60px;
@@ -2974,7 +2832,6 @@ header {
   box-shadow: var(--shadow-sm);
 }
 
-.about-preview,
 .featured,
 .menu-section,
 .order-section {
@@ -2989,15 +2846,10 @@ header {
   overflow: hidden;
 }
 
-[data-theme="dark"] .about-preview,
 [data-theme="dark"] .featured,
 [data-theme="dark"] .menu-section,
 [data-theme="dark"] .order-section {
   background: var(--surface);
-}
-
-.about-preview {
-  padding: clamp(2.75rem, 4.2vw, 3.5rem) 1.5rem;
 }
 
 .featured,
@@ -3346,68 +3198,11 @@ main h2 {
   margin-bottom: 0.75rem;
 }
 
-.about-preview h3 {
-  font-size: clamp(2rem, 3.2vw, 2.35rem);
-  letter-spacing: -0.015em;
-  margin-bottom: 0.9rem;
-}
-
-.about-preview > p {
-  max-width: 860px;
-  margin: 0.25rem auto 0;
-  font-size: 1.05rem;
-}
-
 .menu-section .lead {
   max-width: 760px;
   margin: 0.6rem auto 0;
   font-size: 1.05rem;
   color: var(--text-light);
-}
-
-.about-features {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1.25rem;
-  margin-top: 1.75rem;
-}
-
-.feature {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  padding: 1.35rem 1.25rem;
-  transition:
-    transform 220ms ease,
-    box-shadow 220ms ease,
-    border-color 220ms ease;
-}
-
-.feature::after {
-  display: none;
-}
-
-.feature h4 {
-  font-size: 1.15rem;
-  color: var(--secondary);
-  margin-bottom: 0.4rem;
-}
-
-[data-theme="dark"] .feature h4 {
-  color: var(--text);
-}
-
-.feature p {
-  margin: 0;
-  font-size: 0.98rem;
-  color: var(--text-light);
-}
-
-.feature:hover {
-  transform: translateY(-6px);
-  box-shadow: var(--shadow-md);
-  border-color: rgba(230, 122, 0, 0.25);
 }
 
 .menu-section h2,
@@ -4794,4 +4589,76 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   .flash-bar {
     display: none;
   }
+}
+
+/* ================== Fact row (Phase 8c-3) ==================
+   Standing info under the hero on index.html (renderFactRow in script.js).
+   Furniture, not a section: no heading, no card. A thin band, three items
+   across on desktop, stacked on phones. Kept apart from the dismissible
+   announcement bar on purpose. Tokens only. */
+.fact-row {
+  max-width: min(1200px, calc(100% - 2rem));
+  margin: 0.75rem auto 0;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.fact-row-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fact-row-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.fact-row-item .tb-icon {
+  font-size: 1.1rem;
+  color: var(--primary-strong);
+}
+
+/* Truck and clock are Font Awesome 7 glyphs (640x640 box with padding), so
+   at 1em they draw smaller than the FA 6 WhatsApp glyph beside them. */
+.fact-row-item .tb-icon--fa7 {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+/* --primary-strong is the same dark brown in dark mode: too dim there. */
+[data-theme="dark"] .fact-row-item .tb-icon {
+  color: var(--primary);
+}
+
+.fact-row-text {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 769px) {
+  .fact-row-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 2rem;
+    row-gap: 0.5rem;
+  }
+
+  .fact-row-item {
+    font-size: 0.925rem;
+  }
+}
+
+/* Sections get display values elsewhere in the cascade; hidden must win. */
+.fact-row[hidden],
+.fact-row-item[hidden] {
+  display: none !important;
 }

@@ -228,8 +228,8 @@ class WebsiteAutoUpdater {
       requestDynamicCacheClearFromServiceWorker();
       await runContentRefresh("all");
       // site_settings changes arrive as 'all' (8c-2): the flash bar lives
-      // outside the page loaders, so refresh it here.
-      await refreshFlashBar(true);
+      // outside the page loaders, so refresh it (and the fact row) here.
+      await refreshSiteSettings(true);
     } else {
       clearContentCachesForChange(normalizedChangeType);
       requestDynamicCacheClearFromServiceWorker();
@@ -1707,20 +1707,67 @@ function renderFlashBar(settings) {
   }
 }
 
-async function refreshFlashBar(forceRefresh = false) {
+// ---------- Fact row (Phase 8c-3) ----------
+// Standing info under the hero on index.html (static markup, [data-fact-row]).
+// Each item hides while its field is empty; the band hides while all three
+// are. Text goes in via textContent only.
+// deals_row_enabled is read by normalizeSiteSettings but unused: there is no
+// storefront deals row (owner, 8c-3); the sections system may reuse it.
+function renderFactRow(settings) {
+  const row = document.querySelector("[data-fact-row]");
+  if (!row) return;
+  const values = {
+    delivery: settings ? settings.factDelivery : "",
+    notice: settings ? settings.factNotice : "",
+    how: settings ? settings.factHowToOrder : "",
+  };
+  let shown = 0;
+  row.querySelectorAll("[data-fact]").forEach((item) => {
+    const text = toSafeString(values[item.dataset.fact]).trim();
+    const textEl = item.querySelector(".fact-row-text");
+    if (textEl) textEl.textContent = text;
+    item.hidden = !text;
+    if (text) shown += 1;
+  });
+  row.hidden = shown === 0;
+}
+
+function renderSiteSettingsSurfaces(settings) {
+  renderFlashBar(settings);
+  renderFactRow(settings);
+}
+
+async function refreshSiteSettings(forceRefresh = false) {
   if (!document.getElementById("site-header")) return;
   const cached = forceRefresh ? null : readSiteSettingsCache();
   if (cached && cached.settings) {
-    renderFlashBar(cached.settings);
+    renderSiteSettingsSurfaces(cached.settings);
     if (Date.now() - cached.timestamp < CACHE_DURATION_GENERAL) return;
   }
   const result = await getSiteSettings({ forceRefresh });
   if (result.settings) {
-    renderFlashBar(result.settings);
+    renderSiteSettingsSurfaces(result.settings);
   } else if (result.missing) {
-    renderFlashBar(null);
+    renderSiteSettingsSurfaces(null);
   }
   // On a network/server error, keep whatever is showing.
+}
+
+// The fact row is inside #main-content, so an SPA navigation into index brings
+// a fresh empty copy. Fill it from a fresh cache without re-rendering the
+// flash bar (which lives outside the swapped regions); otherwise refresh all.
+async function refreshFactRow() {
+  if (!document.querySelector("[data-fact-row]")) return;
+  const cached = readSiteSettingsCache();
+  if (
+    cached &&
+    cached.settings &&
+    Date.now() - cached.timestamp < CACHE_DURATION_GENERAL
+  ) {
+    renderFactRow(cached.settings);
+    return;
+  }
+  await refreshSiteSettings(false);
 }
 
 // ================== SKELETONS (Phase 6) ==================
@@ -2101,6 +2148,7 @@ async function loadStorefrontContent(forceReload = false, silentRefresh = false)
   await Promise.allSettled([
     loadFeaturedItems(forceReload, silentRefresh),
     loadMenuItems(forceReload, silentRefresh),
+    refreshFactRow(),
   ]);
 }
 
@@ -7572,7 +7620,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   ensureContentCacheVersion();
   // Flash bar (8c-2): cached render first, never awaited, so it can't delay content.
-  refreshFlashBar(false).catch(() => {});
+  refreshSiteSettings(false).catch(() => {});
   warmImageInBackground("images/logos/logo.webp", "high");
   document
     .querySelectorAll("img.logo-sm, img.hero-logo")

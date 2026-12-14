@@ -1230,7 +1230,6 @@ function fillSiteSettingsForm(row) {
   setValue("site-flash-text", toSafeString(row?.flash_bar_text));
   setValue("site-flash-link", toSafeString(row?.flash_bar_link));
   setValue("site-flash-ends-at", isoToLocalDateTimeInput(row?.flash_bar_ends_at));
-  setValue("site-deals-enabled", row?.deals_row_enabled ? "true" : "false");
   setValue("site-fact-delivery", toSafeString(row?.fact_delivery));
   setValue("site-fact-notice", toSafeString(row?.fact_notice));
   setValue("site-fact-how", toSafeString(row?.fact_how_to_order));
@@ -1288,11 +1287,11 @@ function readSiteSettingsForm() {
 
   if (flashText.length > SITE_SETTINGS_FLASH_TEXT_MAX) {
     return {
-      error: `Flash bar text must be ${SITE_SETTINGS_FLASH_TEXT_MAX} characters or fewer.`,
+      error: `Announcement bar text must be ${SITE_SETTINGS_FLASH_TEXT_MAX} characters or fewer.`,
     };
   }
   if (flashEnabled && !flashText) {
-    return { error: "Add the flash bar's text before showing it." };
+    return { error: "Add the announcement bar's text before showing it." };
   }
   if (
     flashLink &&
@@ -1338,7 +1337,6 @@ function readSiteSettingsForm() {
       flash_bar_text: flashText || null,
       flash_bar_link: flashLink || null,
       flash_bar_ends_at: endsAtIso,
-      deals_row_enabled: getValue("site-deals-enabled") === "true",
       fact_delivery: facts.fact_delivery || null,
       fact_notice: facts.fact_notice || null,
       fact_how_to_order: facts.fact_how_to_order || null,
