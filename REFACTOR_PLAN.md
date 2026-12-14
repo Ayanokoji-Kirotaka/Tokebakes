@@ -46,7 +46,9 @@ than pages.
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
 | 8b-2b | Storefront dead code left by 8b-1, menu.html/specials.html precache review, specials.html copy | **Done**, commit 25bb888 (SW v47), verified live. See 8b-2b below |
 | 8b-2c | Owner-run SQL dropping `specials` (backup first), written from the preflight results | Built: supabase-phase8b-drop-specials.sql, awaiting owner dump + run. No SW bump (no frontend file). See 8b-2c below |
-| 8c | Owner-editable site text (flash sale bar, deals switch, fact row) | Not started |
+| 8c-1 | `site_settings` table (owner-run SQL) + admin "Content" tab | Preflight SQL written (supabase-phase8c-preflight.sql), **awaiting owner results**. CREATE SQL and admin tab not written yet. See 8c below |
+| 8c-2 | Storefront flash sale bar (SW v48) | Not started |
+| 8c-3 | Deals row + fact row + about block removed (SW v49) | Not started |
 
 Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
 home), fcdcdd7 (hotfix: WhatsApp ordering via real links, no popup
@@ -85,6 +87,69 @@ supabase-reset-reborn.sql is not readable in these sessions (auto-mode deny
 rule), so the owner runs the preflight and sends back the results.
 Owner answer: Import **accepts** an old backup that still has a `specials`
 array, **skips** it and says so.
+
+**Phase 8c split (owner-approved, 2026-12-14):**
+- **8c-1:** data + admin. Read-only preflight first, then the additive
+  `site_settings` SQL and the admin "Content" tab. No precached file
+  changes, so no SW bump.
+- **8c-2:** the storefront flash sale bar.
+- **8c-3:** the deals row, the fact row, and removing the about block.
+
+Stop for approval after each. Reason: the whole of 8c is SQL + RLS + sync
+trigger + a new admin tab + three storefront surfaces, which is too large
+to review in one sitting.
+
+Owner answers:
+- **Storage:** one-row typed table `public.site_settings` (`id smallint PK
+  CHECK (id = 1)`).
+- **Columns:**
+  - flash bar: `flash_bar_enabled`, `flash_bar_text` (≤ 160),
+    `flash_bar_link`, `flash_bar_ends_at`;
+  - deals: `deals_row_enabled`;
+  - fact row: `fact_delivery`, `fact_notice`, `fact_how_to_order`
+    (≤ 80 each);
+  - `updated_at`.
+- **RLS:** public SELECT, `is_admin()` INSERT/UPDATE, no DELETE.
+- **Admin:** a new tab named **"Content"** (`data-tab="content"`), not
+  "Site text". The ordered category rows / Sections list (Deferred item 3)
+  will join this tab later.
+- **Flash bar:** sits above `#site-header`, outside the SPA-swapped
+  regions, on every public page, not sticky. It is dismissed under a new
+  key `toke_bakes_flash_bar_dismissed`, which holds a hash of text +
+  link. Settings are cached under `toke_bakes_site_settings_data`. Both
+  keys are additive.
+- **About block:** removed in 8c-3. The fact row does not take its slot.
+- **`flash_bar_ends_at` only hides the bar. It does not expire any
+  discount.** A discount stays on its product until the owner clears
+  `original_price`. Never wire auto-expiry of discounts (or of the deals
+  row) from this timestamp. This goes in the SQL column comment and the
+  admin field hint too.
+
+### 8c-1. Phase 8c-1: in progress
+- **Step 1 (done): supabase-phase8c-preflight.sql**, SELECT-only. The
+  owner runs Query A and Query B separately and sends back both results.
+  - **Query A:** does `site_settings` exist; which tables use the
+    `touch_update_signal` / `handle_updated_at` triggers and how;
+    `site_metadata` columns and CHECK constraints; the `menu_items`
+    policies and anon/authenticated grants, as the pattern to copy.
+  - **Query B:** the definitions of `touch_update_signal`,
+    `normalize_change_type`, `handle_updated_at`, `is_admin`,
+    `bump_update_signal` and `get_update_signal`.
+  - Reason: the new table's sync trigger must write a change type the
+    sync accepts, and supabase-reset-reborn.sql is unreadable here. Same
+    approach as 8b-2.
+  - On the client, update-sync's `normalizeChangeType` already maps
+    `site`, `settings` and unknown values to "all", a full refresh.
+    Whether the **database** side accepts a new table name is what
+    Query B answers.
+- **Step 2 (after the results):**
+  - supabase-phase8c-site-settings.sql: additive, re-runnable; seeds the
+    row with `ON CONFLICT DO NOTHING`; uses the shared triggers; ends with
+    `NOTIFY pgrst`. No sync function is changed. If one would have to
+    change, stop and ask.
+  - The admin Content tab: admin-panel.html, admin.js, admin.css. Load
+    with `GET site_settings?id=eq.1`, save with PATCH. The endpoint stays
+    in admin.js; config.js is precached, so it moves there in 8c-2.
 
 ### 8b-1. Phase 8b-1: what was built (awaiting owner SQL run + test/commit)
 Files: supabase-phase8b-migrate-specials.sql (new, owner runs it),
