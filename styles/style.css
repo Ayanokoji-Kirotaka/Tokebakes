@@ -4723,3 +4723,75 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 #site-header .cart-link::before {
   content: none;
 }
+
+/* ================== Flash sale bar (Phase 8c-2) ==================
+   Built by script.js (renderFlashBar) above #site-header, outside the
+   SPA-swapped regions. Not sticky: it scrolls away, the header stays.
+   Tokens only, so all themes and dark mode restyle it. */
+.flash-bar {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: 0.5rem 3rem;
+  background: var(--primary-soft);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  text-align: center;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.flash-bar__text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Text colour is --text, not --primary-strong: the default dark palette
+   keeps the light --primary-strong (#8b4b1f), which fails contrast on the
+   dark bar. The theme colour goes on the underline instead. */
+.flash-bar__link {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--primary-strong);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.flash-bar__link:hover {
+  text-decoration-color: var(--primary);
+}
+
+.flash-bar__link:focus-visible,
+.flash-bar__close:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.flash-bar__close {
+  position: absolute;
+  top: 50%;
+  right: 0.25rem;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.flash-bar__close:hover {
+  color: var(--primary-strong);
+}
+
+@media print {
+  .flash-bar {
+    display: none;
+  }
+}

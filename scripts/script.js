@@ -227,6 +227,9 @@ class WebsiteAutoUpdater {
       clearContentCaches();
       requestDynamicCacheClearFromServiceWorker();
       await runContentRefresh("all");
+      // site_settings changes arrive as 'all' (8c-2): the flash bar lives
+      // outside the page loaders, so refresh it here.
+      await refreshFlashBar(true);
     } else {
       clearContentCachesForChange(normalizedChangeType);
       requestDynamicCacheClearFromServiceWorker();
@@ -1511,6 +1514,215 @@ async function getMenuItems(forceRefresh = false) {
   }
 }
 
+// ================== SITE SETTINGS + FLASH BAR (Phase 8c-2) ==================
+// public.site_settings is one row (id = 1), edited in the admin Content tab.
+// flash_bar_ends_at only HIDES the bar. It never expires a discount: a
+// discount stays until the owner clears that product's original_price. Never
+// read this timestamp for discounts or the deals row.
+// The bar sits above #site-header, outside the SPA-swapped regions, so one
+// instance survives every SPA navigation.
+const SITE_SETTINGS_CACHE_KEY = "toke_bakes_site_settings_data";
+const FLASH_BAR_DISMISSED_KEY = "toke_bakes_flash_bar_dismissed";
+// Same rule as the DB CHECK and the admin: https://…, /path or page.html[?#…].
+const FLASH_BAR_LINK_PATTERN =
+  /^(https:\/\/[^\/\s][^\s]*|\/[^\/\s][^\s]*|[A-Za-z0-9_-]+\.html([?#][^\s]*)?)$/;
+let flashBarHideTimer = 0;
+
+function normalizeSiteSettings(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const text = toSafeString(raw.flash_bar_text).trim().slice(0, 160);
+  const link = toSafeString(raw.flash_bar_link).trim();
+  const endsAtMs = raw.flash_bar_ends_at
+    ? new Date(raw.flash_bar_ends_at).getTime()
+    : NaN;
+  return {
+    flashBarEnabled: raw.flash_bar_enabled === true,
+    flashBarText: text,
+    flashBarLink:
+      link && link.length <= 500 && FLASH_BAR_LINK_PATTERN.test(link)
+        ? link
+        : "",
+    flashBarEndsAt: Number.isFinite(endsAtMs) ? endsAtMs : null,
+    dealsRowEnabled: raw.deals_row_enabled === true,
+    factDelivery: toSafeString(raw.fact_delivery).trim().slice(0, 80),
+    factNotice: toSafeString(raw.fact_notice).trim().slice(0, 80),
+    factHowToOrder: toSafeString(raw.fact_how_to_order).trim().slice(0, 80),
+  };
+}
+
+function readSiteSettingsCache() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SITE_SETTINGS_CACHE_KEY));
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      settings: normalizeSiteSettings(parsed.data),
+      timestamp: Number(parsed.timestamp) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Returns { settings } on success, { missing: true } when the table or row
+// isn't there (SQL not run yet), or { error } for network/server failures.
+async function getSiteSettings({ forceRefresh = false } = {}) {
+  // Resolved at call time with a fallback: config.js is precached
+  // (stale-while-revalidate), so a returning visitor can run this script
+  // against an older config.js before the new service worker activates.
+  const endpoint =
+    window.API_ENDPOINTS?.SITE_SETTINGS || "/rest/v1/site_settings";
+  let rows;
+  try {
+    rows = await loadFromSupabase(
+      endpoint,
+      "?id=eq.1&select=flash_bar_enabled,flash_bar_text,flash_bar_link,flash_bar_ends_at,deals_row_enabled,fact_delivery,fact_notice,fact_how_to_order,updated_at",
+      { forceRefresh },
+    );
+  } catch (error) {
+    const message = toSafeString(error?.message);
+    if (/\(4\d\d\)/.test(message)) {
+      try {
+        localStorage.removeItem(SITE_SETTINGS_CACHE_KEY);
+      } catch {}
+      return { missing: true };
+    }
+    debugWarn("Site settings fetch failed:", message);
+    return { error };
+  }
+
+  const row = Array.isArray(rows) ? rows[0] || null : null;
+  if (!row) {
+    try {
+      localStorage.removeItem(SITE_SETTINGS_CACHE_KEY);
+    } catch {}
+    return { missing: true };
+  }
+  try {
+    localStorage.setItem(
+      SITE_SETTINGS_CACHE_KEY,
+      JSON.stringify({ data: row, timestamp: Date.now() }),
+    );
+  } catch {}
+  return { settings: normalizeSiteSettings(row) };
+}
+
+// FNV-1a, so the dismissal is keyed to this exact text + link.
+function getFlashBarHash(text, link) {
+  const input = `${text}\n${link}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+function isFlashBarActive(settings, now = Date.now()) {
+  if (!settings || !settings.flashBarEnabled || !settings.flashBarText) {
+    return false;
+  }
+  if (settings.flashBarEndsAt !== null && settings.flashBarEndsAt <= now) {
+    return false;
+  }
+  let dismissed = "";
+  try {
+    dismissed = localStorage.getItem(FLASH_BAR_DISMISSED_KEY) || "";
+  } catch {}
+  return (
+    dismissed !== getFlashBarHash(settings.flashBarText, settings.flashBarLink)
+  );
+}
+
+function renderFlashBar(settings) {
+  if (flashBarHideTimer) {
+    clearTimeout(flashBarHideTimer);
+    flashBarHideTimer = 0;
+  }
+  const header = document.getElementById("site-header");
+  const existing = document.getElementById("tb-flash-bar");
+  if (!header || !isFlashBarActive(settings)) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  // A div, not <header>: style.css's bare `header {}` rule is sticky.
+  const bar = document.createElement("div");
+  bar.id = "tb-flash-bar";
+  bar.className = "flash-bar";
+  bar.setAttribute("role", "region");
+  bar.setAttribute("aria-label", "Announcement");
+
+  const textEl = document.createElement("p");
+  textEl.className = "flash-bar__text";
+  if (settings.flashBarLink) {
+    const link = document.createElement("a");
+    link.className = "flash-bar__link";
+    link.setAttribute("href", settings.flashBarLink);
+    if (/^https:\/\//i.test(settings.flashBarLink)) {
+      link.setAttribute("rel", "noopener");
+    }
+    link.textContent = settings.flashBarText;
+    textEl.appendChild(link);
+  } else {
+    textEl.textContent = settings.flashBarText;
+  }
+  bar.appendChild(textEl);
+
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "flash-bar__close";
+  close.setAttribute("aria-label", "Dismiss announcement");
+  close.appendChild(tbIcon("xmark"));
+  const hash = getFlashBarHash(settings.flashBarText, settings.flashBarLink);
+  close.addEventListener("click", () => {
+    const hadFocus = document.activeElement === close;
+    try {
+      localStorage.setItem(FLASH_BAR_DISMISSED_KEY, hash);
+    } catch {}
+    if (flashBarHideTimer) {
+      clearTimeout(flashBarHideTimer);
+      flashBarHideTimer = 0;
+    }
+    bar.remove();
+    if (hadFocus) {
+      const home = document.querySelector("#site-header .brand-home");
+      if (home) home.focus();
+    }
+  });
+  bar.appendChild(close);
+
+  if (existing) {
+    existing.replaceWith(bar);
+  } else {
+    document.body.insertBefore(bar, header);
+  }
+
+  // Hide on time on an already-open page (setTimeout caps at 2^31-1 ms).
+  if (settings.flashBarEndsAt !== null) {
+    const delay = Math.min(settings.flashBarEndsAt - Date.now() + 50, 2147483000);
+    flashBarHideTimer = setTimeout(() => {
+      flashBarHideTimer = 0;
+      renderFlashBar(settings);
+    }, Math.max(0, delay));
+  }
+}
+
+async function refreshFlashBar(forceRefresh = false) {
+  if (!document.getElementById("site-header")) return;
+  const cached = forceRefresh ? null : readSiteSettingsCache();
+  if (cached && cached.settings) {
+    renderFlashBar(cached.settings);
+    if (Date.now() - cached.timestamp < CACHE_DURATION_GENERAL) return;
+  }
+  const result = await getSiteSettings({ forceRefresh });
+  if (result.settings) {
+    renderFlashBar(result.settings);
+  } else if (result.missing) {
+    renderFlashBar(null);
+  }
+  // On a network/server error, keep whatever is showing.
+}
+
 // ================== SKELETONS (Phase 6) ==================
 // Placeholder cards while a section has nothing to show yet: the same box as a
 // product card, built from theme tokens (product-card.css, "Skeletons").
@@ -2053,6 +2265,7 @@ function clearContentCaches() {
     }
     localStorage.removeItem(SPECIALS_CACHE_KEY);
     localStorage.removeItem("hero_carousel_data");
+    localStorage.removeItem(SITE_SETTINGS_CACHE_KEY);
   } catch (e) {}
 }
 
@@ -7358,6 +7571,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   debugLog("Initializing Toke Bakes with Enhanced Sync...");
 
   ensureContentCacheVersion();
+  // Flash bar (8c-2): cached render first, never awaited, so it can't delay content.
+  refreshFlashBar(false).catch(() => {});
   warmImageInBackground("images/logos/logo.webp", "high");
   document
     .querySelectorAll("img.logo-sm, img.hero-logo")

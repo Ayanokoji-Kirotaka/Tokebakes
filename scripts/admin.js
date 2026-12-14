@@ -1185,7 +1185,10 @@ async function loadAdminTabData(tabId, force = false) {
 // flash_bar_ends_at hides the flash bar ONLY. It never expires a discount;
 // a discount stays until the owner clears that product's original_price.
 // ---------------------------------------------------------------------
-const SITE_SETTINGS_ENDPOINT = "/rest/v1/site_settings";
+// The endpoint lives in config.js (8c-2). The fallback covers an old precached
+// config.js until the new service worker activates.
+const SITE_SETTINGS_ENDPOINT =
+  window.API_ENDPOINTS?.SITE_SETTINGS || "/rest/v1/site_settings";
 const SITE_SETTINGS_FLASH_TEXT_MAX = 160;
 const SITE_SETTINGS_FACT_MAX = 80;
 // Same rule as the site_settings_flash_link_format CHECK: https://…, a site

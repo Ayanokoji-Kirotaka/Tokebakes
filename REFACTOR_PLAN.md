@@ -47,7 +47,7 @@ than pages.
 | 8b-2b | Storefront dead code left by 8b-1, menu.html/specials.html precache review, specials.html copy | **Done**, commit 25bb888 (SW v47), verified live. See 8b-2b below |
 | 8b-2c | Owner-run SQL dropping `specials` (backup first), written from the preflight results | Built: supabase-phase8b-drop-specials.sql, awaiting owner dump + run. No SW bump (no frontend file). See 8b-2c below |
 | 8c-1 | `site_settings` table (owner-run SQL) + admin "Content" tab | Built: supabase-phase8c-site-settings.sql + Content tab, **awaiting owner SQL run + test/commit**. No SW bump (no precached file). See 8c-1 below |
-| 8c-2 | Storefront flash sale bar (SW v48) | Not started |
+| 8c-2 | Storefront flash sale bar (SW v48) | Built, **awaiting owner test/commit** (SW v48). See 8c-2 below |
 | 8c-3 | Deals row + fact row + about block removed (SW v49) | Not started |
 
 Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
@@ -124,6 +124,72 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### 8c-2. Phase 8c-2: what was built (awaiting owner test/commit)
+Files: scripts/config.js, scripts/script.js, styles/style.css,
+service-worker.js (**v48**), scripts/admin.js (one line), this file. No HTML
+page, update-sync.js, spa-manager.js, SQL, RLS or existing storage key
+touched. Nothing written to production.
+
+- **config.js:** `API_ENDPOINTS.SITE_SETTINGS = "/rest/v1/site_settings"`.
+  Both readers resolve it as `window.API_ENDPOINTS?.SITE_SETTINGS ||
+  "/rest/v1/site_settings"` (owner, plan review): config.js is precached
+  stale-while-revalidate, so new script.js / admin.js can run against an
+  old config.js on the load before v48 activates. script.js resolves it at
+  call time inside `getSiteSettings` (no new global); admin.js keeps its
+  `SITE_SETTINGS_ENDPOINT` const with the fallback.
+- **script.js, "SITE SETTINGS + FLASH BAR (Phase 8c-2)" block** (after
+  `getMenuItems`):
+  - New keys (additive): `toke_bakes_site_settings_data` (`{data,
+    timestamp}`, the raw row) and `toke_bakes_flash_bar_dismissed` (FNV-1a
+    hex of `text + "\n" + link`).
+  - `normalizeSiteSettings` also normalizes the deals/fact fields, and
+    `getSiteSettings({forceRefresh})` is the shared reader: **8c-3 reuses
+    both**. It returns `{settings}`, `{missing:true}` (HTTP 4xx or no row:
+    SQL not run; cache dropped) or `{error}` (network/5xx: keep what shows).
+  - The link is re-checked against the DB CHECK regex
+    (`FLASH_BAR_LINK_PATTERN`); a failing link renders the text without an
+    `<a>`. Text goes in via textContent only.
+  - `renderFlashBar` builds `div#tb-flash-bar.flash-bar` (a div: the bare
+    `header {}` rule in style.css is sticky), `role=region`,
+    `aria-label="Announcement"`, inserted right before `#site-header`
+    (outside the SPA-swapped regions, so one instance survives every SPA
+    navigation). Close button `aria-label="Dismiss announcement"` stores the
+    hash, removes the bar and returns focus to the header brand link.
+    `flash_bar_ends_at` schedules a hide on an open page. **It only hides
+    the bar; nothing reads it for discounts.**
+  - `refreshFlashBar(force)`: renders from the cache straight away (no
+    shift on repeat visits), fetches only when the cache is older than 60s.
+  - Hooks: DOMContentLoaded calls `refreshFlashBar(false)` un-awaited
+    after `ensureContentCacheVersion()`; `clearContentCaches()` also drops
+    the settings cache; `refreshAffectedContent` calls
+    `refreshFlashBar(true)` on change type `all` (what the site_settings
+    trigger and the admin save send). No new change type.
+- **style.css:** a "Flash sale bar (Phase 8c-2)" block at the end. Tokens
+  only (`--primary-soft`, `--text`, `--border`, `--primary-strong`,
+  `--primary`). Not sticky. **Deviation found while testing:** the link text
+  uses `--text` with a `--primary-strong` underline, not `--primary-strong`
+  text: the default dark palette keeps the light `--primary-strong`
+  (#8b4b1f), about 1.6:1 on the dark bar.
+- **Verified (local mock Supabase + headless Chrome, section 8):**
+  - `node --check` passes on every changed JS file, and the new top-level
+    names are unique;
+  - the bar is the element right before `#site-header`, and there's only
+    one;
+  - `<img onerror>` in the text renders as literal text;
+  - dismissing stores the hash, and it stays hidden on a cache re-render
+    and a refetch. New text shows it again;
+  - a past `ends_at`, a disabled bar and a live timer each hide it;
+  - a `javascript:` link renders without an `<a>`;
+  - a 404 (table missing) gives no bar and no console error;
+  - with a stale config.js (no `SITE_SETTINGS`), the fallback fetches
+    correctly;
+  - SPA navigation index → order.html → Back keeps exactly one bar;
+  - it shows on product.html and privacy.html;
+  - screenshots at 390px in default light, default dark, Christmas light
+    and Halloween dark, and at 1280px.
+- **Not exercised:** a real browser against live Supabase, and the admin
+  save → open-tab refresh round trip (needs a live save).
 
 ### 8c-1. Phase 8c-1: what was built (awaiting owner SQL run + test/commit)
 Files: supabase-phase8c-preflight.sql (read-only, already committed),
@@ -219,7 +285,8 @@ between Hero Carousel and Themes):
     `dataSync.notifyDataChanged("update", "all")`.
   - Values are set only with `.value` / textContent.
   - The endpoint is `SITE_SETTINGS_ENDPOINT` in admin.js. It moves to
-    config.js in 8c-2.
+    config.js in 8c-2 (done: admin.js now reads
+    `window.API_ENDPOINTS?.SITE_SETTINGS` with the old string as fallback).
 - Logout already clears `loadedAdminTabs`.
 
 **Verified:**
@@ -2091,14 +2158,14 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v47** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. Currently **v48** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
   v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
   removed, v42 = Phase 6c, v43 = Phase 7, v44 = Phase 8a, v45 = admin assets
   network-first + legacy logo path, v46 = Phase 8b-1 + admin-panel.html out
-  of precache, v47 = Phase 8b-2b).
+  of precache, v47 = Phase 8b-2b, v48 = Phase 8c-2).
   Always read line 1 of service-worker.js before bumping.
 - **No surface holds its own product list** (owner, 2026-12-13). A row,
   section, sale or any other grouping on the storefront is a VIEW over
@@ -2288,7 +2355,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v47 after 8b-2b) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v48 after 8c-2) of service-worker.js. PRECACHE_URLS covers the
   public pages (not admin-panel.html since v46), the public scripts (admin.js and admin.css
   are not precached since 6b; since v45 they, and admin-auth-core.js, are served network-first so a deploy never pairs new admin HTML with an old admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline

@@ -13,6 +13,7 @@ const API_ENDPOINTS = {
   MENU_OPTION_VALUES: "/rest/v1/product_option_values",
   THEMES: "/rest/v1/website_themes",
   CAROUSEL: "/rest/v1/hero_carousel",
+  SITE_SETTINGS: "/rest/v1/site_settings",
 };
 
 window.SUPABASE_CONFIG = SUPABASE_CONFIG;
