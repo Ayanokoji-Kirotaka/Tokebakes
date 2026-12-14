@@ -46,7 +46,7 @@ than pages.
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
 | 8b-2b | Storefront dead code left by 8b-1, menu.html/specials.html precache review, specials.html copy | **Done**, commit 25bb888 (SW v47), verified live. See 8b-2b below |
 | 8b-2c | Owner-run SQL dropping `specials` (backup first), written from the preflight results | Built: supabase-phase8b-drop-specials.sql, awaiting owner dump + run. No SW bump (no frontend file). See 8b-2c below |
-| 8c-1 | `site_settings` table (owner-run SQL) + admin "Content" tab | Preflight SQL written (supabase-phase8c-preflight.sql), **awaiting owner results**. CREATE SQL and admin tab not written yet. See 8c below |
+| 8c-1 | `site_settings` table (owner-run SQL) + admin "Content" tab | Built: supabase-phase8c-site-settings.sql + Content tab, **awaiting owner SQL run + test/commit**. No SW bump (no precached file). See 8c-1 below |
 | 8c-2 | Storefront flash sale bar (SW v48) | Not started |
 | 8c-3 | Deals row + fact row + about block removed (SW v49) | Not started |
 
@@ -125,31 +125,118 @@ Owner answers:
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
 
-### 8c-1. Phase 8c-1: in progress
-- **Step 1 (done): supabase-phase8c-preflight.sql**, SELECT-only. The
-  owner runs Query A and Query B separately and sends back both results.
-  - **Query A:** does `site_settings` exist; which tables use the
-    `touch_update_signal` / `handle_updated_at` triggers and how;
-    `site_metadata` columns and CHECK constraints; the `menu_items`
-    policies and anon/authenticated grants, as the pattern to copy.
-  - **Query B:** the definitions of `touch_update_signal`,
-    `normalize_change_type`, `handle_updated_at`, `is_admin`,
-    `bump_update_signal` and `get_update_signal`.
-  - Reason: the new table's sync trigger must write a change type the
-    sync accepts, and supabase-reset-reborn.sql is unreadable here. Same
-    approach as 8b-2.
-  - On the client, update-sync's `normalizeChangeType` already maps
-    `site`, `settings` and unknown values to "all", a full refresh.
-    Whether the **database** side accepts a new table name is what
-    Query B answers.
-- **Step 2 (after the results):**
-  - supabase-phase8c-site-settings.sql: additive, re-runnable; seeds the
-    row with `ON CONFLICT DO NOTHING`; uses the shared triggers; ends with
-    `NOTIFY pgrst`. No sync function is changed. If one would have to
-    change, stop and ask.
-  - The admin Content tab: admin-panel.html, admin.js, admin.css. Load
-    with `GET site_settings?id=eq.1`, save with PATCH. The endpoint stays
-    in admin.js; config.js is precached, so it moves there in 8c-2.
+### 8c-1. Phase 8c-1: what was built (awaiting owner SQL run + test/commit)
+Files: supabase-phase8c-preflight.sql (read-only, already committed),
+supabase-phase8c-site-settings.sql (new, owner runs it), admin-panel.html,
+scripts/admin.js, this file. **No precached file changed, so SW stays
+v47** (admin-panel.html and admin.js are not precached; admin.js is
+network-first since v45). No storefront file touched. No storage key, cart
+shape, RLS policy on an existing table, `is_admin()` or sync function
+changed. Nothing written to production.
+
+**Preflight results (owner, 2026-12-14):**
+- `site_settings` does not exist, and `is_admin()` exists. admin.js calls
+  `/rpc/is_admin` with no arguments, so the policies use
+  `public.is_admin()`.
+- `touch_update_signal()` reads `TG_ARGV[0]` through
+  `normalize_change_type()`. With no argument it defaults to 'all', and
+  it `RETURN`s `NULL`, so it must be an AFTER trigger.
+- `normalize_change_type()` maps anything unrecognised to 'all'.
+- **Owner rule:** don't add 'settings' to `normalize_change_type()`. It is
+  shared, and the sync contract stays untouched. The trigger passes 'all'
+  explicitly. A full refresh is right, because the flash bar shows on
+  every page.
+- The owner sent back check-only rows for Query A, not the trigger,
+  policy and grant rows. Query B lacked `is_admin`, `bump_update_signal`
+  and `get_update_signal`. Nothing in the CREATE file depends on those:
+  - the trigger pattern follows from `RETURN NULL`;
+  - the policy and trigger names follow the 8b preflight
+    (`specials_public_read`, `set_updated_at_specials`,
+    `trg_specials_update_signal`).
+
+**supabase-phase8c-site-settings.sql** (additive, re-runnable, in one
+transaction):
+- **The table:** `public.site_settings`, one row (`id smallint PK
+  DEFAULT 1`, `CHECK (id = 1)`).
+- **Columns:**
+  - `flash_bar_enabled bool NOT NULL default false`;
+  - `flash_bar_text`, ≤ 160;
+  - `flash_bar_link`, ≤ 500 and matching
+    `^(https://…|/path|page.html[?#…])$`, so no http:, javascript:,
+    data: or //host;
+  - `flash_bar_ends_at timestamptz`;
+  - `deals_row_enabled bool NOT NULL default false`;
+  - `fact_delivery`, `fact_notice`, `fact_how_to_order`, ≤ 80 each;
+  - `updated_at`.
+- **Comments:** on the table, and on `flash_bar_ends_at`. That one says it
+  hides the bar only and never expires a discount; do not wire
+  auto-expiry from it.
+- **Seed:** `INSERT (1) ON CONFLICT DO NOTHING`, done before the triggers
+  exist, so the first run doesn't bump the version.
+- **RLS on:**
+  - `site_settings_public_read` (SELECT, anon + authenticated,
+    `true`);
+  - `site_settings_admin_insert` / `_admin_update` (authenticated,
+    `public.is_admin()`);
+  - **no DELETE policy**.
+- **Grants:** explicit SELECT to anon + authenticated, and INSERT/UPDATE
+  to authenticated. Supabase usually grants these by default; they're
+  explicit so the table works either way.
+- **Triggers** (shared functions, unchanged):
+  - `set_updated_at_site_settings`, BEFORE UPDATE FOR EACH ROW
+    `handle_updated_at()`;
+  - `trg_site_settings_update_signal`, AFTER INSERT OR UPDATE FOR EACH
+    STATEMENT `touch_update_signal('all')`.
+- Ends with `NOTIFY pgrst, 'reload schema'`, plus commented read-only
+  post-run checks.
+- Reviewed, not executed (no local Postgres).
+
+**Admin "Content" tab** (`data-tab="content"`, pane `#content-tab`,
+between Hero Carousel and Themes):
+- It reuses `settings-grid` / `settings-card` / `form-group` /
+  `form-help` and the Shown/Hidden `<select>` pattern of the other forms.
+  **No admin.css change.**
+- Cards:
+  - **Flash sale bar:** status, text with a live "N / 160" count, an
+    optional link, and "Hide after" (`datetime-local`). The hint reads
+    "Hides the bar only. Discounts stay until you clear a product's
+    original price."
+  - **Deals row:** status, with a hint about original price.
+  - **Fact row:** three inputs, with the hidden-while-empty hint.
+- admin.js:
+  - `loadAdminTabData("content")` → `loadSiteSettingsPanel()` (GET
+    `?id=eq.1`). The tab is marked loaded only on success, so a reload
+    never overwrites unsaved edits. If the table or row is missing, the
+    status line says to run the SQL.
+  - `readSiteSettingsForm()` validates the same limits as the CHECKs.
+    It also refuses to show the bar with no text, or with an end time
+    already past. Blank → null; the local time is stored as ISO UTC.
+  - `saveSiteSettings()` runs through `runAdminAction` and PATCHes
+    `?id=eq.1`. If 0 rows come back, it shows the "run the SQL" error.
+    Then it calls `ensureContentVersionAfterWrite(baseline, "all")`
+    (the trigger has normally bumped already), then
+    `markPublicContentCacheDirty()`, then
+    `dataSync.notifyDataChanged("update", "all")`.
+  - Values are set only with `.value` / textContent.
+  - The endpoint is `SITE_SETTINGS_ENDPOINT` in admin.js. It moves to
+    config.js in 8c-2.
+- Logout already clears `loadedAdminTabs`.
+
+**Verified:**
+- `node --check` passes, and every new top-level name is unique across
+  the admin page's scripts.
+- A Node harness ran the new block with stubbed DOM and network. It
+  checked:
+  - the load fill, including UTC → local time;
+  - the validation cases (no text, 161 characters, javascript:,
+    //host, http:, a past end time, an 81-character fact);
+  - that accepted links and the end time are stored as UTC;
+  - a disabled bar with a past end time saves;
+  - the PATCH payload;
+  - 0 rows gives the "run the SQL" error;
+  - success sends the sync with 'all'.
+- **Not exercised in a real browser:** that needs an admin login and a
+  live save.
 
 ### 8b-1. Phase 8b-1: what was built (awaiting owner SQL run + test/commit)
 Files: supabase-phase8b-migrate-specials.sql (new, owner runs it),

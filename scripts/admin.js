@@ -1172,6 +1172,232 @@ async function loadAdminTabData(tabId, force = false) {
     await updateItemCounts();
     return;
   }
+
+  if (tabId === "content") {
+    // Only mark it loaded on success, so a failed load retries on the next
+    // tab click; a loaded form is not re-filled over unsaved edits.
+    if (await loadSiteSettingsPanel()) loadedAdminTabs.add(tabId);
+  }
+}
+
+// ---------------------------------------------------------------------
+// Content tab (Phase 8c): public.site_settings, a single row (id = 1).
+// flash_bar_ends_at hides the flash bar ONLY. It never expires a discount;
+// a discount stays until the owner clears that product's original_price.
+// ---------------------------------------------------------------------
+const SITE_SETTINGS_ENDPOINT = "/rest/v1/site_settings";
+const SITE_SETTINGS_FLASH_TEXT_MAX = 160;
+const SITE_SETTINGS_FACT_MAX = 80;
+// Same rule as the site_settings_flash_link_format CHECK: https://…, a site
+// path (/order.html) or a bare page (index.html?view=specials).
+const SITE_SETTINGS_LINK_PATTERN =
+  /^(https:\/\/[^\/\s][^\s]*|\/[^\/\s][^\s]*|[A-Za-z0-9_-]+\.html([?#][^\s]*)?)$/;
+const SITE_SETTINGS_MISSING_MESSAGE =
+  "Site content isn't set up yet. Run supabase-phase8c-site-settings.sql in Supabase, then reload this page.";
+
+function setSiteSettingsStatus(message) {
+  const status = document.getElementById("site-settings-status");
+  if (status) status.textContent = message || "";
+}
+
+function isoToLocalDateTimeInput(isoValue) {
+  if (!isoValue) return "";
+  const date = new Date(isoValue);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  );
+}
+
+function updateSiteFlashTextCount() {
+  const input = document.getElementById("site-flash-text");
+  const count = document.getElementById("site-flash-text-count");
+  if (!input || !count) return;
+  count.textContent = `${input.value.length} / ${SITE_SETTINGS_FLASH_TEXT_MAX}`;
+}
+
+function fillSiteSettingsForm(row) {
+  const setValue = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.value = value;
+  };
+  setValue("site-flash-enabled", row?.flash_bar_enabled ? "true" : "false");
+  setValue("site-flash-text", toSafeString(row?.flash_bar_text));
+  setValue("site-flash-link", toSafeString(row?.flash_bar_link));
+  setValue("site-flash-ends-at", isoToLocalDateTimeInput(row?.flash_bar_ends_at));
+  setValue("site-deals-enabled", row?.deals_row_enabled ? "true" : "false");
+  setValue("site-fact-delivery", toSafeString(row?.fact_delivery));
+  setValue("site-fact-notice", toSafeString(row?.fact_notice));
+  setValue("site-fact-how", toSafeString(row?.fact_how_to_order));
+  updateSiteFlashTextCount();
+}
+
+async function loadSiteSettingsPanel() {
+  setSiteSettingsStatus("Loading site content...");
+  let rows = null;
+  try {
+    rows = await secureRequest(
+      `${SITE_SETTINGS_ENDPOINT}?id=eq.1&select=*`,
+      "GET",
+      null,
+      {
+        authRequired: true,
+        suppressNotifications: true,
+        timeout: 15000,
+        retries: 2,
+      },
+    );
+  } catch (error) {
+    debugWarn("Site settings load failed:", error?.message || error);
+    setSiteSettingsStatus(
+      `Couldn't load site content. ${SITE_SETTINGS_MISSING_MESSAGE}`,
+    );
+    return false;
+  }
+
+  const row = Array.isArray(rows) ? rows[0] || null : null;
+  if (!row) {
+    setSiteSettingsStatus(SITE_SETTINGS_MISSING_MESSAGE);
+    return false;
+  }
+
+  fillSiteSettingsForm(row);
+  setSiteSettingsStatus("");
+  return true;
+}
+
+// Returns { payload } or { error } (a message for the owner).
+function readSiteSettingsForm() {
+  const getValue = (id) =>
+    toSafeString(document.getElementById(id)?.value).trim();
+
+  const flashEnabled = getValue("site-flash-enabled") === "true";
+  const flashText = getValue("site-flash-text");
+  const flashLink = getValue("site-flash-link");
+  const endsAtRaw = getValue("site-flash-ends-at");
+  const facts = {
+    fact_delivery: getValue("site-fact-delivery"),
+    fact_notice: getValue("site-fact-notice"),
+    fact_how_to_order: getValue("site-fact-how"),
+  };
+
+  if (flashText.length > SITE_SETTINGS_FLASH_TEXT_MAX) {
+    return {
+      error: `Flash bar text must be ${SITE_SETTINGS_FLASH_TEXT_MAX} characters or fewer.`,
+    };
+  }
+  if (flashEnabled && !flashText) {
+    return { error: "Add the flash bar's text before showing it." };
+  }
+  if (
+    flashLink &&
+    (flashLink.length > 500 || !SITE_SETTINGS_LINK_PATTERN.test(flashLink))
+  ) {
+    return {
+      error:
+        "The link must be a page on this site (e.g. index.html?view=specials) or start with https://",
+    };
+  }
+
+  let endsAtIso = null;
+  if (endsAtRaw) {
+    const endsAt = new Date(endsAtRaw);
+    if (Number.isNaN(endsAt.getTime())) {
+      return { error: "The end time isn't a valid date and time." };
+    }
+    if (flashEnabled && endsAt.getTime() <= Date.now()) {
+      return {
+        error:
+          "The end time has already passed, so the bar would stay hidden. Clear it or pick a later time.",
+      };
+    }
+    endsAtIso = endsAt.toISOString();
+  }
+
+  const factLabels = {
+    fact_delivery: "Delivery area",
+    fact_notice: "Notice for custom cakes",
+    fact_how_to_order: "How to order",
+  };
+  for (const [key, value] of Object.entries(facts)) {
+    if (value.length > SITE_SETTINGS_FACT_MAX) {
+      return {
+        error: `${factLabels[key]} must be ${SITE_SETTINGS_FACT_MAX} characters or fewer.`,
+      };
+    }
+  }
+
+  return {
+    payload: {
+      flash_bar_enabled: flashEnabled,
+      flash_bar_text: flashText || null,
+      flash_bar_link: flashLink || null,
+      flash_bar_ends_at: endsAtIso,
+      deals_row_enabled: getValue("site-deals-enabled") === "true",
+      fact_delivery: facts.fact_delivery || null,
+      fact_notice: facts.fact_notice || null,
+      fact_how_to_order: facts.fact_how_to_order || null,
+    },
+  };
+}
+
+async function saveSiteSettings(event) {
+  if (event) event.preventDefault();
+  const { payload, error } = readSiteSettingsForm();
+  if (error) {
+    showNotification(error, "error");
+    return;
+  }
+
+  const submitBtn = document.getElementById("site-settings-save");
+  const actionResult = await runAdminAction({
+    actionKey: "site-settings-save",
+    controls: submitBtn ? [submitBtn] : [],
+    progressTitle: "Saving site content",
+    progressText: "Saving...",
+    task: async (progress) => {
+      const baselineVersion = (await fetchServerUpdateSignal()).contentVersion;
+      const result = await secureRequest(
+        `${SITE_SETTINGS_ENDPOINT}?id=eq.1`,
+        "PATCH",
+        payload,
+        { authRequired: true, retries: 2, timeout: 15000 },
+      );
+      const saved = Array.isArray(result)
+        ? result[0] || null
+        : result && typeof result === "object"
+          ? result
+          : null;
+      if (!saved) {
+        throw new Error(SITE_SETTINGS_MISSING_MESSAGE);
+      }
+
+      // The table's trigger already bumps the version with 'all'; this
+      // only bumps again if that didn't happen.
+      const contentVersion = await ensureContentVersionAfterWrite(
+        baselineVersion,
+        "all",
+      );
+      markPublicContentCacheDirty();
+      fillSiteSettingsForm(saved);
+      setSiteSettingsStatus("");
+      loadedAdminTabs.add("content");
+      progress.complete("Site content saved");
+      showNotification("Site content saved.", "success");
+      dataSync.notifyDataChanged("update", "all", { contentVersion });
+      return saved;
+    },
+  });
+
+  if (!actionResult.ok && !actionResult.skipped) {
+    console.error("Error saving site content:", actionResult.error);
+    showNotification(
+      actionResult.error?.message || "Failed to save site content",
+      "error",
+    );
+  }
 }
 
 function preloadAdminTabsInBackground() {
@@ -6874,6 +7100,15 @@ function setupEventListeners() {
       closeMenuOptionsManager();
     });
   });
+
+  const siteSettingsForm = document.getElementById("site-settings-form");
+  if (siteSettingsForm) {
+    siteSettingsForm.addEventListener("submit", saveSiteSettings);
+  }
+  const siteFlashText = document.getElementById("site-flash-text");
+  if (siteFlashText) {
+    siteFlashText.addEventListener("input", updateSiteFlashTextCount);
+  }
 
   const statsDaysSelect = document.getElementById("stats-days");
   if (statsDaysSelect) {
