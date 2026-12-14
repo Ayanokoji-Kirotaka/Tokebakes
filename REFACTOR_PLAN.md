@@ -42,10 +42,10 @@ than pages.
 | — | Interim hero copy (outside the phases) | **Done**, commit 5333446 (SW v37). See Visual Pass, COPY |
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. **After Phase 8** (owner, 2026-12-13): half-blocked on cake photography and the business facts |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
-| 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | Built, awaiting owner SQL run + test/commit (SW v46). See 8b-1 below |
-| 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | Built, awaiting owner test/commit + preflight run (no SW bump: no precached file changed). See 8b-2a below |
-| 8b-2b | Storefront dead code left by 8b-1, menu.html/specials.html precache review, specials.html copy | Built, awaiting owner test/commit (SW v47). See 8b-2b below |
-| 8b-2c | Owner-run SQL dropping `specials` (backup first), written from the preflight results | Not started. See "8b-2c: to do" below |
+| 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
+| 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
+| 8b-2b | Storefront dead code left by 8b-1, menu.html/specials.html precache review, specials.html copy | **Done**, commit 25bb888 (SW v47), verified live. See 8b-2b below |
+| 8b-2c | Owner-run SQL dropping `specials` (backup first), written from the preflight results | Built: supabase-phase8b-drop-specials.sql, awaiting owner dump + run. No SW bump (no frontend file). See 8b-2c below |
 | 8c | Owner-editable site text (flash sale bar, deals switch, fact row) | Not started |
 
 Commits outside the phases: 7763e75 (fix: mobile nav no longer auto-opens on
@@ -294,7 +294,100 @@ shape, RLS or sync change. Nothing written to production.
 
 t.js are precached).
 
-### 8b-2c: to do (not started; needs the preflight results)
+### 8b-2c. Phase 8b-2c: what was built (awaiting owner dump + run)
+File: **supabase-phase8b-drop-specials.sql** (new; the owner runs it after
+saving `SELECT * FROM public.specials`). No frontend file changed, so no SW
+bump. Reviewed, not executed (no local Postgres).
+- **One transaction:** `BEGIN … COMMIT`. Any error rolls everything back,
+  including the function rewrites.
+- **Order:**
+  1. Guard 0: the table exists and check 9 = 0, else RAISE.
+  2. `CREATE OR REPLACE` `site_last_updated()` (specials term removed from
+     the `GREATEST()`), `get_site_state_snapshot()`
+     (`NULL::timestamptz AS specials_last_updated_at`) and `get_site_stats()`
+     (`0::BIGINT AS specials_items_total`).
+     - These are the live definitions from Query B with only those lines
+       changed. Signatures, `SECURITY DEFINER`, `STABLE` and `search_path`
+       are unchanged.
+  3. Guard 2: RAISE if any function's source still matches
+     `public.specials` or `FROM/JOIN specials` as a whole word. That covers
+     `LANGUAGE sql` bodies, which record no dependency.
+  4. `DROP TABLE public.specials;` with no CASCADE.
+  5. `NOTIFY pgrst, 'reload schema'`.
+- **Not touched:** `get_site_stats_counts`, `normalize_change_type`, the 4
+  shared trigger functions, `get_update_signal` / `bump_update_signal` /
+  `site_metadata`, the `specials` bucket.
+- The file ends with commented read-only post-run checks:
+  - the table is gone;
+  - `site_last_updated()` still works;
+  - the trigger functions are intact;
+  - the other tables' triggers are intact.
+  - The two stats functions need `can_access_admin_stats()`, so check them
+    from the admin panel.
+- **After it runs**, any client still on a pre-v46 script that requests
+  `/rest/v1/specials` gets a 404 for that one request. The current
+  storefront and admin make none.
+
+**Inputs it was written from:**
+**Preflight results (owner, 2026-12-14):**
+- Functions that **read `public.specials`** and must be rewritten before
+  the DROP:
+  - `site_last_updated()`. **It feeds the content_version sync**:
+    breaking it breaks admin-to-storefront updates. The owner explicitly
+    approved rewriting its body: name and signature unchanged, specials
+    taken out.
+  - `get_site_state_snapshot()`.
+  - `get_site_stats()`.
+- `normalize_change_type()` has only `'specials'` string literals.
+  **Leave it.**
+- `get_site_stats_counts()` does **not** read the table. That corrects the
+  earlier note in this file.
+- **Owner preference:** keep every existing return signature and return
+  0 / NULL for the specials fields. No column is removed, so there's no
+  `DROP FUNCTION` + `CREATE` on functions the sync depends on; use
+  `CREATE OR REPLACE` only. admin.js stopped reading those fields in 8b-2a.
+- **Timestamps:**
+  - `max(specials.updated_at)` = 2026-12-07 21:44:07+00;
+  - `max(menu_items.updated_at)` = 2026-12-13 20:43:56+00.
+  - So taking specials out of a "latest timestamp" calculation can't make
+    `site_last_updated()` go backwards; check against its definition.
+- **Query A (owner, 2026-12-14):**
+  - Check 9 = **0** and the specials row count is 3: all rows are migrated.
+  - No views, matviews, foreign keys or realtime publications reference the
+    table. The `pg_depend` rows are its own indexes
+    (`idx_specials_active`, `idx_specials_display_order`), columns,
+    constraints, policies and triggers. The objects with both an `a` and an
+    `n` row fit CHECK constraints and defaults, which depend on the table
+    and on columns of that same table.
+  - **2 policies** (`specials_admin_all`, `specials_public_read`) and
+    **4 triggers** (`normalize_display_order_specials`,
+    `set_display_order_default_specials`, `set_updated_at_specials`,
+    `trg_specials_update_signal`). All of them go with the table.
+- **Rules for the DROP file (owner):**
+  - The trigger functions `handle_updated_at`, `touch_update_signal`,
+    `set_display_order_default` and `normalize_display_order_conflicts`
+    are shared with other tables. **Never drop them**; only the triggers
+    go, with the table.
+  - Use plain `DROP TABLE public.specials;`. **No CASCADE**, so an
+    unexpected dependency makes it fail loudly instead of silently
+    removing something.
+  - `site_last_updated()` is `LANGUAGE sql` with a quoted body, so Postgres
+    records no dependency on the table. The DROP would succeed and the
+    function would only fail when called, which is the content_version
+    sync. The three rewrites run **before** the DROP, in the same file,
+    in this order.
+- **The `site_last_updated()` timestamp check is confirmed (owner):**
+  menu_items is 6 days newer, so the specials term isn't the maximum in
+  the `GREATEST()`. Removing it leaves the value unchanged.
+- Query B received (2026-12-14): the five definitions are the basis of the rewrites.
+
+**Status of the preconditions (owner, 2026-12-14):**
+- 8b-1, 8b-2a and 8b-2b are live and verified. The live admin runs the
+  new admin.js (export 2.3.0, no specials key).
+- The admin Export backup is saved.
+- The `SELECT * FROM public.specials` dump is **not saved yet**; the owner
+  does it before running the DROP.
+
 1. **Owner backs up first (owner, 2026-12-13).** The DROP is irreversible
    and no code change can undo it. Before running it:
    - export a fresh backup from the admin panel (Settings → Export) and
@@ -305,15 +398,13 @@ t.js are precached).
    The DROP SQL file's header repeats both steps.
 2. Write the DROP from the preflight results. The DROP is the last
    statement in that file.
-   - Every function that reads `public.specials` is rewritten first so it
-     no longer reads the table.
-   - `get_site_stats_counts` and `get_site_state_snapshot` are known to.
-     Keep their output columns: return 0 / NULL for the specials fields,
-     or drop the column only if nothing else reads it.
-   - **If `get_update_signal`, `get_content_version`,
-     `bump_update_signal` or any `site_metadata` trigger reads specials,
-     stop and ask the owner.** That is the content_version sync and needs
-     an explicit exception.
+   - Rewrite `site_last_updated()`, `get_site_state_snapshot()` and
+     `get_site_stats()` first (see above), with `CREATE OR REPLACE` and the
+     same signatures.
+   - Anything else that touches the sync still needs an explicit exception:
+     `get_update_signal`, `get_content_version`, `bump_update_signal`, or a
+     `site_metadata` trigger reading specials. If one shows up, stop and
+     ask the owner.
 3. Only once 8b-1 and 8b-2a are deployed and the live admin is confirmed
    to run the new admin.js. `cta_label` goes with the table.
 4. The `specials` storage bucket stays (preflight check 10).
