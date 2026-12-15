@@ -41,8 +41,8 @@ than pages.
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
 | — | Interim hero copy (outside the phases) | **Done**, commit 5333446 (SW v37). See Visual Pass, COPY |
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. **After Phase 8** (owner, 2026-12-13): half-blocked on cake photography and the business facts |
-| V-A1 | Deep-green header band on all 5 pages, white logo/roundel only, search icon overlay, per-theme logo swap removed, seasonal logos out of precache, header cart badge white/deep-green (SW v50) | **Done**, commit ba9a7b0 (SW v50). **Amendment** (search collapsed on phones only, inline field from 769px, SW v51): built, awaiting owner test/commit. See V-A1 below |
-| V-A2a | Header state plumbing: `html[data-page-header]` hero/band, static on each page's `<html>` tag, set by spa-manager in the swap step, header transitions off during the swap. No visual change (SW v52) | Built, **awaiting owner test/commit** (SW v52, stacked on the uncommitted A-1 amendment v51). See V-A2a below |
+| V-A1 | Deep-green header band on all 5 pages, white logo/roundel only, search icon overlay, per-theme logo swap removed, seasonal logos out of precache, header cart badge white/deep-green (SW v50) | **Done**, commit ba9a7b0 (SW v50). **Amendment** (search collapsed on phones only, inline field from 769px, SW v51): **Done**, commit af60a89, re-verified 2026-12-15. See V-A1 below |
+| V-A2a | Header state plumbing: `html[data-page-header]` hero/band, static on each page's `<html>` tag, set by spa-manager in the swap step, header transitions off during the swap. No visual change (SW v52) | **Done**, commit af60a89 (SW v52, with the A-1 amendment v51), re-verified 2026-12-15. See V-A2a below |
 | V-A2b | Home: transparent header over hero + hero wash + hero logo removed + search legible over a photo + slim sticky bar, one piece | Not started (needs A-2a; tested with stand-in images until photos exist) |
 | V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target, `.hero .lead` colour | Not started. **Blocked on the owner: live slides are dummy data** (see "Visual A-2 split") |
 | V-A3 | Fact band restyle (weight, not containment) | Not started |
@@ -145,7 +145,7 @@ Owner answers:
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
 
-### V-A2a. Visual A-2a: what was built (awaiting owner test/commit, SW v52)
+### V-A2a. Visual A-2a: what was built (commit af60a89, SW v52)
 
 Files: index.html, product.html, order.html, privacy.html,
 terms-of-use.html, scripts/spa-manager.js, styles/style.css,
@@ -183,6 +183,15 @@ service-worker.js, this file. Nothing looks different yet.
     already set when the header's children changed, with
     `spa-navigating` on and the header transition at 0s.
   - No page errors.
+- **Re-verified 2026-12-15 against commit af60a89** (same harness, 390
+  and 1280, light and dark, 60 checks, no page errors): all 5 cold loads;
+  the SPA sequence above with real links and `history.back()`; the
+  observer saw `spa-navigating` on and 0s transitions on `#site-header`
+  and `.header-inner` at every swap; `readPageHeader` fallback returns
+  hero / band / band for hero-without-marker, no-hero, bogus marker; A-1
+  amendment: at 390 toggle shown, form hidden, opens on tap with focus in
+  the input, Escape closes and focus returns to the toggle; at 1280 the
+  form is inline, toggle and close `display:none`.
 - **Not yet tested** (needs A-2b's visible states): Back to a home page
   restored mid-scroll, and the small `--virtual-time-budget` first-frame
   capture.
@@ -190,7 +199,7 @@ service-worker.js, this file. Nothing looks different yet.
 ### V-A1. Visual A-1: what was built (commit ba9a7b0, SW v50)
 
 **Amendment (owner, 2026-12-15): the collapsed search is phones only.**
-Built, awaiting owner test/commit, **SW v51**. Files: styles/style.css,
+Commit af60a89, **SW v51**, re-verified 2026-12-15. Files: styles/style.css,
 scripts/script.js, service-worker.js, this file. No HTML change.
 - **Below 769px:** unchanged. The icon is in the nav and tapping it opens
   the overlay.
