@@ -28,6 +28,11 @@
   --motion-medium: 320ms;
   --motion-slow: 480ms;
   --nav-height: 76px;
+  /* Brand deep green (Visual A, owner 2026-12-14): the logo's own green,
+     the same in every seasonal theme and in light/dark (the white logo is
+     fixed brand art). Header band now; Visual B's second brand colour. */
+  --brand-deep: #033421;
+  --on-brand-deep: #ffffff;
   --bg-primary: #1d130d;
   --bg-secondary: #2f1f18;
   --bg-card: rgba(33, 23, 16, 0.96);
@@ -36,6 +41,9 @@
 }
 
 [data-theme="dark"] {
+  /* Same as light on purpose (brand art, see :root). */
+  --brand-deep: #033421;
+  --on-brand-deep: #ffffff;
   --text: #f9f1e7;
   --text-light: #eddec9;
   --background: #15110d;
@@ -4170,137 +4178,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   }
 }
 
-/* ================== Site header: logo, search, cart (Phase 4a) ==================
-   Every public page shares this header (it is swapped on SPA navigation).
-   Scoped to #site-header so the admin header (.admin-header) is untouched.
-   On phones the search gets its own full-width row; it is never collapsed
-   behind an icon. Theme tokens only. */
-#site-header .header-inner {
-  gap: 0.75rem 1rem;
-}
-
-#site-header .brand-home {
-  flex: 0 0 auto;
-  color: inherit;
-  text-decoration: none;
-  border-radius: var(--radius-pill);
-}
-
-#site-header .brand-home:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 4px;
-}
-
-#site-header .header-search {
-  position: relative;
-  flex: 1 1 320px;
-  max-width: 460px;
-  margin: 0 auto;
-}
-
-#site-header .header-search-icon {
-  position: absolute;
-  left: 1rem;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-light);
-  pointer-events: none;
-}
-
-#site-header .header-search-input {
-  width: 100%;
-  min-height: 44px;
-  padding: 0.6rem 2.75rem 0.6rem 2.6rem;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 1rem; /* 16px+ stops iOS zooming into the field */
-  box-shadow: var(--shadow-sm);
-  -webkit-appearance: none;
-  appearance: none;
-  transition: border-color var(--motion-fast) ease;
-}
-
-/* Native clear buttons are inconsistent (missing in Firefox): we draw our own. */
-#site-header .header-search-input::-webkit-search-cancel-button,
-#site-header .header-search-input::-webkit-search-decoration {
-  -webkit-appearance: none;
-  appearance: none;
-  display: none;
-}
-
-#site-header .header-search-input::placeholder {
-  color: var(--text-light);
-  opacity: 0.85;
-}
-
-#site-header .header-search-input:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-  border-color: var(--primary);
-}
-
-#site-header .header-search-clear {
-  position: absolute;
-  right: 0.35rem;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 36px;
-  height: 36px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--text-light);
-  cursor: pointer;
-}
-
-#site-header .header-search-clear:hover {
-  background: var(--primary-soft);
-  color: var(--text);
-}
-
-#site-header .header-search-clear:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
-}
-
-#site-header .header-search-clear[hidden] {
-  display: none !important;
-}
-
-@media (max-width: 768px) {
-  #site-header .header-inner {
-    flex-wrap: wrap;
-  }
-
-  #site-header .brand-home {
-    order: 1;
-  }
-
-  #site-header .navbar {
-    order: 2;
-    margin-left: auto;
-  }
-
-  #site-header .header-search {
-    order: 3;
-    flex: 1 0 100%;
-    max-width: none;
-  }
-
-  /* The header is taller on phones (search row), so "scroll to the grid"
-     must clear both rows. */
-  .storefront-catalogue {
-    scroll-margin-top: calc(var(--nav-height) + 3.5rem + 0.5rem);
-  }
-}
-
 /* ================== Product rows (Phase 5) ==================
    One horizontal row of shared cards (createProductRow / fillProductRow in
    script.js): the product page's related and suggested items (the
@@ -4452,11 +4329,47 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   display: none !important;
 }
 
-/* ================== Header brand art ==================
-   Fixed artwork in images/brand/ (not swapped per seasonal theme; themes
-   change colours only). Light mode: colour lockup. Dark mode: white lockup.
-   Phones (<=768px): the colour roundel alone, in both modes (the <picture>
-   source in the markup swaps the file; CSS swaps which element shows). */
+/* ================== Site header (Visual A-1) ==================
+   Every public page shares this header (swapped on SPA navigation).
+   Scoped to #site-header so the admin header (.admin-header) is untouched.
+   A short deep-green band in every theme and mode, carrying the white logo
+   (white roundel on phones), a search icon, the cart and the theme toggle.
+   Rule: the white logo only ever sits on deep green or a photo, never on
+   cream. Search is an icon; tapping it overlays the field across the band
+   (.header-inner.is-search-open, set by script.js). The class lives on
+   .header-inner, inside the SPA-swapped innerHTML, so navigation resets it.
+   Tokens only. Replaces the Phase 4a search row and "Header brand art". */
+#site-header {
+  background: var(--brand-deep);
+  color: var(--on-brand-deep);
+  border-bottom: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#site-header .header-inner {
+  position: relative;
+  flex-wrap: nowrap;
+  gap: 0.75rem;
+  min-height: 64px;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+#site-header .brand-home {
+  flex: 0 0 auto;
+  margin-right: auto;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-pill);
+}
+
+#site-header .brand-home:focus-visible {
+  outline: 2px solid var(--on-brand-deep);
+  outline-offset: 4px;
+}
+
 #site-header .brand-lockup {
   display: flex;
   align-items: center;
@@ -4464,59 +4377,235 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   line-height: 0;
 }
 
-/* No display here: it would outrank the show/hide rules below. The
-   <picture> and the white <img> are flex items, so they are blockified. */
+/* No display here (the <picture> is a flex item, so it is blockified). */
 #site-header .brand-lockup img {
   width: auto;
-  height: 52px;
+  height: 48px;
   border-radius: 0;
   object-fit: contain;
   transition: none;
 }
 
-#site-header .brand-art--white {
+#site-header .navbar {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+/* Icon buttons: search, cart, theme toggle. 44px targets, white glyphs, no
+   pill, ring or glass (the old .navbar a / .cart-link border overlapped the
+   count badge). The count badge sits outside the cart box (top/right
+   -6px), so these never clip: overflow stays visible. */
+#site-header .header-search-toggle,
+#site-header .cart-link,
+#site-header .theme-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--on-brand-deep);
+  font-size: 1.2rem;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  overflow: visible;
+  transform: none;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease;
+}
+
+#site-header .header-search-toggle:hover,
+#site-header .cart-link:hover,
+#site-header .theme-toggle:hover {
+  background: color-mix(in srgb, var(--on-brand-deep) 14%, transparent);
+  border: 0;
+  box-shadow: none;
+  transform: none;
+}
+
+#site-header .header-search-toggle:focus-visible,
+#site-header .cart-link:focus-visible,
+#site-header .theme-toggle:focus-visible {
+  outline: 2px solid var(--on-brand-deep);
+  outline-offset: 2px;
+}
+
+#site-header .cart-link::before,
+#site-header .theme-toggle::before {
+  content: none;
+}
+
+/* Count badge, header only (owner, 2026-12-15): white with a deep-green
+   number, so it reads the same in every theme (13.6:1). The theme's
+   --primary with white text fell to 1.34:1 on some themes. Pulled in from
+   the 44px box's corner so it touches the cart glyph's top-right; the 2px
+   ring of band green separates it from the glyph. No display here: it
+   would outrank the [data-count="0"] hide rule. */
+#site-header .cart-link #cart-count {
+  top: 4px;
+  right: 2px;
+  background: var(--on-brand-deep);
+  color: var(--brand-deep);
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--brand-deep);
+}
+
+/* ---------- Search: an icon until opened ---------- */
+#site-header .header-search {
   display: none;
 }
 
-[data-theme="dark"] #site-header .brand-art--colour {
+#site-header .header-inner.is-search-open .header-search {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: none;
+  margin: 0;
+  padding: 0 1.25rem;
+  background: var(--brand-deep);
+}
+
+#site-header .header-search-icon {
+  position: absolute;
+  left: calc(1.25rem + 1rem);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  color: var(--text-light);
+  pointer-events: none;
+}
+
+/* The field keeps the page's surface and text tokens: legible over the
+   green now, and over a photo in A-2. */
+#site-header .header-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.6rem 2.75rem 0.6rem 2.6rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem; /* 16px+ stops iOS zooming into the field */
+  box-shadow: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* Native clear buttons are inconsistent (missing in Firefox): we draw our own. */
+#site-header .header-search-input::-webkit-search-cancel-button,
+#site-header .header-search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
   display: none;
 }
 
-[data-theme="dark"] #site-header .brand-art--white {
-  display: block;
+#site-header .header-search-input::placeholder {
+  color: var(--text-light);
+  opacity: 0.85;
+}
+
+#site-header .header-search-input:focus-visible {
+  outline: 2px solid var(--on-brand-deep);
+  outline-offset: 2px;
+}
+
+/* Inside the field, left of the close button (44px + 0.5rem gap). */
+#site-header .header-search-clear {
+  position: absolute;
+  right: calc(1.25rem + 44px + 0.5rem + 0.35rem);
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-light);
+  cursor: pointer;
+}
+
+#site-header .header-search-clear:hover {
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+#site-header .header-search-clear:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+#site-header .header-search-clear[hidden] {
+  display: none !important;
+}
+
+#site-header .header-search-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--on-brand-deep);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+#site-header .header-search-close:hover {
+  background: color-mix(in srgb, var(--on-brand-deep) 14%, transparent);
+}
+
+#site-header .header-search-close:focus-visible {
+  outline: 2px solid var(--on-brand-deep);
+  outline-offset: 2px;
 }
 
 @media (max-width: 768px) {
+  #site-header .header-inner {
+    min-height: 56px;
+    padding: 0.375rem 1rem;
+  }
+
   #site-header .brand-lockup img {
-    height: 44px;
+    height: 40px;
   }
 
-  /* The roundel has its own green disc, so it reads on the dark header too. */
-  [data-theme="dark"] #site-header .brand-art--colour {
-    display: block;
+  #site-header .navbar {
+    gap: 0.15rem;
   }
 
-  [data-theme="dark"] #site-header .brand-art--white {
-    display: none;
+  #site-header .header-inner.is-search-open .header-search {
+    padding: 0 1rem;
   }
-}
 
-/* Cart button: no ring or pill. The old .navbar a / .cart-link border
-   overlapped the count badge and clipped the number. The badge sits outside
-   the link box (top/right -6px), so the link must never clip: keep
-   overflow:visible here (the removed cursor glow and click ripple both used
-   to force overflow:hidden on interactive elements). */
-#site-header .cart-link,
-#site-header .cart-link:hover,
-[data-theme="dark"] #site-header .cart-link {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  overflow: visible;
-}
+  #site-header .header-search-icon {
+    left: calc(1rem + 1rem);
+  }
 
-#site-header .cart-link::before {
-  content: none;
+  #site-header .header-search-clear {
+    right: calc(1rem + 44px + 0.5rem + 0.35rem);
+  }
 }
 
 /* ================== Flash sale bar (Phase 8c-2) ==================

@@ -1,4 +1,4 @@
-const SW_VERSION = "v49";
+const SW_VERSION = "v50";
 const CACHE_PREFIX = "toke-bakes";
 const CACHE_NAMES = {
   precache: `${CACHE_PREFIX}-precache-${SW_VERSION}`,
@@ -56,11 +56,6 @@ const PRECACHE_URLS = [
   "scripts/chat-widget.js",
   "scripts/sw-register.js",
   "images/logos/logo.webp",
-  "images/logos/valantine-logo.webp",
-  "images/logos/ramadan-logo.webp",
-  "images/logos/halloween-logo.webp",
-  "images/logos/independence-day-logo.webp",
-  "images/logos/christmas-logo.webp",
   "images/icons/favicon.webp",
   "images/icons/icon-192.png",
   "images/icons/icon-512.png",

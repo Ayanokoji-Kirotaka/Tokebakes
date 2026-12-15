@@ -100,7 +100,7 @@ const ThemeManager = {
     // Setup theme auto-update detection
     this.setupThemeAutoUpdate();
 
-    // Keep themed assets (logo/footer/toggle) in sync after SPA DOM swaps
+    // Keep themed assets (footer/toggle) in sync after SPA DOM swaps
     this.bindSpaReapplyHooks();
 
     // Sync with database active theme on startup
@@ -305,8 +305,6 @@ const ThemeManager = {
       // Cross-device propagation is handled by update-sync after content_version bump.
     }
 
-    let deferLogoUpdateUntilThemeReady = false;
-
     // Apply theme CSS - Use exact path without modification
     try {
       const link = document.getElementById("theme-stylesheet");
@@ -418,7 +416,6 @@ const ThemeManager = {
             endThemeTransition();
           }
         } else {
-          deferLogoUpdateUntilThemeReady = true;
           beginThemeTransition();
           document.documentElement.classList.add("theme-loading");
 
@@ -445,7 +442,6 @@ const ThemeManager = {
               } catch {}
               pending.id = "theme-stylesheet";
               pending.dataset.loaded = "true";
-              this.updateThemeLogo(resolvedLogo);
               try {
                 link.remove();
               } catch {}
@@ -456,7 +452,6 @@ const ThemeManager = {
               } catch {}
               this.currentTheme = appliedCssFile;
               this.currentLogo = rollbackLogo;
-              this.updateThemeLogo(rollbackLogo);
               restorePreviousStorage();
               themeDebugWarn("Theme CSS failed to load:", nextHref);
             }
@@ -485,10 +480,9 @@ const ThemeManager = {
       console.error("Error applying theme:", error);
     }
 
-    // Update theme logo (defer during cross-fade swaps to avoid mismatch flashes)
-    if (!deferLogoUpdateUntilThemeReady) {
-      this.updateThemeLogo(resolvedLogo);
-    }
+    // No logo swap (Visual A-1): the white brand logo is the same in every
+    // theme. The logo storage keys and currentLogo above are still kept in
+    // sync (theme sync contract); nothing draws them.
 
     // Update footer to match current mode
     this.updateFooterTheme(this.currentMode);
@@ -819,46 +813,11 @@ const ThemeManager = {
     return this.getLogoForTheme(cssFile);
   },
 
-  updateThemeLogo(logoFile) {
-    const normalizedLogo = this.fixLegacyLogoPath(
-      this.normalizeAssetPath(logoFile)
-    );
-    if (!normalizedLogo) return;
-    const fallbackLogo = this.normalizeAssetPath("images/logos/logo.webp") || "images/logos/logo.webp";
-    const logoTargets = document.querySelectorAll(
-      "[data-theme-logo], img.logo-sm, img.hero-logo, img.admin-logo, #loader img, .brand img"
-    );
-    logoTargets.forEach((img) => {
-      if (!img) return;
-      // The storefront header carries fixed brand art (images/brand/);
-      // seasonal themes change colours only there, never the logo.
-      if (img.closest("[data-fixed-logo]")) return;
-
-      if (!img.dataset.tbLogoFallbackBound) {
-        img.dataset.tbLogoFallbackBound = "1";
-        img.addEventListener(
-          "error",
-          () => {
-            const current = this.normalizeAssetPath(img.getAttribute("src"));
-            if (!current || current === fallbackLogo) return;
-            img.setAttribute("src", fallbackLogo);
-          },
-          { passive: true }
-        );
-      }
-
-      if (img.getAttribute("src") !== normalizedLogo) {
-        img.setAttribute("src", normalizedLogo);
-      }
-    });
-  },
-
   bindSpaReapplyHooks() {
     if (this.spaHooksBound) return;
     this.spaHooksBound = true;
 
     const reapply = () => {
-      this.updateThemeLogo(this.currentLogo);
       this.updateFooterTheme(this.currentMode);
       this.setupModeToggle();
     };

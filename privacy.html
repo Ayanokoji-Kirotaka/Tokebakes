@@ -54,9 +54,6 @@
         width: auto;
         height: 48px;
       }
-      .brand-lockup .brand-art--white {
-        display: none;
-      }
       img.hero-logo {
         width: 170px;
         height: 170px;
@@ -234,25 +231,18 @@
           <!-- Fixed brand art (not swapped per seasonal theme). Replace the
                files in images/brand/ to update it; see REFACTOR_PLAN "Brand assets". -->
           <h1 class="brand-lockup" data-fixed-logo>
-            <picture class="brand-art brand-art--colour">
-              <source media="(max-width: 768px)" srcset="images/brand/header-roundel.webp" width="192" height="192" />
+            <!-- Visual A: the white lockup only (white roundel on phones). It
+                 only ever sits on deep green or a photo, never on cream. -->
+            <picture class="brand-art">
+              <source media="(max-width: 768px)" srcset="images/brand/header-roundel-white.webp" width="192" height="192" />
               <img
-                src="images/brand/header-banner.webp"
+                src="images/brand/header-banner-white.webp"
                 alt="Toke Bakes"
                 width="480"
-                height="247"
+                height="231"
                 decoding="async"
               />
             </picture>
-            <img
-              class="brand-art brand-art--white"
-              src="images/brand/header-banner-white.webp"
-              alt="Toke Bakes"
-              width="480"
-              height="231"
-              loading="lazy"
-              decoding="async"
-            />
           </h1>
         </a>
         <form
@@ -283,8 +273,26 @@
           >
             <svg class="tb-icon tb-icon--w75" aria-hidden="true"><use href="#tb-i-xmark"></use></svg>
           </button>
+          <button
+            type="button"
+            class="header-search-close"
+            aria-label="Close search"
+            data-header-search-close
+          >
+            <svg class="tb-icon tb-icon--w75" aria-hidden="true"><use href="#tb-i-xmark"></use></svg>
+          </button>
         </form>
         <nav class="navbar" aria-label="Cart and display">
+          <button
+            type="button"
+            class="header-search-toggle"
+            aria-label="Search"
+            aria-expanded="false"
+            aria-controls="site-search"
+            data-header-search-toggle
+          >
+            <svg class="tb-icon" aria-hidden="true"><use href="#tb-i-search"></use></svg>
+          </button>
           <a href="order.html" class="cart-link" aria-label="Cart">
             <svg class="tb-icon tb-icon--w1125" aria-hidden="true"><use href="#tb-i-cart"></use></svg>
             <span id="cart-count"></span>

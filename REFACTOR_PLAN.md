@@ -41,6 +41,9 @@ than pages.
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
 | — | Interim hero copy (outside the phases) | **Done**, commit 5333446 (SW v37). See Visual Pass, COPY |
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. **After Phase 8** (owner, 2026-12-13): half-blocked on cake photography and the business facts |
+| V-A1 | Deep-green header band on all 5 pages, white logo/roundel only, search icon overlay, per-theme logo swap removed, seasonal logos out of precache, header cart badge white/deep-green (SW v50) | **Done**, committed (SW v50). See "Visual A split" and V-A1 below |
+| V-A2 | Home: transparent header over hero, slim sticky bar, before-paint/SPA state, hero wash, hero logo removed, per-slide text | Not started (needs A-1; photos still owner-supplied) |
+| V-A3 | Fact band restyle (weight, not containment) | Not started |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -139,6 +142,158 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### V-A1. Visual A-1: what was built (committed, SW v50)
+Files:
+- index.html, product.html, order.html, privacy.html, terms-of-use.html;
+- styles/style.css, scripts/script.js, scripts/theme-manager.js;
+- service-worker.js (**v50**);
+- images/brand/header-roundel-white.webp (new);
+- this file.
+
+No SQL, RLS, storage key, cart shape, sync, spa-manager.js, update-sync.js,
+admin file or CLAUDE.md change. Nothing written to production.
+
+- **Token:** `--brand-deep: #033421` and `--on-brand-deep: #ffffff` in
+  style.css `:root`, restated in the first `[data-theme="dark"]` block.
+  No theme file defines them.
+- **Header markup (identical on all 5 pages, same md5):**
+  - One `<picture class="brand-art">` replaces the colour picture and the
+    white img. Its source is the white roundel at ≤768px, and its img is
+    the white lockup (eager).
+  - `button.header-search-toggle[data-header-search-toggle]`
+    (`aria-label="Search"`, `aria-expanded`, `aria-controls="site-search"`)
+    is first in `nav.navbar`.
+  - `button.header-search-close[data-header-search-close]` is added at the
+    end of the unchanged 4a form.
+  - Each page's `#logo-critical` loses its `.brand-art--white` rule.
+- **CSS:**
+  - The "Site header (Phase 4a)" and "Header brand art" blocks are
+    replaced by one "Site header (Visual A-1)" block at the same place as
+    the old brand-art block.
+  - It draws a deep-green band, 64px on desktop and 56px on phones, with
+    the logo at 48px and 40px.
+  - Search, cart and toggle are 44px transparent icon buttons in
+    `--on-brand-deep` (the glass toggle and the `::before` shimmer are
+    off), with white focus rings.
+  - The orange count badge gets a 2px `--brand-deep` ring.
+  - The form is `display:none` until `.header-inner.is-search-open`. Then
+    it covers the band (absolute, inset 0) with the field on
+    `--surface-2` and `--text`, plus the close button.
+  - The phone-only `.storefront-catalogue` scroll-margin (+3.5rem for the
+    old search row) went with the 4a block.
+  - The old `header {}` rules (≈104, ≈2679) are left; `#site-header`
+    outranks them.
+- **Open class on `.header-inner`, not `#site-header`** (deviation from the
+  approved plan, found while building). The SPA swap replaces only
+  `#site-header`'s innerHTML, so a class on `#site-header` itself would
+  survive a navigation.
+- **script.js, "HEADER SEARCH OVERLAY (Visual A-1)"** (after the
+  TBStorefront IIFE):
+  - It is an IIFE, so it adds no top-level names, and it uses delegated
+    listeners.
+  - **Open:** the toggle opens the overlay and focuses `#site-search`.
+  - **Close:** the close button, Escape inside the header (it calls
+    preventDefault, so the native search field isn't cleared and the query
+    stays), or an outside click. Each resets `aria-expanded` and returns
+    focus to the toggle. After an outside click, focus returns only if it
+    was in the field.
+  - **`?q=` set:** the overlay starts open on desktop (≥769px) without
+    taking focus, and stays closed on phones. This is also checked on
+    `spa:navigated` and `spa:sameroute`.
+  - The 4a submit, search-as-you-type and clear button are untouched.
+- **theme-manager.js:**
+  - Removed: `updateThemeLogo()`, its four calls (CSS swap success,
+    rollback, end of `applyTheme`, the SPA `reapply`) and the
+    `deferLogoUpdateUntilThemeReady` flag.
+  - Kept, because they are the storage-key and sync contract:
+    `toke_bakes_theme_logo` and `toke_bakes_global_theme_logo` (still
+    written), `currentLogo`, `getLogoForTheme`, `resolveLogoFile`,
+    `fixLegacyLogoPath`, `logo_file` on theme records, and the admin cards'
+    `data-theme-logo`.
+  - **Effect:** the hero logo (until A-2 removes it) and the admin header
+    logo stay `logo.webp` in every theme.
+- **Seasonal logos:**
+  - Removed from PRECACHE_URLS (5 files; `logo.webp` kept).
+  - Their 5 `<link rel="prefetch">` lines in index.html are removed too
+    (the `logo.webp` preload stays for the hero logo until A-2).
+  - Other references: the admin-panel.html theme cards'
+    `data-theme-logo`; the `KNOWN_PUBLIC_IMAGE_FILES` allowlists in
+    script.js, carousel.js and admin.js; `fixLegacyLogoPath` in
+    theme-manager.js; and PROJECT_FULL_DOCUMENTATION.txt. None of them
+    downloads anything, and they were left alone.
+  - The files stay on disk.
+- **Verified** (headless chrome-headless-shell, a local static server
+  plus a mock Supabase, section 8):
+  - `node --check` passes on script.js, theme-manager.js and
+    service-worker.js. `updateThemeLogo` has no hits.
+  - Overlay at 390 and 1280:
+    - open → `aria-expanded=true` and focus in the field;
+    - typing "cho" → "1 result for 'cho'";
+    - Escape → closed, focus on the toggle, value kept;
+    - the close button and an outside click close it;
+    - the clear button is unchanged.
+  - `?q=cake` cold load: open at 1280, closed at 390, value filled.
+  - SPA home (overlay open) → product: one header, overlay closed, green,
+    white roundel. Back: one header, closed. Catalogue cards 0 after Back
+    is the known headless rAF gotcha.
+  - Switching to Halloween: no console error. The hero logo stays
+    `logo.webp` and the header stays white.
+  - Frame at a 150ms virtual budget on product, order and privacy: the
+    header pixel is already rgb(3,52,33) with the white logo. The home page
+    is hidden by its gate until ready.
+  - Screenshots (390 / 1280): default light and dark, Christmas light,
+    Halloween dark (product), Ramadan (order), privacy dark, terms, and
+    the overlay in light (390) and dark (1280).
+- **First paint, index and terms (owner follow-up, 2026-12-15):**
+  - Frames at 50, 150, 400, 1000 and 3000ms virtual budgets are
+    identical: green header (rgb 3,52,33) and white roundel. Index shows
+    the hero beneath it.
+  - Limit: headless can't capture a frame from before style.css loads.
+    style.css is a render-blocking `<link>` in `<head>`, and index also
+    hides `body` until the theme is ready.
+- **Cart badge on green (measured in all 6 themes × light/dark, 2026-12-15):**
+  - **Theme primaries:** the theme CSS files' real `--primary` values
+    differ from the head script's preload PALETTES (which only feed the
+    loader background).
+    - Ramadan is indigo `#4338ca` (light) and amber `#fbbf24` (dark), not
+      green.
+    - **Independence Day** is the green theme: `#008751` light, `#00ff8f`
+      dark.
+  - **Badge against the band** (WCAG): every theme is above 3:1 except
+    Ramadan light (indigo, 1.75:1) and Christmas light (2.78:1). Ramadan
+    light's pill still reads by hue in screenshots. Independence Day
+    light, green on green, is 3.02:1: visible, but the weakest.
+  - **The badge digit** is literal `#fff` on `--primary`. That pairing
+    predates A-1 (this is not new to A-1). It fails in:
+    - Independence Day dark: 1.34:1, "12" barely legible;
+    - Ramadan dark: 1.67:1;
+    - Halloween dark 2.33:1 and light 2.87:1;
+    - Valentine dark: 2.62:1.
+
+    Default is 4.03:1.
+  - **Badge position:** it sits at -6px on the new 44px cart box, so on
+    phones it reaches the band's top edge and sits off the glyph.
+  - **Fixed in A-1 (owner-approved, 2026-12-15; SW stays v50, nothing
+    committed yet):** in the header only, `#site-header .cart-link
+    #cart-count` now has:
+    - `--on-brand-deep` background and a `--brand-deep` digit at weight
+      700, which is 13.6:1 in every theme and mode;
+    - `top: 4px; right: 2px`, so it overlaps the cart glyph's top-right
+      corner;
+    - the 2px band-green ring, kept.
+
+    It deliberately sets no `display`, because that would outrank the
+    `[data-count="0"]` hide rule.
+  - **Re-verified, 6 themes × light/dark** (3 items in light, 12 in dark):
+    - the computed colours are white on rgb(3,52,33) in all 12;
+    - the badge box overlaps the glyph by about 9×7px at 390px;
+    - its top is now 10px below the band edge (it was flush);
+    - the screenshot contact sheet is legible in all 12, desktop too;
+    - an empty cart still hides it (`display: none`).
+- **Not exercised:** a real browser against live Supabase, real touch
+  devices (soft keyboard with the overlay open), and the admin panel's
+  look with the fixed admin logo.
 
 ### 8c-3. Phase 8c-3: what was built (awaiting owner test/commit)
 Files: index.html, order.html, product.html, privacy.html,
@@ -1194,9 +1349,13 @@ scripts/theme-manager.js, service-worker.js (v35 → v36), images/brand/
 ### Brand assets (images/brand/): replace by overwriting, no code change
 | File | Content | Used for | Format |
 |---|---|---|---|
-| `header-banner.webp` | colour lockup | header, light mode, >768px | transparent WebP, trimmed to the artwork, ~480px wide, ~2:1 |
-| `header-banner-white.webp` | white lockup | header, dark mode, >768px (Visual A: over the hero) | same |
-| `header-roundel.webp` | colour roundel only | header on phones, both modes | transparent WebP, square, 192×192 |
+| `header-banner-white.webp` | white lockup | header, >768px, every theme and mode (Visual A-1; over the hero from A-2) | transparent WebP, trimmed to the artwork, ~480px wide, ~2:1 |
+| `header-roundel-white.webp` | white roundel only | header on phones (≤768px), every theme and mode (Visual A-1) | transparent WebP, square, 192×192, cut from the white lockup |
+| `header-banner.webp` | colour lockup | **unused since Visual A-1** (no code reference left; delete = owner call) | same as the white lockup |
+| `header-roundel.webp` | colour roundel only | **unused since Visual A-1** (no code reference left; delete = owner call) | transparent WebP, square, 192×192 |
+- The white roundel (A-1) was cut with PIL: the disc's connected pixels
+  (alpha > 8, every component ending at x ≤ 205) with a 5px dilation, so
+  no sliver of the "T" comes along. Then padded square and resized to 192.
 - The current files were generated from `images/new-banner.webp`: colour
   from its committed version (an older lockup, tagline "Cakes & More"),
   white from the white version the owner saved over it in the working tree
@@ -1763,6 +1922,32 @@ sticky header already shows the cart count and ring.
 
 *VISUAL A: header and hero*
 
+*Visual A split (owner-approved, 2026-12-14).* Stop for approval after each.
+- **A-1:** a `--brand-deep` token; the deep-green header band on all 5
+  pages (home included, until A-2); the white lockup and white roundel
+  only; search as an icon that opens an overlay; per-theme logo swapping
+  removed from theme-manager.js; the 5 seasonal logos dropped from
+  PRECACHE_URLS and from index.html's prefetch links (logo.webp kept).
+- **A-2:** home only. The transparent header over the hero, the slim
+  sticky bar, before-paint and SPA-swap state, the hero wash, the hero
+  logo removed, and per-slide text turned on.
+- **A-3:** the fact band restyle (spec below).
+
+A-1 goes first because A-2 reuses its token, bar and overlay.
+
+*Deep green (owner, 2026-12-14):* the logo's own green, **`#033421`**
+(sampled from header-banner.webp), the same on all 6 themes and in light
+and dark. Token: `--brand-deep` in style.css. Seasonal themes don't
+override it, because the white logo is fixed brand art.
+
+*Hard dependency for A-2 (owner, 2026-12-14):* **the hero wash (the
+deep-green colour wash or the top-down dark gradient) is what keeps the
+white logo legible over a pale hero photo.** It is not optional styling.
+- It is required wherever the white logo sits over the hero.
+- Removing or weakening it later makes the logo vanish on a light image.
+- A-2's tests must include the palest available slide.
+- The wash rule in CSS carries a comment saying this.
+
 *Amendment (owner, 2026-12-13): one logo only.* This replaces the earlier
 "three logo states" and "solid background on scroll" bullets.
 - **One logo: the white lockup** (`header-banner-white.webp`), plus a
@@ -1850,6 +2035,75 @@ sticky header already shows the cart count and ring.
   `.hero-content .lead` and the first `.hero-content .btn`. The `.lead`
   now exists (interim subhead, below), and its text is the fallback when a
   slide has no subtitle. Check the CTA target: the first `.btn` is "Shop now".
+- **Fact band: weight, not containment** (owner, 2026-12-14; replaces
+  the earlier "stack at ~14px" note AND the later "tinted band" note,
+  both withdrawn). Tested at v49: it stacks at ~14px and still reads as
+  too small. The fix is visual weight per item, not a surface behind the
+  group.
+  - Each fact is one row: a circular tinted badge holding the icon, then
+    the text beside it. Badge ~44px with a ~20px icon on mobile. The
+    tint is a pale wash of the brand colour; the icon sits in the brand
+    colour.
+  - Text 16px, medium weight, body text colour. One line per fact. No
+    heading and no description: our facts are self-contained lines, and
+    a heading above them would be padding. (The reference site uses
+    heading + body copy; do not copy that, their copy is generic filler
+    and ours is not.)
+  - Mobile: three full-width rows stacked, ~16px gap between them,
+    generous padding above and below the group. No divider rules: the
+    badges carry the rhythm.
+  - Desktop: three across, centred, same badge and type size.
+  - Background stays the page background. No band tint, no border, no
+    card. The furniture rule still holds (a round icon badge is not a
+    card).
+  - The group must not exceed about a third of a phone screen. The
+    reference site spends nearly three screens on this; too much for
+    three short facts. At 844px tall that is ~280px; three 44px rows +
+    two 16px gaps = 164px, which leaves ~115px for the padding above
+    and below (and for a fact that wraps to a second line at 80
+    characters).
+  - Codebase facts (8c-3, "Fact row (Phase 8c-3)" block at the end of
+    style.css):
+    - Today: no background, a `--border` hairline at the bottom (goes
+      under this spec), 0.875rem text on phones, 0.925rem on desktop,
+      0.6rem padding, 0.5rem gap.
+    - Every colour is a token, never a literal (6 themes, light/dark).
+      The badge wash can be `--primary-soft`, or
+      `color-mix(in srgb, var(--primary) ~15%, transparent)`, which is
+      already used in product-card.css. Check it against the page
+      background in every theme and in both modes. Note that the
+      announcement bar's background is `--primary-soft` too.
+    - Icons are already `--primary-strong`, with `--primary` in dark
+      mode, where `--primary-strong` stays a dim brown. Keep that split
+      for the icon inside the badge. Visual B makes the logo's deep green
+      the second brand colour and keeps orange for actions. Decide then
+      which one "brand colour" means here.
+    - Icon size today is `font-size` on `.fact-row-item .tb-icon`. The
+      FA 7 truck and clock carry `.tb-icon--fa7` (1.2em, because their
+      640x640 box has padding). Size the ~20px by glyph, not by box, so
+      all three look the same size inside equal badges.
+    - The badge is a wrapper around the existing `<svg>` in index.html's
+      static fact-row markup (three `li[data-fact]`). `renderFactRow`
+      only sets `.fact-row-text` and `hidden`, so a wrapper needs no JS
+      change.
+- **Header search becomes an icon** (owner, 2026-12-14).
+  - Replace the full-width search row with a search icon beside the cart
+    and theme icons.
+  - Tapping it overlays the input across the header, rather than pushing
+    a new row down.
+  - Reason: it frees the vertical space that the
+    transparent-header-over-hero design needs.
+  - This refines "Settled" above: the header still carries search, but as
+    an icon that opens an overlay. The overlaid field must stay legible
+    over a photo. The same pattern applies to the slim sticky bar.
+  - Codebase facts:
+    - today's `form.header-search` is a real form, submitted through
+      TBStorefront's URL state (4a);
+    - phones get it as its own row.
+
+    The overlay needs focus moved into the input on open, Escape and
+    outside-tap to close, focus returned to the icon, and the 4a
+    search-as-you-type behaviour kept unchanged.
 
 *VISUAL B: palette and cards*
 - The logo's deep green becomes the second brand colour: structure,
@@ -2227,6 +2481,35 @@ touches):
 - Specials washed out + salmon CTAs: folded into Visual B (above).
 - Crude desktop scrollbar under product rows: done in Phase 7 item 2.
 
+### Loose ends
+Small follow-ups that belong to no phase (owner, 2026-12-15).
+1. **Regenerate the colour brand art from the current artwork.**
+   - `images/brand/header-banner.webp` and `header-roundel.webp` still
+     carry the superseded artwork: berries on the cake, from before the
+     candle revision. The white lockup and the A-1 white roundel have the
+     candle.
+   - After A-1 no code uses them, so this isn't urgent.
+   - But they are the files anyone would reach for as a favicon, a
+     WhatsApp display picture or a print mark.
+   - Regenerate both from the current candle artwork, same spec (see
+     "Brand assets"), and update that table.
+2. **Check the site icons for the same old artwork; these come first.**
+   Unlike the banners, the icons are precached and visible: in the browser
+   tab and as the installed app icon. If any is on the old artwork,
+   regenerate it before item 1.
+   - `images/icons/favicon.webp` is the tab icon on every page.
+   - `icon-192.png` and `icon-512.png` are precached.
+   - **Also `icon-192-v3.png` and `icon-512-v3.png`.** These are what
+     manifest.json (the installed app icon) and the
+     `<link rel="apple-touch-icon">` actually use, and they are precached
+     too.
+   - `-v2` files exist as well. Nothing listed above uses them; grep
+     before deciding.
+
+   **When replacing:** a changed precached file needs an `SW_VERSION`
+   bump. An installed app may also need its manifest `?v=` bumped (today
+   `manifest.json?v=3`) before it picks up a new icon.
+
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed
 together so it stays visible.
@@ -2305,7 +2588,7 @@ image files (section 7).
   v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
   removed, v42 = Phase 6c, v43 = Phase 7, v44 = Phase 8a, v45 = admin assets
   network-first + legacy logo path, v46 = Phase 8b-1 + admin-panel.html out
-  of precache, v47 = Phase 8b-2b, v48 = Phase 8c-2, v49 = Phase 8c-3).
+  of precache, v47 = Phase 8b-2b, v48 = Phase 8c-2, v49 = Phase 8c-3, v50 = Visual A-1).
   Always read line 1 of service-worker.js before bumping.
 - **No surface holds its own product list** (owner, 2026-12-13). A row,
   section, sale or any other grouping on the storefront is a VIEW over
@@ -2495,7 +2778,7 @@ image files (section 7).
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v49 after 8c-3) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v50 after Visual A-1) of service-worker.js. PRECACHE_URLS covers the
   public pages (not admin-panel.html since v46), the public scripts (admin.js and admin.css
   are not precached since 6b; since v45 they, and admin-auth-core.js, are served network-first so a deploy never pairs new admin HTML with an old admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline

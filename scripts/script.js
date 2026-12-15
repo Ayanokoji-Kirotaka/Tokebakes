@@ -4046,6 +4046,88 @@ window.TBStorefront = (function createStorefront() {
   return { setItems, clear, labelForCategory, foldKey: fold };
 })();
 
+// ================== HEADER SEARCH OVERLAY (Visual A-1) ==================
+// The header shows a search icon; tapping it overlays the 4a search form
+// across the band (.header-inner.is-search-open). The form, its submit,
+// search-as-you-type and clear button are the 4a code above, unchanged.
+// Delegated listeners only: the header's innerHTML is swapped on SPA
+// navigation, which also drops the open class. No top-level names.
+(function initHeaderSearchOverlay() {
+  const OPEN_CLASS = "is-search-open";
+  const DESKTOP_QUERY = "(min-width: 769px)";
+
+  const getInner = () => document.querySelector("#site-header .header-inner");
+  const getToggle = () =>
+    document.querySelector("#site-header [data-header-search-toggle]");
+  const getInput = () =>
+    document.querySelector("#site-header [data-header-search-input]");
+  const isOpen = () => Boolean(getInner()?.classList.contains(OPEN_CLASS));
+
+  function open({ focus = true } = {}) {
+    const inner = getInner();
+    if (!inner) return;
+    inner.classList.add(OPEN_CLASS);
+    getToggle()?.setAttribute("aria-expanded", "true");
+    if (focus) getInput()?.focus();
+  }
+
+  // The query stays in the field: closing only hides the overlay.
+  function close({ returnFocus = true } = {}) {
+    const inner = getInner();
+    if (!inner || !inner.classList.contains(OPEN_CLASS)) return;
+    inner.classList.remove(OPEN_CLASS);
+    const toggle = getToggle();
+    toggle?.setAttribute("aria-expanded", "false");
+    if (returnFocus) toggle?.focus();
+  }
+
+  // An active ?q= starts open on desktop so the query is visible. Phones
+  // start closed (the overlay would hide the logo and the cart).
+  function syncToUrlQuery() {
+    let query = "";
+    try {
+      query = new URLSearchParams(window.location.search).get("q") || "";
+    } catch {}
+    const desktop =
+      !window.matchMedia || window.matchMedia(DESKTOP_QUERY).matches;
+    if (query.trim() && desktop) open({ focus: false });
+  }
+
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (target.closest?.("[data-header-search-toggle]")) {
+      event.preventDefault();
+      open();
+      return;
+    }
+    if (target.closest?.("[data-header-search-close]")) {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (!isOpen() || target.closest?.("[data-header-search]")) return;
+    // Outside tap: close, and move focus back only if it was in the field
+    // (never pull focus away from whatever was tapped).
+    const form = getInner()?.querySelector("[data-header-search]");
+    close({ returnFocus: Boolean(form?.contains(document.activeElement)) });
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !isOpen()) return;
+    if (!event.target.closest?.("#site-header")) return;
+    event.preventDefault();
+    close();
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", syncToUrlQuery, { once: true });
+  } else {
+    syncToUrlQuery();
+  }
+  window.addEventListener("spa:navigated", syncToUrlQuery);
+  window.addEventListener("spa:sameroute", syncToUrlQuery);
+})();
+
 // ================== PRODUCT PAGE (product.html) ==================
 // product.html?id=<menu item uuid>     full page with the inline configurator
 // product.html?special=<uuid>          old link (before Phase 8b): the special
