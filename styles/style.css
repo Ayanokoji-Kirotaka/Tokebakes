@@ -4335,9 +4335,10 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
    A short deep-green band in every theme and mode, carrying the white logo
    (white roundel on phones), a search icon, the cart and the theme toggle.
    Rule: the white logo only ever sits on deep green or a photo, never on
-   cream. Search is an icon; tapping it overlays the field across the band
-   (.header-inner.is-search-open, set by script.js). The class lives on
-   .header-inner, inside the SPA-swapped innerHTML, so navigation resets it.
+   cream. Search: inline field from 769px; on phones an icon that overlays
+   the field across the band (.header-inner.is-search-open, set by
+   script.js). The class lives on .header-inner, inside the SPA-swapped
+   innerHTML, so navigation resets it.
    Tokens only. Replaces the Phase 4a search row and "Header brand art". */
 #site-header {
   background: var(--brand-deep);
@@ -4346,6 +4347,17 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+/* Header state (Visual A-2a): html[data-page-header] is "hero" on
+   index.html and "band" on the other pages. The cold load gets it from the
+   <html> tag, and spa-manager.js sets it in the same step as the header
+   swap. The header must swap into its state, never transition into it, so
+   transitions are off while body.spa-navigating is set. A-2a draws nothing
+   from the attribute yet: every page still gets the green band. */
+body.spa-navigating #site-header,
+body.spa-navigating #site-header .header-inner {
+  transition: none;
 }
 
 #site-header .header-inner {
@@ -4458,27 +4470,15 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   box-shadow: 0 0 0 2px var(--brand-deep);
 }
 
-/* ---------- Search: an icon until opened ---------- */
-#site-header .header-search {
-  display: none;
-}
-
-#site-header .header-inner.is-search-open .header-search {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  max-width: none;
-  margin: 0;
-  padding: 0 1.25rem;
-  background: var(--brand-deep);
-}
-
+/* ---------- Search (owner amendment, 2026-12-15) ----------
+   Phones (<=768px): an icon in the nav; tapping it overlays the field
+   across the band (.header-inner.is-search-open). 769px and up: the field
+   is inline, the toggle and close button are hidden, and the width is held
+   to ~320-420px (a full-width field made the old header two storeys). The
+   open class only has an effect inside the phone media query, so it is
+   inert on desktop. */
 #site-header .header-search-icon {
   position: absolute;
-  left: calc(1.25rem + 1rem);
   top: 50%;
   transform: translateY(-50%);
   z-index: 1;
@@ -4486,8 +4486,8 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   pointer-events: none;
 }
 
-/* The field keeps the page's surface and text tokens: legible over the
-   green now, and over a photo in A-2. */
+/* The field keeps the page's surface and text tokens: legible on the
+   green band. A-2 must keep it legible over a photo too (see the plan). */
 #site-header .header-search-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -4522,10 +4522,8 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   outline-offset: 2px;
 }
 
-/* Inside the field, left of the close button (44px + 0.5rem gap). */
 #site-header .header-search-clear {
   position: absolute;
-  right: calc(1.25rem + 44px + 0.5rem + 0.35rem);
   top: 50%;
   transform: translateY(-50%);
   z-index: 1;
@@ -4581,6 +4579,37 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   outline-offset: 2px;
 }
 
+/* Desktop: inline field, no toggle. Brand left, field centred, icons right. */
+@media (min-width: 769px) {
+  #site-header .header-search-toggle,
+  #site-header .header-search-close {
+    display: none;
+  }
+
+  #site-header .brand-home {
+    margin-right: 0;
+  }
+
+  #site-header .header-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 0 1 420px;
+    min-width: 320px;
+    max-width: 420px;
+    margin: 0 auto;
+  }
+
+  #site-header .header-search-icon {
+    left: 1rem;
+  }
+
+  #site-header .header-search-clear {
+    right: 0.35rem;
+  }
+}
+
+/* Phones: icon until opened, then the overlay across the band. */
 @media (max-width: 768px) {
   #site-header .header-inner {
     min-height: 56px;
@@ -4595,14 +4624,28 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
     gap: 0.15rem;
   }
 
+  #site-header .header-search {
+    display: none;
+  }
+
   #site-header .header-inner.is-search-open .header-search {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: none;
+    margin: 0;
     padding: 0 1rem;
+    background: var(--brand-deep);
   }
 
   #site-header .header-search-icon {
     left: calc(1rem + 1rem);
   }
 
+  /* Inside the field, left of the close button (44px + 0.5rem gap). */
   #site-header .header-search-clear {
     right: calc(1rem + 44px + 0.5rem + 0.35rem);
   }

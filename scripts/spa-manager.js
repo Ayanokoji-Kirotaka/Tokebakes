@@ -196,6 +196,7 @@ class SPAManager {
     const parser = new DOMParser();
     const newDoc = parser.parseFromString(html, "text/html");
     return {
+      pageHeader: SPAManager.readPageHeader(newDoc),
       header: newDoc.getElementById("site-header")?.innerHTML,
       main: newDoc.getElementById("main-content")?.innerHTML,
       footer: newDoc.getElementById("site-footer")?.innerHTML,
@@ -430,6 +431,17 @@ class SPAManager {
     // 2. Update content
     const headerEl = document.getElementById("site-header");
     const footerEl = document.getElementById("site-footer");
+
+    // Header state (Visual A-2a): set in the same synchronous step as the
+    // swap, so the next frame already draws the new page's header (home ->
+    // product never shows a hero header over cream). body.spa-navigating
+    // keeps header transitions off meanwhile (style.css).
+    if (content.pageHeader) {
+      document.documentElement.setAttribute(
+        "data-page-header",
+        content.pageHeader
+      );
+    }
 
     if (content.header && headerEl) {
       headerEl.innerHTML = content.header;
@@ -722,6 +734,17 @@ SPAManager.LEGACY_ROUTES = Object.freeze({
   "menu.html": "index.html",
   "specials.html": "index.html?view=specials",
 });
+
+// Header state of a fetched page (Visual A-2a). Each page states it on its
+// own <html> tag (data-page-header="hero" on index.html, "band" on the
+// rest), which is how a cold load has it before first paint. A page with no
+// marker (stale HTML from an old cache) falls back to whether its main
+// holds the hero.
+SPAManager.readPageHeader = (doc) => {
+  const value = doc?.documentElement?.getAttribute("data-page-header");
+  if (value === "hero" || value === "band") return value;
+  return doc?.querySelector("#main-content .hero") ? "hero" : "band";
+};
 
 const initSpaManager = () => {
   if (window.__tbSpaManagerBooted) return;

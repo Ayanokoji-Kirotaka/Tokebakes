@@ -41,8 +41,10 @@ than pages.
 | — | Header brand art + cart ring (outside the phases) | **Done**, commit 7a42649 (SW v36). See "Header brand art" below |
 | — | Interim hero copy (outside the phases) | **Done**, commit 5333446 (SW v37). See Visual Pass, COPY |
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. **After Phase 8** (owner, 2026-12-13): half-blocked on cake photography and the business facts |
-| V-A1 | Deep-green header band on all 5 pages, white logo/roundel only, search icon overlay, per-theme logo swap removed, seasonal logos out of precache, header cart badge white/deep-green (SW v50) | **Done**, committed (SW v50). See "Visual A split" and V-A1 below |
-| V-A2 | Home: transparent header over hero, slim sticky bar, before-paint/SPA state, hero wash, hero logo removed, per-slide text | Not started (needs A-1; photos still owner-supplied) |
+| V-A1 | Deep-green header band on all 5 pages, white logo/roundel only, search icon overlay, per-theme logo swap removed, seasonal logos out of precache, header cart badge white/deep-green (SW v50) | **Done**, commit ba9a7b0 (SW v50). **Amendment** (search collapsed on phones only, inline field from 769px, SW v51): built, awaiting owner test/commit. See V-A1 below |
+| V-A2a | Header state plumbing: `html[data-page-header]` hero/band, static on each page's `<html>` tag, set by spa-manager in the swap step, header transitions off during the swap. No visual change (SW v52) | Built, **awaiting owner test/commit** (SW v52, stacked on the uncommitted A-1 amendment v51). See V-A2a below |
+| V-A2b | Home: transparent header over hero + hero wash + hero logo removed + search legible over a photo + slim sticky bar, one piece | Not started (needs A-2a; tested with stand-in images until photos exist) |
+| V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target, `.hero .lead` colour | Not started. **Blocked on the owner: live slides are dummy data** (see "Visual A-2 split") |
 | V-A3 | Fact band restyle (weight, not containment) | Not started |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
@@ -143,7 +145,84 @@ Owner answers:
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
 
-### V-A1. Visual A-1: what was built (committed, SW v50)
+### V-A2a. Visual A-2a: what was built (awaiting owner test/commit, SW v52)
+
+Files: index.html, product.html, order.html, privacy.html,
+terms-of-use.html, scripts/spa-manager.js, styles/style.css,
+service-worker.js, this file. Nothing looks different yet.
+- **Marker:** `data-page-header` on each page's own `<html>` tag:
+  `"hero"` on index.html and `"band"` on product, order, privacy and
+  terms. menu.html and specials.html are redirect stubs with no header,
+  and spa-manager resolves them to index.html, so they get no marker.
+- **Deviation from the plan:** the plan said to set the state in the
+  inline `<head>` theme script. A static attribute in the markup is
+  earlier still (before any script runs), needs no script change, and
+  lets the SPA read the target page's state from the fetched document.
+  The theme scripts are untouched.
+- **SPA:** `parseHtmlToContent` adds `pageHeader`, from
+  `SPAManager.readPageHeader(newDoc)` (a static next to `LEGACY_ROUTES`).
+  It reads the fetched page's `<html>` marker. If the marker is missing
+  (stale HTML from an old cache), it falls back to whether
+  `#main-content .hero` exists. `updatePage` sets the attribute on the
+  live `<html>` right before the `#site-header` innerHTML swap, in the
+  same synchronous step.
+- **CSS:** `body.spa-navigating #site-header` (and `.header-inner`) get
+  `transition: none`. The rule sits after the A-1 `#site-header` block.
+  No rule reads the attribute yet; A-2b adds them.
+- **`#logo-critical`: nothing added.** style.css is a render-blocking
+  `<link>` on all 5 pages, so header-state rules in style.css are already
+  in place at first paint. A-2b adds critical rules only if a test shows
+  a first-frame flash.
+- **Verified** (headless Chromium, mock Supabase, SW blocked; 390 and
+  1280, light and dark):
+  - Cold load of all 5 pages: correct value, green band everywhere (no
+    visual change).
+  - SPA home → product → Back → privacy → terms → order → home: correct
+    value after each step.
+  - A MutationObserver on `#site-header` childList saw the new value
+    already set when the header's children changed, with
+    `spa-navigating` on and the header transition at 0s.
+  - No page errors.
+- **Not yet tested** (needs A-2b's visible states): Back to a home page
+  restored mid-scroll, and the small `--virtual-time-budget` first-frame
+  capture.
+
+### V-A1. Visual A-1: what was built (commit ba9a7b0, SW v50)
+
+**Amendment (owner, 2026-12-15): the collapsed search is phones only.**
+Built, awaiting owner test/commit, **SW v51**. Files: styles/style.css,
+scripts/script.js, service-worker.js, this file. No HTML change.
+- **Below 769px:** unchanged. The icon is in the nav and tapping it opens
+  the overlay.
+- **769px and up:** the field is inline, and the toggle and close button
+  are `display:none`.
+  - The form is `flex: 0 1 420px`, `min-width: 320px`, `max-width:
+    420px`, `margin: 0 auto`. The brand loses its `margin-right: auto`,
+    so the order is brand, centred field, icons.
+  - Field styling is shared (`--surface-2` and `--text`).
+- **CSS structure:** the overlay rules (form hidden, `.is-search-open`
+  absolute overlay, phone icon and clear offsets) now live only in the
+  `max-width: 768px` query, so the open class is inert on desktop. The
+  inline rules are in a `min-width: 769px` query.
+- **script.js:** the overlay code is unchanged apart from comments. The
+  `?q=` cold-load opener (`syncToUrlQuery`, and its DOMContentLoaded,
+  `spa:navigated` and `spa:sameroute` hooks) is **removed**. It only ever
+  opened on desktop, where the field is now always visible and is filled
+  by the 4a URL state. Phones still start closed.
+- **Verified** (headless, mock Supabase):
+  - At 390 and 768: toggle visible, form hidden. Open → focus in the
+    field. "cho" → "1 result for 'cho'". Escape → closed, focus on the
+    toggle, value kept.
+  - At 769, 1024 and 1280: toggle and close hidden; field visible, 420px
+    wide; header 64px. Typing filters. Escape doesn't add the open class.
+  - `?q=cake` at 1280: field visible with "cake", no open class. At 390:
+    closed, and the value is there when opened.
+  - No console errors.
+  - Screenshots: 1280 light and dark, 769 with a query, 390.
+- **Unchanged from 4a:** on desktop, a real browser's native Escape on a
+  `type=search` field may clear it (Chrome does). That is pre-A-1
+  behaviour. The overlay's Escape handler (which prevents it) only runs
+  while the phone overlay is open.
 Files:
 - index.html, product.html, order.html, privacy.html, terms-of-use.html;
 - styles/style.css, scripts/script.js, scripts/theme-manager.js;
@@ -1935,10 +2014,60 @@ sticky header already shows the cart count and ring.
 
 A-1 goes first because A-2 reuses its token, bar and overlay.
 
+*Visual A-2 split (owner-approved, 2026-12-15).* Stop for approval after
+each. Reason: A-2 touched 5 pages' heads, the SPA router, the carousel,
+style.css and a new sticky component, with a large test matrix.
+- **A-2a:** header state plumbing only (`html[data-page-header]`, before
+  paint and in the SPA swap, transitions off during the swap). No visual
+  change.
+- **A-2b:** the transparent home header over the hero, the hero wash
+  (hard dependency), the hero logo removed, the inline search field
+  legible over a photo, **and** the slim sticky bar, all in one piece.
+  They can't ship separately: the header is `position: sticky` today, a
+  transparent sticky header would put the white logo on cream, and a
+  non-sticky header without the bar leaves no cart once the home page is
+  scrolled. Tests use stand-in images (a near-white one and a busy one)
+  until the owner's photos exist.
+- **A-2c:** per-slide hero text (`data-sync-hero-content`), the CTA
+  target, and the `.hero .lead` colour over the wash. The Supabase MCP is
+  read-only (owner, 2026-12-15), so production reads for this need no
+  prior ask.
+
+*A-2c content blocker (read 2026-12-15, live `hero_carousel`, 3 active
+slides, all last updated 2026-12-07). The owner must update them in the
+admin before A-2c ships.* They are still the original dummy data:
+
+| order | title | subtitle | cta_text | cta_link | image |
+|---|---|---|---|---|---|
+| 0 | Freshly Baked Daily | Discover handcrafted cakes, brownies, and cupcakes. | Shop Now | `/menu.html` | `/images/hero/hero-cake.jpg` |
+| 1 | Sweet & Cozy | Perfect for coffee breaks and late-night cravings. | **View Specials** | **`/specials.html`** | `/images/hero/hero-brownie.jpg` |
+| 2 | Party Ready | Custom desserts made for your next celebration. | Order Today | `/order.html` | `/images/hero/hero-cupcake.jpg` |
+
+- `/menu.html` and `/specials.html` still resolve through the redirect
+  stubs. But turning on per-slide text would put the word "Specials"
+  back on the home page, which 8b removed. Repoint the CTAs at
+  `index.html?category=<slug>` (or `?view=…` for deals) URLs.
+- `/order.html` is the cart page: "Order Today" on an empty cart is a
+  dead end. The owner decides the target.
+- **The images don't exist.** There is no `images/hero/` folder in the
+  repo, so all three slide images 404 today. The real photos (owner) fix
+  this; until then, A-2b and A-2c test with stand-ins.
+
 *Deep green (owner, 2026-12-14):* the logo's own green, **`#033421`**
 (sampled from header-banner.webp), the same on all 6 themes and in light
 and dark. Token: `--brand-deep` in style.css. Seasonal themes don't
 override it, because the white logo is fixed brand art.
+
+*Requirement for A-2 (owner, 2026-12-15): the inline desktop search
+field must stay legible over any hero photo, not just over the green
+band.* From 769px the field sits inline in the header, and on the home
+page A-2 makes the header transparent over the hero. Today the field uses
+`--surface-2` with a `--border` hairline, chosen against the green.
+- A-2 must test it over the palest and the busiest slide, in light and
+  dark.
+- If needed, give it an opaque surface or a shadow or ring that holds on
+  any image.
+- The phone overlay is opaque green, so this doesn't apply there.
 
 *Hard dependency for A-2 (owner, 2026-12-14):* **the hero wash (the
 deep-green colour wash or the top-down dark gradient) is what keeps the
@@ -2086,7 +2215,9 @@ white logo legible over a pale hero photo.** It is not optional styling.
       static fact-row markup (three `li[data-fact]`). `renderFactRow`
       only sets `.fact-row-text` and `hidden`, so a wrapper needs no JS
       change.
-- **Header search becomes an icon** (owner, 2026-12-14).
+- **Header search becomes an icon** (owner, 2026-12-14). **Amended
+  2026-12-15: on phones only (≤768px). From 769px the field is inline,
+  ~320-420px wide, and has no toggle (see V-A1 amendment).**
   - Replace the full-width search row with a search icon beside the cart
     and theme icons.
   - Tapping it overlays the input across the header, rather than pushing
@@ -2523,6 +2654,9 @@ together so it stays visible.
    only after Phase 8 lands** (owner, 2026-12-13), so no real specials
    rows ever need migrating. Chips,
    search ranking and related products are all driven by this data.
+   **Hero slides block A-2c** (2026-12-15): the live `hero_carousel` rows
+   are dummy data, one with a "View Specials" CTA. See "A-2c content
+   blocker" in the Visual Pass.
    **Catalogue-entry checklist** for every row the owner adds: category,
    tags, and on every featured row a `menu_item_id` (the "Linked Menu Item"
    field in the admin featured form). Since Phase 7 a featured row without it

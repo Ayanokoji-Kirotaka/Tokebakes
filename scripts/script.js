@@ -4047,14 +4047,15 @@ window.TBStorefront = (function createStorefront() {
 })();
 
 // ================== HEADER SEARCH OVERLAY (Visual A-1) ==================
-// The header shows a search icon; tapping it overlays the 4a search form
-// across the band (.header-inner.is-search-open). The form, its submit,
-// search-as-you-type and clear button are the 4a code above, unchanged.
+// Phones (<=768px) show a search icon; tapping it overlays the 4a search
+// form across the band (.header-inner.is-search-open). From 769px the field
+// is inline and the toggle is hidden, so none of this fires there (and the
+// open class is inert in CSS). The form, its submit, search-as-you-type and
+// clear button are the 4a code above, unchanged.
 // Delegated listeners only: the header's innerHTML is swapped on SPA
 // navigation, which also drops the open class. No top-level names.
 (function initHeaderSearchOverlay() {
   const OPEN_CLASS = "is-search-open";
-  const DESKTOP_QUERY = "(min-width: 769px)";
 
   const getInner = () => document.querySelector("#site-header .header-inner");
   const getToggle = () =>
@@ -4079,18 +4080,6 @@ window.TBStorefront = (function createStorefront() {
     const toggle = getToggle();
     toggle?.setAttribute("aria-expanded", "false");
     if (returnFocus) toggle?.focus();
-  }
-
-  // An active ?q= starts open on desktop so the query is visible. Phones
-  // start closed (the overlay would hide the logo and the cart).
-  function syncToUrlQuery() {
-    let query = "";
-    try {
-      query = new URLSearchParams(window.location.search).get("q") || "";
-    } catch {}
-    const desktop =
-      !window.matchMedia || window.matchMedia(DESKTOP_QUERY).matches;
-    if (query.trim() && desktop) open({ focus: false });
   }
 
   document.addEventListener("click", (event) => {
@@ -4119,13 +4108,9 @@ window.TBStorefront = (function createStorefront() {
     close();
   });
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", syncToUrlQuery, { once: true });
-  } else {
-    syncToUrlQuery();
-  }
-  window.addEventListener("spa:navigated", syncToUrlQuery);
-  window.addEventListener("spa:sameroute", syncToUrlQuery);
+  // No ?q= auto-open: on desktop the field is already visible (and filled
+  // by the 4a URL state); on phones the overlay starts closed so it doesn't
+  // cover the logo and the cart.
 })();
 
 // ================== PRODUCT PAGE (product.html) ==================
