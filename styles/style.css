@@ -1132,9 +1132,17 @@ header {
   color: var(--primary);
 }
 
+/* --heading-accent: a theme may set it when its --secondary isn't a text
+   colour (Independence Day's is flag white). Falls back to --secondary. */
 .content-wrapper h2 {
   margin-top: 1.25rem;
-  color: var(--secondary);
+  color: var(--heading-accent, var(--secondary));
+}
+
+/* Dark mode: same as the sibling headings below. --secondary stays dark
+   in the default theme's dark mode (1.4:1 on the page). */
+[data-theme="dark"] .content-wrapper h2 {
+  color: var(--text);
 }
 
 /* ================== BOTTOM SHEET ================== */
@@ -3256,7 +3264,7 @@ main h2 {
 .featured h3,
 .menu-section h2,
 .order-section h2 {
-  color: var(--secondary);
+  color: var(--heading-accent, var(--secondary));
 }
 
 .featured h3 {

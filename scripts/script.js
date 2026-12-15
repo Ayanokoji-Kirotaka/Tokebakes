@@ -5798,7 +5798,7 @@ function ensureProductConfiguratorStyles() {
       cursor: pointer;
     }
     .pc-action-btn.add {
-      background: var(--secondary);
+      background: var(--action-secondary, var(--secondary));
       color: #fff;
     }
     .pc-action-btn.order {

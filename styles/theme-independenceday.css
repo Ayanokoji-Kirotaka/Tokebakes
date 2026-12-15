@@ -12,6 +12,12 @@
   --secondary: #ffffff; /* pure white flag center */
   --secondary-soft: rgba(0, 135, 81, 0.05);
 
+  /* --secondary is white here, so it can't colour headings or fill the
+     white-text "Add to Cart" button (both were 1:1 on white). style.css
+     uses these instead when a theme sets them. */
+  --heading-accent: #004d2e; /* deep flag green, 10:1 on white */
+  --action-secondary: #004d2e; /* white text 10:1 */
+
   /* Optional Gold Accent for the National Coat of Arms */
   --accent: #f9d71c; /* Eagle Gold */
   --accent-glow: rgba(249, 215, 28, 0.3);
@@ -70,6 +76,10 @@
 
   --secondary: #ffffff; /* white still pops in dark mode */
   --secondary-soft: rgba(255, 255, 255, 0.1);
+
+  /* See light mode. Headings take --text in dark mode anyway. */
+  --heading-accent: var(--text);
+  --action-secondary: #008751; /* flag green, white text 4.6:1 */
 
   --accent: #ffd700; /* ceremonial gold */
 

@@ -2901,12 +2901,30 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
    queries `img.hero-logo`. All are harmless; delete them in a tidy-up.
 5. ~~SPA navigation keeps the scroll position.~~ **Fixed in A-2b**
    (owner review 2): `SPAManager.resetPageScroll()`.
-6. **Section headings invisible in Independence Day light (pre-existing,
-   found in A-2b review 2).** `.menu-section h2` and `.order-section h2`
-   use `color: var(--secondary)`, and Independence Day sets
-   `--secondary: #ffffff`, so "Shop all" (home) and the order page heading
-   are white on white/mint. Not A-2b. Fix with a heading token (e.g.
-   `--text` or `--primary`) rather than `--secondary`.
+6. ~~Section headings invisible in Independence Day light.~~ **Fixed**
+   (owner, 2026-12-16; own commit after A-2b; SW stays v53, which hasn't
+   shipped yet). Cause: rules using `--secondary` as a text colour or as a
+   white-text fill, and Independence Day sets `--secondary: #ffffff` (flag
+   white) in light and dark.
+   - Measured before (WCAG ratio): Independence Day light: "Featured
+     Creations" / "Shop all" 1.03, order h2 1.0, privacy/terms h2 1.0, the
+     PDP/popup **"Add to Cart" 1.0**; Independence Day dark: "Add to Cart"
+     1.0. Also found: **default dark** privacy/terms h2 1.39
+     (`.content-wrapper h2` had no dark override, unlike its siblings).
+   - Fix, tokens only:
+     - style.css: `.featured h3`, `.menu-section h2`, `.order-section
+       h2`, `.content-wrapper h2` use `var(--heading-accent,
+       var(--secondary))`; new `[data-theme="dark"] .content-wrapper h2 {
+       color: var(--text) }`, as its siblings have;
+     - script.js (injected configurator CSS): `.pc-action-btn.add` fill is
+       `var(--action-secondary, var(--secondary))`;
+     - theme-independenceday.css sets `--heading-accent` (light `#004d2e`,
+       dark `var(--text)`) and `--action-secondary` (light `#004d2e`, dark
+       `#008751`).
+     - Other themes don't set the tokens, so they render exactly as before.
+   - After: Independence Day light 9.7-10, dark 4.58 (Add to Cart) to 19;
+     default dark privacy/terms h2 16.8. Measured on all 6 themes, light
+     and dark.
 7. **Default light search placeholder is 4.49:1** (`--text-light` at 0.85
    opacity on the field). Just under 4.5; the A-1 rule. Raise the opacity
    to 1 in a tidy-up.
@@ -2919,6 +2937,19 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
    Re-measure the logo, h2 (≥3:1 large), lead (≥4.5:1) and the buttons
    over the real photos, not the stand-ins. The "required, not
    decoration" rule still applies to whatever replaces it.
+9. **NEXT PRIORITY: white text on `--primary` buttons (pre-existing, found
+   2026-12-16).** `.pc-action-btn.order` ("Order Now", PDP and popup) and
+   the site-wide `.btn` (catalogue "Add to cart" and others) are literal
+   `#fff` on `--primary`. Measured on Order Now: Independence Day dark
+   **1.34** (effectively invisible), Ramadan dark 1.67, Halloween dark
+   2.33 / light 2.87, Valentine dark 2.62, Christmas dark 3.19, default
+   4.03. Same pairing A-1 found on the cart badge. Fix: an `--on-primary`
+   token per theme and mode (dark text on the bright dark-mode primaries),
+   used by every white-on-primary control; grep `color: #fff` near
+   `var(--primary)`. (The hero's Shop now already avoids it: A-2b.)
+10. **Add to Cart fill below 4.5:1 in some dark modes** (white on
+    `--secondary`): Christmas 2.78, Ramadan 2.98, Valentine 3.46. A nit
+    next to item 9; set `--action-secondary` in those themes when doing it.
 
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed
