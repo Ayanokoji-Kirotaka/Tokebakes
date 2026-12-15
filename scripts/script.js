@@ -4113,6 +4113,120 @@ window.TBStorefront = (function createStorefront() {
   // cover the logo and the cart.
 })();
 
+// ================== HOME HEADER STATE (Visual A-2b) ==================
+// On the home page (html[data-page-header="hero"]) the header is
+// transparent over the hero and scrolls away with it. Once the hero has
+// scrolled out, html[data-header-slim] turns the header's inner bar into a
+// slim fixed deep-green bar (style.css, "Home header over the hero").
+// Values: "in" = appeared while scrolling (slides down), "on" = drawn in
+// place (a page restored mid-scroll, a big jump). Band pages never get it.
+// SPA navigations land at the top (spa-manager resetPageScroll), so they
+// never need the slim bar at swap time.
+//
+// Cost per scroll event: one scrollTop read and a compare. The hero's end
+// (as a scroll offset) is cached and re-measured only when it can move:
+// the hero resizes (ResizeObserver: slides, fonts, viewport), a direct
+// child of <body> is added or removed (the flash bar above the header),
+// resize, pageshow (bfcache Back) and spa:navigated (new hero element).
+// The public pages scroll inside <body>, so window.scrollY stays 0
+// (REFACTOR_PLAN 6.1); scrollPos() reads both.
+// No top-level names other than window.TBHomeHeader.
+(function initHomeHeaderState() {
+  const ATTR = "data-header-slim";
+  // A jump bigger than this (restore, scroll to the catalogue) draws the
+  // bar in place instead of sliding it in.
+  const MAX_ANIMATED_STEP = 240;
+  const root = document.documentElement;
+
+  let hero = null;
+  let heroEnd = null; // scroll offset at which the hero's bottom reaches the top
+  let dirty = true;
+  let lastPos = null;
+
+  const heroObserver =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver(() => {
+          dirty = true;
+          sync(false);
+        })
+      : null;
+
+  function scrollPos() {
+    return Math.max(
+      document.body ? document.body.scrollTop : 0,
+      window.scrollY || 0,
+      root.scrollTop || 0
+    );
+  }
+
+  function measure() {
+    dirty = false;
+    const next =
+      root.getAttribute("data-page-header") === "hero"
+        ? document.querySelector("#main-content > .hero")
+        : null;
+    if (next !== hero) {
+      if (heroObserver) {
+        if (hero) heroObserver.unobserve(hero);
+        if (next) heroObserver.observe(next);
+      }
+      hero = next;
+      lastPos = null;
+    }
+    heroEnd = hero ? hero.getBoundingClientRect().bottom + scrollPos() : null;
+  }
+
+  function sync(animate) {
+    if (dirty) measure();
+    if (heroEnd === null) {
+      if (root.hasAttribute(ATTR)) root.removeAttribute(ATTR);
+      return;
+    }
+    const pos = scrollPos();
+    const step = lastPos === null ? Infinity : Math.abs(pos - lastPos);
+    lastPos = pos;
+
+    if (pos < heroEnd) {
+      if (root.hasAttribute(ATTR)) root.removeAttribute(ATTR);
+      return;
+    }
+    if (!root.hasAttribute(ATTR)) {
+      root.setAttribute(
+        ATTR,
+        animate === true && step <= MAX_ANIMATED_STEP ? "in" : "on"
+      );
+    }
+  }
+
+  function refresh() {
+    dirty = true;
+    sync(false);
+  }
+
+  window.TBHomeHeader = { sync, refresh };
+
+  // Passive capture on document: <body> is the scroller and element scroll
+  // events don't bubble. Scrolls of inner scrollers (cart drawer, carousel
+  // track, chat) are ignored.
+  document.addEventListener(
+    "scroll",
+    (event) => {
+      const t = event.target;
+      if (t === document || t === document.body || t === root) sync(true);
+    },
+    { passive: true, capture: true }
+  );
+  window.addEventListener("resize", refresh, { passive: true });
+  window.addEventListener("pageshow", refresh);
+  window.addEventListener("spa:navigated", refresh);
+  if (document.body && typeof MutationObserver === "function") {
+    new MutationObserver(() => {
+      dirty = true;
+    }).observe(document.body, { childList: true });
+  }
+  sync(false);
+})();
+
 // ================== PRODUCT PAGE (product.html) ==================
 // product.html?id=<menu item uuid>     full page with the inline configurator
 // product.html?special=<uuid>          old link (before Phase 8b): the special

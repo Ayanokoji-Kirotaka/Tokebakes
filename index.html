@@ -44,7 +44,6 @@
     </style>
     <style id="logo-critical">
       img.logo-sm,
-      img.hero-logo,
       img.admin-logo {
         display: block;
         width: auto;
@@ -61,11 +60,17 @@
       /* Header brand art: sized before style.css loads (no 480px flash). */
       .brand-lockup img {
         width: auto;
-        height: 48px;
+        height: 60px;
       }
-      img.hero-logo {
-        width: 170px;
-        height: 170px;
+      @media (max-width: 768px) {
+        .brand-lockup img {
+          height: 44px;
+        }
+      }
+      @media (max-width: 359px) {
+        .brand-lockup img {
+          height: 36px;
+        }
       }
       img.admin-logo {
         width: 100px;
@@ -157,7 +162,6 @@
       })();
     </script>
     <link rel="stylesheet" href="styles/style.css" id="base-stylesheet" />
-    <link rel="preload" href="images/logos/logo.webp" as="image" fetchpriority="high" />
     <meta
       name="twitter:title"
       content="Toke Bakes | Artisan Cakes, Cupcakes and Pastries"
@@ -391,10 +395,10 @@
           <!-- Fixed brand art (not swapped per seasonal theme). Replace the
                files in images/brand/ to update it; see REFACTOR_PLAN "Brand assets". -->
           <h1 class="brand-lockup" data-fixed-logo>
-            <!-- Visual A: the white lockup only (white roundel on phones). It
+            <!-- Visual A: the white lockup only (one-line white lockup on phones). It
                  only ever sits on deep green or a photo, never on cream. -->
             <picture class="brand-art">
-              <source media="(max-width: 768px)" srcset="images/brand/header-roundel-white.webp" width="192" height="192" />
+              <source media="(max-width: 768px)" srcset="images/brand/header-lockup-white.webp" width="560" height="140" />
               <img
                 src="images/brand/header-banner-white.webp"
                 alt="Toke Bakes"
@@ -480,14 +484,6 @@
 
         <div class="hero-inner hero-content">
           <div class="hero-copy">
-            <img
-              src="images/logos/logo.webp"
-              alt="Toke Bakes logo"
-              class="hero-logo"
-              width="170"
-              height="170"
-              decoding="async"
-            />
             <h2>The cake everyone photographs, the flavour everyone remembers.</h2>
             <!-- Interim copy (REFACTOR_PLAN, Visual Pass COPY). .lead is the
                  element carousel.js fills from hero_carousel.subtitle once

@@ -43,8 +43,8 @@ than pages.
 | V | Visual Pass (A header/hero, B palette/cards, copy removals) | Not started. **After Phase 8** (owner, 2026-12-13): half-blocked on cake photography and the business facts |
 | V-A1 | Deep-green header band on all 5 pages, white logo/roundel only, search icon overlay, per-theme logo swap removed, seasonal logos out of precache, header cart badge white/deep-green (SW v50) | **Done**, commit ba9a7b0 (SW v50). **Amendment** (search collapsed on phones only, inline field from 769px, SW v51): **Done**, commit af60a89, re-verified 2026-12-15. See V-A1 below |
 | V-A2a | Header state plumbing: `html[data-page-header]` hero/band, static on each page's `<html>` tag, set by spa-manager in the swap step, header transitions off during the swap. No visual change (SW v52) | **Done**, commit af60a89 (SW v52, with the A-1 amendment v51), re-verified 2026-12-15. See V-A2a below |
-| V-A2b | Home: transparent header over hero + hero wash + hero logo removed + search legible over a photo + slim sticky bar, one piece | Not started (needs A-2a; tested with stand-in images until photos exist) |
-| V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target, `.hero .lead` colour | Not started. **Blocked on the owner: live slides are dummy data** (see "Visual A-2 split") |
+| V-A2b | Home: transparent header over hero + hero wash + hero logo removed + search legible over a photo + slim sticky bar, one piece; hero h2/lead/secondary button recoloured; header 80/64px and logo 60/44px on all 5 pages (owner amendments) | Built; revised after owner review 2 (theme contrast fixes, SPA scroll-to-top fix, cached scroll threshold) and review 3 (one-line phone lockup folded in). **Committed locally, not pushed; awaiting owner review/push** (SW v53). Tested with stand-in images. See V-A2b below |
+| V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Not started. **Blocked on the owner: live slides are dummy data** (see "Visual A-2 split") |
 | V-A3 | Fact band restyle (weight, not containment) | Not started |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
@@ -144,6 +144,237 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### V-A2b. Visual A-2b: what was built (committed locally, awaiting owner review/push, SW v53)
+
+Files:
+- index.html, product.html, order.html, privacy.html, terms-of-use.html;
+- styles/style.css;
+- scripts/script.js, scripts/spa-manager.js;
+- service-worker.js (**v53**);
+- this file.
+
+No SQL, RLS, storage key, cart shape, sync, theme-manager, carousel.js,
+admin file or CLAUDE.md change. Nothing written to production.
+
+**Owner decisions taken into this phase (2026-12-15):**
+- **Hero text recoloured here, not in A-2c.** The wash would have left the
+  light-mode h2 (`--text`) and lead (`--text-light`) dark on deep green.
+  The h2 and the lead are `--on-brand-deep` (the lead was 88% until
+  review 2), and "See deals" is a transparent button with a white ring.
+- **Header size, all 5 pages.** At 48px the name was barely legible and
+  the "CAKES" strapline was a smudge.
+  - New token `--site-header-h`: 80px in `:root`, 64px at ≤768px. The
+    phone value is set in the A-1 block's phone media query.
+  - The A-1 `.header-inner` `min-height` uses the token (was 64/56).
+  - The logo is 60px, or 44px on phones (was 48/40).
+  - Every page's `#logo-critical` is in step, with a new 44px media rule.
+  - At 769px, brand, the 420px field and the icons still fit on one row
+    (measured on all 5 pages).
+  - `--nav-height` (76px) is unchanged.
+
+**Owner review 2 (2026-12-15), all fixed in this phase:**
+- **Theme re-check against Independence Day and Halloween** (with default
+  for reference), light and dark, 390 and 1280. Measured over a pure-white
+  photo (worst case) at each element's real position in the wash. Failures
+  found, and the fix:
+
+  | Check | Before | Fix | After |
+  |---|---|---|---|
+  | "Shop now" (white on the theme's `--primary`) | Independence Day dark 1.31, Halloween dark 1.78, Halloween light 2.33, Independence Day light 3.08, default 4.03 | in the hero only: `--on-brand-deep` fill, `--brand-deep` text (the cart badge pair) | 13.8 in every theme; 3.9 against the wash |
+  | Slim bar vs a dark page | 1.36-1.43 in every dark mode (Independence Day's green-black the worst); the shadow can't show on dark | dark mode only: a 1px hairline, `color-mix(--on-brand-deep 30%, --brand-deep)`, as a `box-shadow` (no height change), on the slim bar **and** the band pages, so the sticky treatment stays one | 3.46-3.64 against the page |
+  | Lead text (88% white) | 3.50 | wash lower stops 62/58% → 68/66%; lead full `--on-brand-deep` | 4.94 (h2 5.0) |
+  | Search clear button focus ring (`--primary` on the field) | Halloween light 2.71 | `--text` (the field's own text colour) | 13.7+ |
+
+  Passing already: the field text (13.7+), the placeholder (4.49 default
+  light, 5.1+ in the two themes), the header icons and focus rings
+  (`--on-brand-deep`, theme-independent), and the bar against every light
+  page (12+). Screenshots: Independence Day dark scrolled, Independence
+  Day light top, Halloween light top, Halloween dark scrolled.
+- **SPA scroll-to-top fixed** (was Loose end 5). See spa-manager below.
+- **Scroll listener:** confirmed passive. It was measuring the hero
+  (`getBoundingClientRect`) on every scroll event, and on inner scrollers'
+  events too. Now cached; see script.js below.
+
+**Owner review 3 (2026-12-16): one-line phone lockup folded in** (was
+Loose end 3). The roundel was already deleted, so phones had a broken
+header.
+- All 5 pages: the header `<picture>`'s `<source media="(max-width:
+  768px)">` is `images/brand/header-lockup-white.webp`, with
+  `width="560" height="140"` from the file (4:1 exactly, not 3.8). Sized
+  by height: 44px in the 64px band, so 176px wide.
+- **Below 360px** (new `@media (max-width: 359px)` in style.css and in
+  every `#logo-critical`): 36px high (144px wide), and `.header-inner`
+  side padding 0.75rem. At 320px the 176px lockup ran the row to 357px and
+  pushed the theme toggle off-screen (`overflow-x: hidden` hid it).
+- Measured on all 5 pages, light and dark: 390px: logo 16-192, icons
+  237-374, 45px spare. 360px: icons 207-344, 15px spare. 320px: logo
+  16-160, icons 172-309, inside the 12px padding. With the image delayed
+  2s, the box is already 176x44 (144x36 below 360) before it loads: no
+  shift.
+- **Service worker:** nothing to replace. The roundel was never
+  precached. Brand art in `images/brand/` is deliberately not precached:
+  it is stale-while-revalidate (service-worker.js "Brand art"), so a file
+  swap reaches visitors without an `SW_VERSION` bump. The lockup follows
+  the white banner's treatment. SW stays v53; service-worker.js is
+  unchanged in this round.
+- Also committed: the deletions of `header-roundel-white.webp`, colour
+  `header-banner.webp` and colour `header-roundel.webp`. No file
+  references them (grep), and `header-lockup-white.webp` is added
+  (tracked).
+- The asset still carries a small "CAKES" strapline under "Bakes"; the
+  brief was no strapline. That is the owner's call on the artwork.
+- **Wash figures, for the record:** as built in the first round, 80% at
+  the top, 62% at 40%, 58% at the bottom; both reports describe that. The
+  plan's "~75% easing to ~55%" was the pre-build estimate. Since review 2:
+  80/68/66.
+
+**CSS** (style.css, "Home header over the hero (Visual A-2b)", right after
+the A-2a guard). Every rule is scoped to
+`html[data-page-header="hero"]`, so the band pages keep the A-1 rules:
+sticky and green.
+- **Header:** `#site-header` is `position: relative` (not sticky),
+  transparent, with `height: var(--site-header-h)`.
+- **Hero:** `#main-content > .hero:first-child` has a negative top margin
+  of one header height, with the same amount as top padding. The photo
+  runs behind the header. The flash bar stays in flow above the header.
+- **Hero base:** `var(--brand-deep)`. With no slides, slides still
+  loading, or a 404 image, the logo sits on green. Measured: there are no
+  slides, so the hero is solid deep green.
+  - The old cream `.hero::before/::after` blobs are `content: none`.
+  - The old `.carousel-overlay` is `display: none`, for two reasons:
+    carousel.js hides it in `.is-empty`, and the hero scroll effect shifts
+    it down, which would bare a strip under the logo.
+- **Wash:** on `.hero-carousel::after`, z 4: above the slides, below the
+  content. It is a top-down `color-mix(--brand-deep)` gradient: 80% at
+  the top, 68% at 40%, 66% at the bottom (62/58% before review 2). The rule carries the owner's
+  "required, not decoration" comment.
+- **Inline search over a photo:** an opaque fill (`--surface-2` layered
+  over `--background`, because `--surface-2` is translucent in several
+  themes), a 1px white ring at 55%, and `--shadow-sm`.
+- **Slim bar:** under `[data-header-slim]`, the header's own
+  `.header-inner` becomes `position: fixed` at the top, full width, with
+  `--brand-deep` and `--shadow-sm`.
+  - It is 56px high, or 52px on phones. The content is centred to 1200px
+    by padding.
+  - `.brand-home` is `display: none`, so the bar holds search, cart and
+    theme toggle.
+  - `#site-header` keeps its height, so nothing jumps.
+  - Reusing the header keeps `#cart-count`, `#themeToggle` and
+    `#site-search` unique, and the phone overlay works inside the bar
+    unchanged.
+  - Dark mode adds the 1px hairline (review 2), same as the band pages.
+  - `="in"` runs `tbSlimBarIn`, a `--motion-fast` translateY slide. It
+    is off under reduced motion and off while `body.spa-navigating`. `="on"`
+    draws in place.
+- **A-2a guard:** `body.spa-navigating #site-header .header-inner` also
+  gets `animation: none`. This is only on the inner bar: on `#site-header`
+  itself, it would replay the old `header` slideDownFade when the class
+  comes off.
+
+**script.js, "HOME HEADER STATE (Visual A-2b)"** (after the search overlay
+IIFE). It is an IIFE whose only global is
+`window.TBHomeHeader = { sync, refresh }`.
+- **Rule:** the bar is slim once the body's scroll position reaches the
+  hero's end, i.e. the hero's bottom edge is at or above 0 ("once the hero
+  has scrolled out").
+- **Cached threshold (review 2).** The hero's end is stored as a scroll
+  offset (`rect.bottom + scrollTop`). A scroll event costs one `scrollTop`
+  read and a compare. It is re-measured only when it can move:
+  - a `ResizeObserver` on the hero (slides, fonts, viewport);
+  - a `MutationObserver` on `<body>`'s direct children (the flash bar
+    inserted or dismissed above the header); it only marks the cache
+    dirty;
+  - resize, `pageshow`, `spa:navigated` (new hero element).
+- **Scroll listener:** `scroll` on `document`, **passive, capture**,
+  because `<body>` is the scroller (6.1) and element scroll events don't
+  bubble. Events whose target isn't the document, `<body>` or `<html>`
+  (cart drawer, carousel track, chat) are ignored.
+- **"in" or "on":** "in" only when the scroll moved ≤240px since the last
+  sync. A big jump (a restore mid-page, scroll to the catalogue) gets
+  "on". Kept for those: SPA navigations now land at the top, so they never
+  need it, but a reload or bfcache Back restored mid-page does.
+- **Deviation from the plan: no IntersectionObserver.**
+  - Scroll events are dispatched in the rendering step before rAF, so the
+    state is set before that frame paints. An IO callback is a frame
+    late.
+- **Cold load:** `home-shell-gated` hides the page until `app-ready`, and
+  `sync` runs when the deferred script executes.
+
+**spa-manager.js, `updatePage` (review 2):** SPA navigations now land at
+the top. Before, `window.scrollTo` did nothing (the page scrolls inside
+`<body>`), so a new page opened at the old, clamped scroll position.
+- New `SPAManager.resetPageScroll()`: sets `scrollTop`/`scrollLeft` to 0
+  on `<html>` and `<body>` (and `window.scrollTo`), with
+  `scroll-behavior` set to `auto` inline for the assignment, because
+  `html, body` carry `scroll-behavior: smooth`. Instant, not smooth: a
+  smooth scroll would run through the new page from the old offset.
+- Called in the same synchronous step as the header/main/footer swap, so
+  the new page's first frame is its top.
+- Then `data-header-slim` is removed: a page that lands at the top never
+  shows the slim bar. The earlier "decide slim against the old scroll
+  position at the swap" call is gone; script.js re-measures on
+  `spa:navigated`.
+- The same-route Back/Forward path (`spa:sameroute`, ?q= states) doesn't
+  swap and is unchanged.
+
+**index.html:** removed the hero `<img class="hero-logo">`, the
+`logo.webp` preload, and the `img.hero-logo` lines in `#logo-critical`.
+- `logo.webp` stays precached and warmed: the chat widget, favicons and
+  admin use it.
+- The `.hero-logo` CSS in style.css is now dead (see Loose ends).
+
+**Verified** (headless chrome-headless-shell via playwright-core, local
+static server, Supabase mocked by route, SW blocked, stand-in hero images:
+a near-white SVG and a busy high-contrast SVG). 73/73 checks, no page
+errors:
+- **Cold loads, all 5 pages at 390, 769, 1024 and 1280:**
+  - home is transparent and relative, with no slim attribute;
+  - band pages are sticky and `rgb(3,52,33)`;
+  - the header is 64 or 80px, and the logo 44 or 60px;
+  - at 769px everything fits on one row.
+- **Home at 390 and 1280, light and dark:**
+  - wash present, hero base green, overlay hidden, no hero logo, h2 white;
+  - small scroll steps → `in`, the bar fixed at top 0 in green, no logo;
+  - phone overlay opens inside the bar (top 0, focus in the field);
+  - the desktop field is 420px in the bar;
+  - the cart is hit-testable;
+  - back to the top → no attribute and the brand shown;
+  - big jump → `on`.
+- **SPA home mid-scroll → product → Back,** with a MutationObserver on
+  `#main-content` at swap time:
+  - product swap: band, no slim, `spa-navigating` on;
+  - home swap: hero, with slim set to match the scroll position at the
+    swap (`on` mid-page, none near the top), never `in`, animation none.
+  - After the swap the state follows the scroll.
+- **`pageshow` mid-scroll → `on`.** On reload, slim matches the scroll
+  position. Headless did not restore the body scroll, so this ran at the
+  top.
+- **No slides:** the hero is solid deep green behind the white logo.
+  Pale and busy stand-ins, light and dark, plus christmas and ramadan,
+  light and dark: logo and search legible (screenshots reviewed).
+- **Headless gotcha:** frames are slow here (~85ms), so a test must await
+  two rAFs after setting `scrollTop` before reading the state. The swap
+  check used the MutationObserver above instead of a small
+  `--virtual-time-budget` capture.
+- **Pre-existing, not changed:** with no slides, the home shell gate
+  holds for about 3s (its timeout fallback) before `app-ready`.
+
+**Re-verified after review 2:** 84/89, no page errors. The 5 failures
+are all the cold loads at 390px: the phone logo is a broken image (16px
+alt text), because `images/brand/header-roundel-white.webp` was deleted
+in the working tree (owner's lockup swap in progress, Loose end 3).
+Desktop widths are unaffected. New checks, all passing at 390 and 1280,
+light and dark:
+- 25 scroll frames: 0 hero measurements; an inner scroller's scroll: at
+  most the one re-measure from its own insertion into `<body>`;
+- a 150px flash bar inserted above the header moves the threshold; a
+  hero grown by 300px and shrunk back moves it;
+- SPA home (mid-page) → product: `scrollTop` 0 at the swap and in the
+  first frame, no slim; Back → home: the same, brand shown, header
+  relative; then scrolling past the hero still turns it slim;
+- Independence Day and Halloween, light and dark, alongside Christmas and
+  Ramadan.
 
 ### V-A2a. Visual A-2a: what was built (commit af60a89, SW v52)
 
@@ -1437,10 +1668,10 @@ scripts/theme-manager.js, service-worker.js (v35 → v36), images/brand/
 ### Brand assets (images/brand/): replace by overwriting, no code change
 | File | Content | Used for | Format |
 |---|---|---|---|
-| `header-banner-white.webp` | white lockup | header, >768px, every theme and mode (Visual A-1; over the hero from A-2) | transparent WebP, trimmed to the artwork, ~480px wide, ~2:1 |
-| `header-roundel-white.webp` | white roundel only | header on phones (≤768px), every theme and mode (Visual A-1) | transparent WebP, square, 192×192, cut from the white lockup |
-| `header-banner.webp` | colour lockup | **unused since Visual A-1** (no code reference left; delete = owner call) | same as the white lockup |
-| `header-roundel.webp` | colour roundel only | **unused since Visual A-1** (no code reference left; delete = owner call) | transparent WebP, square, 192×192 |
+| `header-banner-white.webp` | white lockup | header, >768px, every theme and mode (Visual A-1; over the hero from A-2b), shown 60px high (A-2b) | transparent WebP, trimmed to the artwork, ~480px wide, ~2:1 |
+| `header-lockup-white.webp` | one-line white lockup: roundel + "Toke Bakes" | header on phones (≤768px), every theme and mode (A-2b review 3), 44px high (176px wide); 36px below 360px | transparent WebP, 560×140 (4:1). Replaces `header-roundel-white.webp` (deleted) |
+| `header-banner.webp` | colour lockup | **deleted** (owner, A-2b review 3); unused since Visual A-1 | — |
+| `header-roundel.webp` | colour roundel only | **deleted** (owner, A-2b review 3); unused since Visual A-1 | — |
 - The white roundel (A-1) was cut with PIL: the disc's connected pixels
   (alpha > 8, every component ending at x ≤ 205) with a 5px dilation, so
   no sliver of the "T" comes along. Then padded square and resized to 192.
@@ -2037,8 +2268,9 @@ style.css and a new sticky component, with a large test matrix.
   non-sticky header without the bar leaves no cart once the home page is
   scrolled. Tests use stand-in images (a near-white one and a busy one)
   until the owner's photos exist.
-- **A-2c:** per-slide hero text (`data-sync-hero-content`), the CTA
-  target, and the `.hero .lead` colour over the wash. The Supabase MCP is
+- **A-2c:** per-slide hero text (`data-sync-hero-content`) and the CTA
+  target. (The `.hero .lead` colour over the wash shipped in A-2b, owner
+  2026-12-15.) The Supabase MCP is
   read-only (owner, 2026-12-15), so production reads for this need no
   prior ask.
 
@@ -2623,7 +2855,10 @@ touches):
 
 ### Loose ends
 Small follow-ups that belong to no phase (owner, 2026-12-15).
-1. **Regenerate the colour brand art from the current artwork.**
+1. **Regenerate the colour brand art from the current artwork.** (Both
+   files were deleted in A-2b review 3. If colour art is wanted again for a
+   favicon, a WhatsApp picture or print, make it fresh from the candle
+   artwork.)
    - `images/brand/header-banner.webp` and `header-roundel.webp` still
      carry the superseded artwork: berries on the cake, from before the
      candle revision. The white lockup and the A-1 white roundel have the
@@ -2649,6 +2884,41 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
    **When replacing:** a changed precached file needs an `SW_VERSION`
    bump. An installed app may also need its manifest `?v=` bumped (today
    `manifest.json?v=3`) before it picks up a new icon.
+3. ~~One-line phone lockup~~ **(done in A-2b, review 3).** Phones show
+   only the white roundel today. A one-line lockup is being made, so
+   phones show the brand name:
+   - the roundel plus "Toke Bakes" on one line, no strapline, about 4:1;
+   - it replaces the `<source media="(max-width: 768px)">` in the header
+     `<picture>` on all 5 pages (same markup on each);
+   - at 44px high, about 4:1 is ~176px wide, so check the phone row: brand,
+     search icon, cart and toggle;
+   - add it to "Brand assets".
+   - **Done in A-2b (owner review 3, 2026-12-16).** See V-A2b.
+4. **Dead `.hero-logo` CSS (since A-2b).** The hero logo markup is gone,
+   but `.hero-logo` / `img.hero-logo` rules remain in style.css (≈555,
+   ≈729, ≈2508, ≈2706, ≈3498, ≈3560). The other pages' `#logo-critical`
+   still lists `img.hero-logo`, and script.js (DOMContentLoaded) still
+   queries `img.hero-logo`. All are harmless; delete them in a tidy-up.
+5. ~~SPA navigation keeps the scroll position.~~ **Fixed in A-2b**
+   (owner review 2): `SPAManager.resetPageScroll()`.
+6. **Section headings invisible in Independence Day light (pre-existing,
+   found in A-2b review 2).** `.menu-section h2` and `.order-section h2`
+   use `color: var(--secondary)`, and Independence Day sets
+   `--secondary: #ffffff`, so "Shop all" (home) and the order page heading
+   are white on white/mint. Not A-2b. Fix with a heading token (e.g.
+   `--text` or `--primary`) rather than `--secondary`.
+7. **Default light search placeholder is 4.49:1** (`--text-light` at 0.85
+   opacity on the field). Just under 4.5; the A-1 rule. Raise the opacity
+   to 1 in a tidy-up.
+8. **Hero wash: localised scrim once real photos exist (owner,
+   2026-12-16; not now).** The full-image wash (80/68/66%) keeps the
+   white logo and text legible over any photo, but it also mutes the
+   whole photo. Once real hero photos exist, revisit it: a localised scrim
+   behind the header strip and the text block (h2, lead, buttons) would
+   keep those at the same contrast and let the rest of the photo show.
+   Re-measure the logo, h2 (≥3:1 large), lead (≥4.5:1) and the buttons
+   over the real photos, not the stand-ins. The "required, not
+   decoration" rule still applies to whatever replaces it.
 
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed
@@ -2915,13 +3185,15 @@ image files (section 7).
 - Useful tokens: `--primary`, `--primary-strong`, `--primary-soft`,
   `--secondary`, `--text`, `--text-light`, `--background`, `--surface`,
   `--surface-2`, `--surface-secondary`, `--border`, `--shadow-sm|md|lg`,
-  `--radius-xl`, `--nav-height` (76px; the header is sticky),
+  `--radius-xl`, `--nav-height` (76px; used for scroll margins),
+  `--site-header-h` (80px, 64px at ≤768px, since A-2b: the header band;
+  the home header is not sticky, its slim bar is fixed),
   `--motion-fast|medium|slow`, `--ease-soft|smooth`. There is no
   "on-primary" text colour: for selected states use `--primary-soft`
   background with `--text`.
 
 ### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v50 after Visual A-1) of service-worker.js. PRECACHE_URLS covers the
+- `SW_VERSION` is on line 1 (v53 after Visual A-2b) of service-worker.js. PRECACHE_URLS covers the
   public pages (not admin-panel.html since v46), the public scripts (admin.js and admin.css
   are not precached since 6b; since v45 they, and admin-auth-core.js, are served network-first so a deploy never pairs new admin HTML with an old admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline

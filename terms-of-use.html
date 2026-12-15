@@ -64,7 +64,17 @@
       /* Header brand art: sized before style.css loads (no 480px flash). */
       .brand-lockup img {
         width: auto;
-        height: 48px;
+        height: 60px;
+      }
+      @media (max-width: 768px) {
+        .brand-lockup img {
+          height: 44px;
+        }
+      }
+      @media (max-width: 359px) {
+        .brand-lockup img {
+          height: 36px;
+        }
       }
       img.hero-logo {
         width: 170px;
@@ -252,10 +262,10 @@
           <!-- Fixed brand art (not swapped per seasonal theme). Replace the
                files in images/brand/ to update it; see REFACTOR_PLAN "Brand assets". -->
           <h1 class="brand-lockup" data-fixed-logo>
-            <!-- Visual A: the white lockup only (white roundel on phones). It
+            <!-- Visual A: the white lockup only (one-line white lockup on phones). It
                  only ever sits on deep green or a photo, never on cream. -->
             <picture class="brand-art">
-              <source media="(max-width: 768px)" srcset="images/brand/header-roundel-white.webp" width="192" height="192" />
+              <source media="(max-width: 768px)" srcset="images/brand/header-lockup-white.webp" width="560" height="140" />
               <img
                 src="images/brand/header-banner-white.webp"
                 alt="Toke Bakes"

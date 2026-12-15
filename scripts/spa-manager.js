@@ -458,19 +458,16 @@ class SPAManager {
     // Prime CMS containers immediately to avoid a brief unmasked flash
     this.primeCmsLoadingState();
 
-    // Ensure new page starts at the top with smooth motion unless user prefers reduced motion.
-    try {
-      const prefersReducedMotion =
-        window.matchMedia &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      window.scrollTo({
-        top: 0,
-        left: 0,
-        behavior: prefersReducedMotion ? "auto" : "smooth",
-      });
-    } catch {
-      window.scrollTo(0, 0);
-    }
+    // Land the new page at the top, in this same step as the swap, so the
+    // first frame of the new page is its top. The public pages scroll inside
+    // <body> (html, body { height: 100% }), so window.scrollTo alone did
+    // nothing and SPA navigations kept the old scroll position; reset every
+    // candidate scroller. Instant, not smooth: a smooth scroll would run
+    // through the new page from the old offset.
+    SPAManager.resetPageScroll();
+    // A page that lands at the top never shows the slim home bar (Visual
+    // A-2b); script.js re-measures the new hero on spa:navigated.
+    document.documentElement.removeAttribute("data-header-slim");
 
     // 3. Fade in
     mainEl.classList.remove("spa-fade-out");
@@ -734,6 +731,28 @@ SPAManager.LEGACY_ROUTES = Object.freeze({
   "menu.html": "index.html",
   "specials.html": "index.html?view=specials",
 });
+
+// Scroll the page to the top, instantly. <body> is the scroller on the
+// public pages; window/<html> are included in case that ever changes.
+// html and body carry scroll-behavior: smooth (style.css), so it is turned
+// off inline for the assignment, then put back.
+SPAManager.resetPageScroll = () => {
+  const targets = [document.documentElement, document.body].filter(Boolean);
+  const saved = targets.map((el) => el.style.scrollBehavior);
+  targets.forEach((el) => {
+    el.style.scrollBehavior = "auto";
+  });
+  try {
+    window.scrollTo(0, 0);
+  } catch {}
+  targets.forEach((el) => {
+    el.scrollTop = 0;
+    el.scrollLeft = 0;
+  });
+  targets.forEach((el, i) => {
+    el.style.scrollBehavior = saved[i];
+  });
+};
 
 // Header state of a fetched page (Visual A-2a). Each page states it on its
 // own <html> tag (data-page-header="hero" on index.html, "band" on the
