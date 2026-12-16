@@ -534,18 +534,15 @@
         </ul>
       </div>
 
-      <section class="featured storefront-featured" aria-labelledby="featured-heading">
+      <!-- Hidden until script.js has cards to put in it (loadFeaturedItems),
+           so an empty row never flashes its heading. -->
+      <section class="featured storefront-featured" aria-labelledby="featured-heading" hidden>
         <h3 id="featured-heading">Featured Creations</h3>
         <p class="section-copy">
           Our editorial selection of cakes, pastries and favorites curated for special moments,
           everyday indulgence, and gift-worthy treats.
         </p>
-        <div id="featured-container" class="featured-grid">
-          <!-- Filled by script.js; skeletons until then (same markup as buildSkeletonCards). -->
-          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
-          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
-          <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
-        </div>
+        <div id="featured-container" class="featured-grid"></div>
       </section>
 
       <section

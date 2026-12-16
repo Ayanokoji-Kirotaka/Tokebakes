@@ -1915,21 +1915,9 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
 
   const shouldShowLoading = cachedData === null && !silentRefresh;
 
-  let loadingTimeout = null;
-
-  // Only show loading if no cache
-  if (shouldShowLoading) {
-    setFeaturedSectionVisible(container, true);
-    showSkeletonCards(container, 3);
-
-    // Failsafe: a request that never settles must not leave skeletons up.
-    // The row is optional, so it hides (a late success shows it again).
-    loadingTimeout = setTimeout(() => {
-      if (isContainerPlaceholder(container)) {
-        showFeaturedEmptyState(container);
-      }
-    }, SECTION_LOAD_FAILSAFE_MS);
-  }
+  // No skeletons for this row: it is optional and may well be empty, so the
+  // section stays hidden (index.html ships it hidden) until there are cards
+  // to show. A heading plus skeletons that then vanish reads as broken.
 
   try {
     // Featured cards take their price (and later their product link) from the
@@ -1954,9 +1942,6 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
       } catch {}
     }
 
-    // Clear loading timeout since data arrived
-    if (loadingTimeout) clearTimeout(loadingTimeout);
-
     // Cache successful response (even if empty) so stale content doesn't linger.
     try {
       localStorage.setItem(
@@ -1976,9 +1961,6 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
     renderFeaturedItems(container, items, menuItems);
     setContainerLoading(container, false);
   } catch (error) {
-    // Clear loading timeout on error
-    if (loadingTimeout) clearTimeout(loadingTimeout);
-
     console.error("Error loading featured items:", error);
 
     // If error but we have cached data, keep showing it (including empty-state).
@@ -3222,6 +3204,52 @@ window.TBStorefront = (function createStorefront() {
     syncChipPressedState();
   }
 
+  // On phones the chip row scrolls sideways (style.css). data-overflow says
+  // which edges hide more chips ("start", "end", both, or none), and
+  // style.css fades those edges so a cut-off chip reads as "scrolls", not
+  // "broken". Desktop wraps, so there is no overflow and no fade.
+  function syncChipEdges(chipBox) {
+    if (!chipBox || chipBox.hidden) return;
+    const max = chipBox.scrollWidth - chipBox.clientWidth;
+    const pos = chipBox.scrollLeft;
+    const edges = [];
+    if (max > 1) {
+      if (pos > 1) edges.push("start");
+      if (pos < max - 1) edges.push("end");
+    }
+    const value = edges.join(" ");
+    if (value) {
+      if (chipBox.getAttribute("data-overflow") !== value) {
+        chipBox.setAttribute("data-overflow", value);
+      }
+    } else if (chipBox.hasAttribute("data-overflow")) {
+      chipBox.removeAttribute("data-overflow");
+    }
+  }
+
+  function syncAllChipEdges() {
+    document
+      .querySelectorAll("[data-storefront-chips]")
+      .forEach((box) => syncChipEdges(box));
+  }
+
+  // Element scroll events don't bubble: passive capture on document.
+  document.addEventListener(
+    "scroll",
+    (event) => {
+      const t = event.target;
+      if (t && t.matches && t.matches("[data-storefront-chips]")) {
+        syncChipEdges(t);
+      }
+    },
+    { passive: true, capture: true },
+  );
+  window.addEventListener("resize", syncAllChipEdges, { passive: true });
+  // Web fonts change chip widths after the first render.
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(syncAllChipEdges).catch(() => {});
+  }
+
   function syncChipPressedState() {
     const section = getSection();
     if (!section) return;
@@ -3244,6 +3272,8 @@ window.TBStorefront = (function createStorefront() {
           String(chip.dataset.storefrontView === state.view),
         );
       });
+    // The pressed chip is bold, so the row's width can change.
+    syncChipEdges(section.querySelector("[data-storefront-chips]"));
     // The section heading follows the view.
     const heading = section.querySelector("#catalogue-heading");
     if (heading) heading.textContent = isDealsView() ? "Deals" : "Shop all";
@@ -4123,6 +4153,14 @@ window.TBStorefront = (function createStorefront() {
 // SPA navigations land at the top (spa-manager resetPageScroll), so they
 // never need the slim bar at swap time.
 //
+// The bar comes in once the strip of hero still on screen is no taller than
+// the bar itself (--slim-bar-h), so it slides over the hero's last pixels and
+// there is no moment with no header at all. That also catches "Shop now"
+// (#catalogue): its scroll-margin is the slim bar's height, so the jump ends
+// on the threshold. (Before, the threshold was the hero's very end and the
+// 84px scroll-margin landed the jump 84px short of it, since the catalogue
+// starts right at the hero's bottom, so the bar waited for the next scroll.)
+//
 // Cost per scroll event: one scrollTop read and a compare. The hero's end
 // (as a scroll offset) is cached and re-measured only when it can move:
 // the hero resizes (ResizeObserver: slides, fonts, viewport), a direct
@@ -4139,7 +4177,7 @@ window.TBStorefront = (function createStorefront() {
   const root = document.documentElement;
 
   let hero = null;
-  let heroEnd = null; // scroll offset at which the hero's bottom reaches the top
+  let heroEnd = null; // scroll offset at which the slim bar comes in
   let dirty = true;
   let lastPos = null;
 
@@ -4173,7 +4211,13 @@ window.TBStorefront = (function createStorefront() {
       hero = next;
       lastPos = null;
     }
-    heroEnd = hero ? hero.getBoundingClientRect().bottom + scrollPos() : null;
+    const slimBarH =
+      parseFloat(getComputedStyle(root).getPropertyValue("--slim-bar-h")) || 0;
+    // Floored: the "Shop now" jump lands exactly on this offset, and the
+    // browser may round its scroll position down to a device pixel.
+    heroEnd = hero
+      ? Math.floor(hero.getBoundingClientRect().bottom + scrollPos() - slimBarH)
+      : null;
   }
 
   function sync(animate) {
@@ -4219,6 +4263,9 @@ window.TBStorefront = (function createStorefront() {
   window.addEventListener("resize", refresh, { passive: true });
   window.addEventListener("pageshow", refresh);
   window.addEventListener("spa:navigated", refresh);
+  // In-page anchor jumps: the scroll events normally cover them; this is a
+  // belt-and-braces check at the moment the hash changes.
+  window.addEventListener("hashchange", () => sync(true));
   if (document.body && typeof MutationObserver === "function") {
     new MutationObserver(() => {
       dirty = true;

@@ -46,6 +46,8 @@ than pages.
 | V-A2b | Home: transparent header over hero + hero wash + hero logo removed + search legible over a photo + slim sticky bar, one piece; hero h2/lead/secondary button recoloured; header 80/64px and logo 60/44px on all 5 pages (owner amendments) | Built; revised after owner review 2 (theme contrast fixes, SPA scroll-to-top fix, cached scroll threshold) and review 3 (one-line phone lockup folded in). **Committed locally, not pushed; awaiting owner review/push** (SW v53). Tested with stand-in images. See V-A2b below |
 | V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Not started. **Blocked on the owner: live slides are dummy data** (see "Visual A-2 split") |
 | V-A3 | Fact band restyle (weight, not containment) | Not started |
+| S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
+| S-2 | Search redesign, stage 2: dedicated results view with its own URL; the home page's `?q=` filtered state removed | Not started. After S-1. See "Search redesign" in section 2 |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -2563,6 +2565,101 @@ two-up phone grid: https://claude.ai/artifact/6SGj1KQKsWeX76N8f1TxRX
   (≈5615) is near-white, written for a photo hero, and loses to it. Revisit
   the colour in Visual A once the hero has photos and the dark wash.
 
+**Search redesign (owner, 2026-12-16; after Visual Pass B)**
+
+Search stops being a filtered state of the home page and becomes its own
+surface, in two stages. Stop for approval after each.
+
+*Supersedes, from the Phase 4 spec* (4a/4b stay as the record of what was
+built; these lines no longer describe the target):
+- "No suggestions dropdown" (Phase 4, Search: behaviour). There is now one.
+- "Search is a filter, not a mode" and "Search and category chips combine".
+  Search is its own view; the category chips are a home-page filter only.
+- The `?q=` part of the home URL state `?q=&category=&view=`, the removable
+  query chip in the active filters, and "typing on the home page scrolls the
+  catalogue into view".
+- Submitting from another page via `spaManager.navigateTo("index.html?q=…")`.
+
+*Kept from Phase 4/4b:* the matcher (normalise, NFD fold, every token must
+match, word-prefix at any length, substring only for 4+ characters), the
+ranking, the × clear button, no autofocus, the V-A1 phone overlay (icon
+opens the field) and the inline field from 769px.
+
+*Stage 1 (S-1): dropdown*
+- A panel hanging under the header search field, on desktop and on phones.
+  On phones it hangs under the opened overlay field. It must work in every
+  header state: the deep-green band, the transparent header over the hero
+  (A-2b) and the slim fixed bar.
+- **Matches from the first character.** No minimum length: the catalogue is
+  already client-side. (The 4b matcher already word-prefix matches a
+  1-character token, so "c" finds words starting with c.)
+- **Each row: thumbnail + product name.** Tapping a row goes straight to
+  `product.html?id=<uuid>` (through `spaManager.navigateTo`, a plain link
+  without JS).
+- **Dedupe results**: one row per product. A featured row linked to a menu
+  item (`menu_item_id`) and that menu item are the same product; key on the
+  menu item id.
+- **Styling:** a soft panel with a shadow, not a hard-bordered box. Colours
+  and shadow from CSS custom properties, checked in all 6 themes, light and
+  dark.
+- Rows are built with createElement + textContent (names and image URLs are
+  database values). Thumbnails are small, lazy, with fixed dimensions so the
+  panel doesn't jump.
+- Accessibility: the combobox pattern (`role="combobox"` on the input,
+  `aria-expanded`, `aria-controls`, a `role="listbox"` panel,
+  `aria-activedescendant`). Up/Down move through rows, Enter on a
+  highlighted row opens that product, Enter with no highlight submits.
+  Escape closes the panel first; a second Escape closes the phone overlay
+  (A-1 behaviour). Outside tap closes the panel.
+- The catalogue must be available on every page, not just home (product,
+  order, privacy, terms). Check how each page gets the menu data today (the
+  cached catalogue in localStorage, existing key, no new key needed) and
+  load it on first focus of the field if it's missing.
+- In S-1, Enter/Search still does today's thing (home `?q=` filter). It
+  changes in S-2.
+- **OPEN (decide at the start of S-1):** cap on rows (suggest 6-8), and
+  whether the panel ends with a "See all N results" row (that row would go
+  to the S-2 view, so it lands in S-2). What an empty match shows in the
+  panel (suggest a single "No matches" line, not the full no-results state).
+
+*Stage 2 (S-2): results view*
+- **Search or Enter goes to a dedicated view with its own URL**, a heading
+  and a result count ("6 results for chocolate"), showing the product grid
+  (the shared card, ranked by the 4b order).
+- **None of the home page furniture:** no hero, no fact row, no
+  announcement bar. Header in band state (`data-page-header="band"`).
+- **Recommended URL: a new page `search.html?q=`** rather than a mode of
+  index.html, because the "no furniture" rule and the band header come for
+  free from a separate page. Add it to PRECACHE_URLS (SW bump), give it
+  `meta name="robots" content="noindex"`, keep it out of sitemap.xml. The
+  no-JS form becomes `action="search.html"`. Confirm with the owner at the
+  start of S-2.
+- **Remove the home page's `?q=` filtered state** in the same change, not
+  before (S-1 still needs it for Enter). TBStorefront drops the query from
+  its URL state, filtering, count, active filters and scroll-on-type. The
+  category chips and `?category=&view=` stay exactly as they are.
+- **Old links must not break:** `index.html?q=…` (shared links, history,
+  the 4c `specials.html?q=` redirect target) redirect to `search.html?q=…`,
+  on a cold load and on SPA navigation (SPAManager routing, cf.
+  `LEGACY_ROUTES`). A `category` in the old URL is dropped (the results
+  view has no category filter).
+- **No results:** the 4b no-results content moves here: "No products
+  match 'xyz'", fallback products, and the "Ask about a custom order"
+  WhatsApp link pre-filled with the query. The home category chips do not
+  come with it (they are a home-page filter).
+- **Analytics:** `search_no_results` moves to the results view. Keep the
+  event name and metadata keys (`category`/`view` empty there) and the
+  client-side clamping. **OPEN:** whether the results view logs
+  `menu_view` (suggest no: it isn't the menu; the admin "Menu views" stat
+  then counts home only).
+- **OPEN:** Enter on an empty field: suggest it does nothing.
+
+*Deferred within this phase*
+- **Occasion chips on the results page.** Waits on categories switching to
+  occasions ("Blocked on the owner", item 2).
+- **Price filter.** Not worth building until the catalogue has about 15-20
+  products.
+
 **Phase 8 (stub, not specified yet)**
 *Order (owner, 2026-12-13): Phase 8 comes before the Visual Pass.* Phase 8
 is unblocked; the Visual Pass is half-blocked on photography and business
@@ -2950,6 +3047,29 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
 10. **Add to Cart fill below 4.5:1 in some dark modes** (white on
     `--secondary`): Christmas 2.78, Ramadan 2.98, Valentine 3.46. A nit
     next to item 9; set `--action-secondary` in those themes when doing it.
+11. ~~Four live-site fixes (owner, 2026-12-16, SW v54).~~ **Fixed:**
+    - **Slim bar late after "Shop now".** The jump fired scroll events
+      fine. The catalogue starts right at the hero's bottom
+      (`.storefront-catalogue` has `margin: 0 auto`), so the 84px
+      scroll-margin landed 84px short of the threshold. Now the threshold
+      is the hero's end minus `--slim-bar-h` (new token, 56/52px, also the
+      slim bar's min-height), floored, and the home catalogue's
+      scroll-margin is exactly `--slim-bar-h`. A `hashchange` sync was
+      added too.
+    - **Chip row clipped on phones.** `data-overflow` ("start"/"end") set by
+      `syncChipEdges` in TBStorefront. style.css fades those edges with a
+      mask (no colour).
+    - **Hero side-card text uneven.** `.hero-panel::before` (blurred glow)
+      is positioned and the text isn't, so the glow painted over the text.
+      Now `isolation: isolate` + `z-index: -1`, and light-mode `p` uses
+      `--text` (>= 9.5:1 at the card's darkest point in all 6 themes;
+      `--text-light` was down to ~4.5). Not fixed: the `.panel-label`
+      (`--primary-strong`) is below 4.5 on the card in Christmas 2.7,
+      Halloween 1.6, Independence Day 2.1 and Valentine 1.7 (light).
+    - **"Featured Creations" flash.** The section ships `hidden` in
+      index.html with no skeletons; `renderFeaturedItems` unhides it. With
+      featured items and no cache (first visit), the row now pops in
+      above the catalogue instead of holding skeletons.
 
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed

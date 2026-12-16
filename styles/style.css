@@ -31,6 +31,9 @@
   /* Site header band height (Visual A-2b, owner 2026-12-15): 80px here,
      64px at <=768px (set in the Visual A-1 block). All 5 pages. */
   --site-header-h: 80px;
+  /* Home slim bar height (Visual A-2b): 56px here, 52px at <=768px. Also
+     read by script.js (HOME HEADER STATE) for the slim threshold. */
+  --slim-bar-h: 56px;
   /* Brand deep green (Visual A, owner 2026-12-14): the logo's own green,
      the same in every seasonal theme and in light/dark (the white logo is
      fixed brand art). Header band now; Visual B's second brand colour. */
@@ -587,6 +590,11 @@ header {
 .hero-panel {
   position: relative;
   overflow: hidden;
+  /* The glow below is positioned and the text isn't, so without this the
+     glow painted OVER the text and washed out whatever sat under it ("delight
+     the eyes", "only another"). isolate + z-index: -1 keeps it above the
+     card's background and behind its text. */
+  isolation: isolate;
   background: linear-gradient(180deg, rgba(255, 250, 244, 0.95), rgba(245, 222, 209, 0.95));
   border: 1px solid rgba(141, 93, 60, 0.14);
   border-radius: var(--radius-xl);
@@ -605,6 +613,7 @@ header {
   background: rgba(255, 205, 160, 0.28);
   filter: blur(28px);
   pointer-events: none;
+  z-index: -1;
 }
 
 .hero-panel--signature {
@@ -633,7 +642,10 @@ header {
 
 .hero-panel p {
   margin: 0;
-  color: var(--text-light);
+  /* --text, not --text-light: the card is 95% opaque over the hero, and
+     --text-light fell to ~4.5:1 at its darkest point in some themes.
+     --text is >= 9.5:1 there in all 6 (dark mode already used --text). */
+  color: var(--text);
   line-height: 1.85;
 }
 
@@ -3656,6 +3668,16 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   scroll-margin-top: calc(var(--nav-height) + 0.5rem);
 }
 
+/* Home: past the hero the only header is the slim bar, so "Shop now"
+   (#catalogue) clears exactly that. With the featured row and fact row
+   hidden the catalogue starts right at the hero's bottom, so this lands
+   exactly on the slim threshold (script.js, HOME HEADER STATE) and the bar
+   is there when the jump ends; anything larger would land short of it. The
+   section's own padding keeps the heading clear of the bar. */
+html[data-page-header="hero"] .storefront-catalogue {
+  scroll-margin-top: var(--slim-bar-h);
+}
+
 .storefront-catalogue h2 {
   font-size: clamp(1.5rem, 3vw, 2.2rem);
   margin: 0 0 1rem;
@@ -3903,6 +3925,38 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 
   .storefront-chips::-webkit-scrollbar {
     display: none;
+  }
+
+  /* Scroll affordance: fade the edge(s) that hide more chips
+     (data-overflow, set by script.js syncChipEdges). A mask fades the
+     chips themselves, so it needs no colour and works on any surface and
+     theme; black/transparent here are mask alpha, not paint. */
+  .storefront-chips[data-overflow] {
+    --chip-fade: 2.5rem;
+    --chip-fade-start: 0px;
+    --chip-fade-end: 0px;
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--chip-fade-start),
+      black calc(100% - var(--chip-fade-end)),
+      transparent
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--chip-fade-start),
+      black calc(100% - var(--chip-fade-end)),
+      transparent
+    );
+  }
+
+  .storefront-chips[data-overflow~="start"] {
+    --chip-fade-start: var(--chip-fade);
+  }
+
+  .storefront-chips[data-overflow~="end"] {
+    --chip-fade-end: var(--chip-fade);
   }
 
   /* Inside the no-results box the browse chips wrap instead of scrolling. */
@@ -4510,7 +4564,7 @@ html[data-page-header="hero"][data-header-slim] #site-header .header-inner {
   right: 0;
   z-index: 1000;
   max-width: none;
-  min-height: 56px;
+  min-height: var(--slim-bar-h);
   margin: 0;
   padding: 0.375rem max(1.25rem, calc((100% - 1200px) / 2 + 1.25rem));
   background: var(--brand-deep);
@@ -4553,7 +4607,7 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 
 @media (max-width: 768px) {
   html[data-page-header="hero"][data-header-slim] #site-header .header-inner {
-    min-height: 52px;
+    min-height: var(--slim-bar-h);
     padding: 0.25rem 1rem;
   }
 }
@@ -4815,6 +4869,7 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 @media (max-width: 768px) {
   :root {
     --site-header-h: 64px;
+    --slim-bar-h: 52px;
   }
 
   #site-header .header-inner {
