@@ -46,6 +46,7 @@ than pages.
 | V-A2b | Home: transparent header over hero + hero wash + hero logo removed + search legible over a photo + slim sticky bar, one piece; hero h2/lead/secondary button recoloured; header 80/64px and logo 60/44px on all 5 pages (owner amendments) | Built; revised after owner review 2 (theme contrast fixes, SPA scroll-to-top fix, cached scroll threshold) and review 3 (one-line phone lockup folded in). **Committed locally, not pushed; awaiting owner review/push** (SW v53). Tested with stand-in images. See V-A2b below |
 | V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Not started. **Blocked on the owner: live slides are dummy data** (see "Visual A-2 split") |
 | V-A3 | Fact band restyle (weight, not containment) | Not started |
+| — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
 | S-2 | Search redesign, stage 2: dedicated results view with its own URL; the home page's `?q=` filtered state removed | Not started. After S-1. See "Search redesign" in section 2 |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
@@ -146,6 +147,56 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### Dark mode removed (outside the phases, owner 2026-12-16, SW v55)
+Light only, storefront and admin. Owner answers: admin panel included;
+theme-color is the header green #033421.
+- **Removed:** every `[data-theme="dark"]` and `.bakes-footer.dark-theme`
+  rule (style.css, product-card.css, admin.css, the dark block of each of
+  the 5 theme files, the injected CSS in script.js toast, chat-widget.js,
+  admin.js progress card + toast); the `#themeToggle` button on the 5 pages
+  and the admin header, its CSS (only `.theme-toggle` taken out of the
+  shared header icon lists; search/cart rules unchanged) and the
+  `tb-i-sun`/`tb-i-moon` sprite symbols; the band and slim-bar 1px
+  hairlines (dark-only selectors, no effect in light); theme-manager.js
+  `currentMode`, system-mode listener, `setupModeToggle`, `toggleMode`,
+  `updateModeToggleUI`, `updateFooterTheme`, `bindSpaReapplyHooks`;
+  spa-manager.js `reinitThemeToggle`, `initThemeToggleFallback`,
+  `updateFooterTheme`; the head bootstraps' mode/`matchMedia` reads and
+  the `data-theme` attribute (nothing reads it now). script.js's
+  "emergency" `updateFooterTheme` stub is left (defensive no-op).
+- **Shared tokens:** all 49 tokens in the dark blocks also have a light
+  `:root` value, which is untouched (e.g. `--brand-deep`/`--on-brand-deep`,
+  Independence Day `--heading-accent`/`--action-secondary`). Only
+  `--secondary-gradient` (Ramadan) and `--tb-card-pill-text` were
+  dark-only, and nothing read them.
+- **7 light rules keyed on the dark attribute** were rewritten from
+  `html:not([data-theme="dark"]) X` to `html:root X` (same (0,2,1)
+  specificity, commented so nobody simplifies them): footer `.tagline`,
+  `.follow-text`, `.legal-link`, `.copyright`; `.menu-section .lead`;
+  `.product-card-desc`; `.product-card-snippet`.
+- **`color-scheme: light`** on `:root`, and the bootstraps set the inline
+  `colorScheme` to "light" (they used to set the saved/system mode, which
+  put form controls and scrollbars in dark on dark devices).
+- **html canvas:** the bootstraps wrote an inline `html` background from a
+  hardcoded table that never matched the themes (band pages: #ffffff in
+  every theme) and never removed it, so the strip Android exposes when the
+  address bar hides was the wrong colour. Now the first-paint colour is each
+  theme's exact `--background`, it is removed once the theme CSS is in, and
+  an explicit `html { background-color: var(--background) }` owns it.
+  `overscroll-behavior` left unset (none on html/body; `none` would kill
+  pull-to-refresh).
+- **theme-color** #e67a00 → #033421 on the 5 pages and in manifest.json
+  (admin has none).
+- **Storage key `toke_bakes_theme_mode` kept:** nothing reads, writes or
+  clears it any more (the old cleanup of invalid values went with the read).
+- **Verified** (headless, mock Supabase): computed styles of every element,
+  5 pages × 6 themes × 390/1280, before vs after: identical apart from the
+  html canvas colour and load-timing noise. Under emulated dark
+  (`prefers-color-scheme: dark` + saved key "dark"): identical to light,
+  `color-scheme` light on the page and inputs, no `data-theme`, key still
+  "dark". SPA round trip, no console errors. The admin login card is
+  dark-styled by design, unchanged (see loose end 9).
 
 ### V-A2b. Visual A-2b: what was built (committed locally, awaiting owner review/push, SW v53)
 
@@ -3022,9 +3073,10 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
    - After: Independence Day light 9.7-10, dark 4.58 (Add to Cart) to 19;
      default dark privacy/terms h2 16.8. Measured on all 6 themes, light
      and dark.
-7. **Default light search placeholder is 4.49:1** (`--text-light` at 0.85
-   opacity on the field). Just under 4.5; the A-1 rule. Raise the opacity
-   to 1 in a tidy-up.
+7. **Search placeholder below 4.5** (`--text-light` at 0.85 opacity on the
+   field). Re-measured light-only 2026-12-16: default **4.38**, Christmas
+   **4.36**; Halloween 5.35, Independence Day 5.10, Ramadan 4.80,
+   Valentine 4.97 pass. Raise the opacity to 1 in a tidy-up.
 8. **Hero wash: localised scrim once real photos exist (owner,
    2026-12-16; not now).** The full-image wash (80/68/66%) keeps the
    white logo and text legible over any photo, but it also mutes the
@@ -3034,19 +3086,46 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
    Re-measure the logo, h2 (≥3:1 large), lead (≥4.5:1) and the buttons
    over the real photos, not the stand-ins. The "required, not
    decoration" rule still applies to whatever replaces it.
-9. **NEXT PRIORITY: white text on `--primary` buttons (pre-existing, found
-   2026-12-16).** `.pc-action-btn.order` ("Order Now", PDP and popup) and
-   the site-wide `.btn` (catalogue "Add to cart" and others) are literal
-   `#fff` on `--primary`. Measured on Order Now: Independence Day dark
-   **1.34** (effectively invisible), Ramadan dark 1.67, Halloween dark
-   2.33 / light 2.87, Valentine dark 2.62, Christmas dark 3.19, default
-   4.03. Same pairing A-1 found on the cart badge. Fix: an `--on-primary`
-   token per theme and mode (dark text on the bright dark-mode primaries),
-   used by every white-on-primary control; grep `color: #fff` near
-   `var(--primary)`. (The hero's Shop now already avoids it: A-2b.)
-10. **Add to Cart fill below 4.5:1 in some dark modes** (white on
-    `--secondary`): Christmas 2.78, Ramadan 2.98, Valentine 3.46. A nit
-    next to item 9; set `--action-secondary` in those themes when doing it.
+9. **NEXT PRIORITY: light-mode contrast failures (re-scoped 2026-12-16,
+   after dark mode was removed).** Measured light-only: every visible text
+   element on the 5 pages + admin login, 6 themes, 390 and 1280, plus the
+   cart page with an item and the add-to-cart toast. Background composited
+   up the ancestor chain; over gradients the **worst stop** is used, so a
+   button on a gradient may read slightly better in the middle. Bar: 4.5,
+   or 3 for large text (>= 24px, or >= 18.66px bold).
+   a. **White on `--primary` (the core of the old item 9).** Catalogue
+      "Add to cart" (`.product-card-cta--add`), "Proceed to Order"
+      (`#proceed-order.btn`), admin "Login" (`.btn-admin`): Halloween
+      **2.33**, Valentine 2.47, Independence Day 3.08, Christmas 3.85,
+      default 4.03-4.12; Ramadan passes. "Order Now"
+      (`.pc-action-btn.order`, PDP and popup) and the cart "+"
+      (`.qty-btn.increase`): Halloween **2.87**, default 4.03, Valentine
+      4.10. Fix as planned: an `--on-primary` token per theme (one value now,
+      not one per mode), used by every white-on-primary control.
+   b. **Hero card labels** (`.panel-label`, `--primary-strong` on the cream
+      card): Halloween **1.65**, Valentine 1.75, Independence Day 2.18,
+      Christmas 2.72. Default and Ramadan pass.
+   c. **Halloween `--primary-strong` / heading text:** discounted price on
+      the PDP (`.pdp-price`, large) 2.15 (Valentine 2.31); privacy/terms h1
+      2.65; footer "Toke Bakes" h3 2.71; card "Now" price
+      (`.product-card-now`) 2.74 (Independence Day 4.47); breadcrumb "Shop"
+      and the toast's "View cart" link 2.65 (default 3.49, Valentine 3.84).
+   d. **Ramadan "Add to Cart"** (`.pc-action-btn.add`, white on
+      `--action-secondary`/`--secondary`): 3.19. Old item 10 in light mode;
+      set `--action-secondary` in Ramadan.
+   e. **Ramadan featured card title** (`.product-card-link`, large) 2.91.
+   f. **Cart "Remove"** (`.remove-item`): default 4.37, Independence Day
+      4.44. Nit.
+   g. **Admin login card (pre-existing, not dark mode):** the login screen
+      is a dark card in every theme by design, but its text uses the light
+      tokens: "Toke Bakes Admin" h2 and the field labels **1.04-1.31**
+      (effectively invisible), the subtitle and help text 2.15-2.76. Give
+      the card its own light text, or make the card light.
+   h. Search placeholder: loose end 7 (default 4.38, Christmas 4.36).
+   Exempt, not counted: the cart "−" at quantity 1 is `:disabled`
+   (opacity 0.5).
+10. ~~Add to Cart fill below 4.5:1 in some dark modes.~~ **Closed with dark
+    mode (2026-12-16).** The light-mode remainder (Ramadan 3.19) is 9d.
 11. ~~Four live-site fixes (owner, 2026-12-16, SW v54).~~ **Fixed:**
     - **Slim bar late after "Shop now".** The jump fired scroll events
       fine. The catalogue starts right at the hero's bottom
@@ -3128,7 +3207,8 @@ image files (section 7).
   in the admin panel. Even a plain page load writes analytics events.
 - Don't rename or remove any localStorage/sessionStorage key (single
   owner-approved exception: `toke_home_menu_dismissed`, already removed in
-  the auto-open hotfix),
+  the auto-open hotfix). `toke_bakes_theme_mode` is retained but unused
+  since dark mode was removed (2026-12-16): don't reuse or clear it,
   the cart entry shape, `configuration_key`, the content_version sync (`site_metadata`,
   `get_update_signal`, `bump_update_signal`), `is_admin()` or any RLS policy.
   Never put a service_role key in frontend code.

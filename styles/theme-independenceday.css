@@ -47,7 +47,7 @@
   --secondary-color: var(--secondary);
 
   /* Product cards follow this theme (defaults: token block in style.css).
-     One block covers light and dark: var() resolves per mode. */
+     */
   --tb-card-accent-base: var(--primary);
   --tb-card-accent-base-strong: var(--primary-strong);
   --tb-card-accent-featured: color-mix(in srgb, var(--primary) 72%, white);
@@ -65,43 +65,4 @@
   --tb-product-badge-text: var(--accent);
   --tb-product-discount-start: var(--primary);
   --tb-product-discount-end: var(--primary-strong);
-}
-
-/* ================== DARK MODE (October 1st Night) ================== */
-[data-theme="dark"] {
-  /* Electric Green Palette */
-  --primary: #00ff8f; /* glowing neon flag green */
-  --primary-strong: #33ffaa;
-  --primary-soft: rgba(0, 255, 143, 0.15);
-
-  --secondary: #ffffff; /* white still pops in dark mode */
-  --secondary-soft: rgba(255, 255, 255, 0.1);
-
-  /* See light mode. Headings take --text in dark mode anyway. */
-  --heading-accent: var(--text);
-  --action-secondary: #008751; /* flag green, white text 4.6:1 */
-
-  --accent: #ffd700; /* ceremonial gold */
-
-  /* Text - Frosted White */
-  --text: #f0fff8;
-  --text-light: #a8c7b9;
-
-  /* Backgrounds - Deep Jungle Night */
-  --background: #020d08; /* pitch black-green */
-  --surface: rgba(4, 28, 18, 0.9); /* deep forest density */
-  --surface-2: rgba(8, 40, 26, 0.95);
-  --surface-secondary: rgba(0, 135, 81, 0.3);
-
-  /* Borders - Neon Green */
-  --border: rgba(0, 255, 143, 0.3);
-  --border-strong: #00ff8f;
-  --border-subtle: rgba(255, 255, 255, 0.1);
-
-  --shadow: rgba(0, 0, 0, 0.7);
-
-  --focus-ring: 0 0 0 4px rgba(0, 255, 143, 0.5);
-
-  --primary-color: var(--primary);
-  --secondary-color: var(--secondary);
 }

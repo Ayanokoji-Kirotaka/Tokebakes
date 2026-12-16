@@ -2,6 +2,9 @@
 
 /* ================== RESET & BASE ================== */
 :root {
+  /* Light only (dark mode removed 2026-12-16). Explicit, so a device set to
+     dark mode still draws form controls, dropdowns and scrollbars light. */
+  color-scheme: light;
   --primary: #b76c33;
   --primary-strong: #8b4b1f;
   --primary-soft: rgba(183, 108, 51, 0.16);
@@ -35,7 +38,7 @@
      read by script.js (HOME HEADER STATE) for the slim threshold. */
   --slim-bar-h: 56px;
   /* Brand deep green (Visual A, owner 2026-12-14): the logo's own green,
-     the same in every seasonal theme and in light/dark (the white logo is
+     the same in every seasonal theme (the white logo is
      fixed brand art). Header band now; Visual B's second brand colour. */
   --brand-deep: #033421;
   --on-brand-deep: #ffffff;
@@ -44,25 +47,6 @@
   --bg-card: rgba(33, 23, 16, 0.96);
   --text-primary: #f9efe6;
   --text-secondary: #d6bda9;
-}
-
-[data-theme="dark"] {
-  /* Same as light on purpose (brand art, see :root). */
-  --brand-deep: #033421;
-  --on-brand-deep: #ffffff;
-  --text: #f9f1e7;
-  --text-light: #eddec9;
-  --background: #15110d;
-  --surface: rgba(42, 31, 21, 0.96);
-  --surface-2: rgba(48, 35, 24, 0.98);
-  --surface-secondary: rgba(43, 33, 23, 0.98);
-  --border: rgba(190, 142, 101, 0.45);
-  --border-subtle: rgba(190, 142, 101, 0.28);
-  --border-strong: rgba(220, 170, 120, 0.62);
-  --shadow: rgba(0, 0, 0, 0.45);
-  --shadow-sm: 0 10px 28px rgba(0, 0, 0, 0.32);
-  --shadow-md: 0 20px 48px rgba(0, 0, 0, 0.42);
-  --shadow-lg: 0 30px 72px rgba(0, 0, 0, 0.55);
 }
 
 * {
@@ -90,6 +74,15 @@ body {
     background-color 0.3s ease,
     color 0.3s ease;
   line-height: 1.6;
+}
+
+/* The canvas. html's background paints the whole viewport, including the
+   strip Android exposes when the address bar hides and the viewport grows
+   (body only covers its own box). Explicit, per theme via --background.
+   The head bootstrap sets an inline colour for the first paint and removes
+   it once the stylesheet is in, so this rule owns it from then on. */
+html {
+  background-color: var(--background);
 }
 
 h1,
@@ -128,12 +121,6 @@ header {
   border-bottom: 1px solid rgba(141, 93, 60, 0.12);
 }
 
-[data-theme="dark"] header {
-  background: rgba(25, 18, 12, 0.92);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.36);
-  border-bottom-color: rgba(158, 113, 74, 0.24);
-}
-
 @keyframes slideDownFade {
   from {
     opacity: 0;
@@ -144,7 +131,6 @@ header {
     transform: translateY(0);
   }
 }
-
 
 .header-inner {
   max-width: 1200px;
@@ -281,41 +267,6 @@ header {
   display: none;
 }
 
-/* ================== GLASS THEME TOGGLE ================== */
-.theme-toggle {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(15px);
-  -webkit-backdrop-filter: blur(15px);
-  border: 2px solid rgba(230, 122, 0, 0.3);
-  border-radius: 50%;
-  padding: 0.75rem;
-  margin-left: 1.25rem;
-  cursor: pointer;
-  transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 3rem;
-  height: 3rem;
-  font-size: 1.25rem;
-  color: var(--text);
-  position: relative;
-  overflow: hidden;
-  box-shadow:
-    inset 0 2px 4px rgba(255, 255, 255, 0.8),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.1),
-    0 2px 8px rgba(0, 0, 0, 0.1);
-}
-
-[data-theme="dark"] .theme-toggle {
-  background: rgba(0, 0, 0, 0.4);
-  border: 2px solid rgba(230, 122, 0, 0.4);
-  box-shadow:
-    inset 0 2px 4px rgba(255, 255, 255, 0.1),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.3),
-    0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
 /* ---------- Icons (Phase 6c): inline SVG sprite, replaces Font Awesome ----------
    <svg class="tb-icon"><use href="#tb-i-NAME"></use></svg>; the sprite sits at
    the top of <body> on every public page. Sized like the old FA glyphs: 1em
@@ -344,63 +295,6 @@ header {
 
 .tb-icon--w125 {
   width: 1.25em;
-}
-
-.theme-toggle .icon {
-  transition: all 0.3s ease;
-  display: inline-block;
-}
-
-.theme-toggle .moon {
-  opacity: 0;
-  transform: scale(0.8) rotate(90deg);
-  position: absolute;
-}
-
-.theme-toggle.dark .sun {
-  opacity: 0;
-  transform: scale(0.8) rotate(90deg);
-}
-
-.theme-toggle.dark .moon {
-  opacity: 1;
-  transform: scale(1) rotate(0deg);
-}
-
-[data-theme="dark"] .theme-toggle .moon {
-  display: inline;
-}
-
-.theme-toggle:hover {
-  background: rgba(230, 122, 0, 0.2);
-  transform: rotate(180deg) scale(1.1);
-  border-color: rgba(230, 122, 0, 0.5);
-}
-
-[data-theme="dark"] .theme-toggle:hover {
-  background: rgba(230, 122, 0, 0.3);
-}
-
-.theme-toggle::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: -100%;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(255, 255, 255, 0.5),
-    transparent
-  );
-  transition: left 0.6s ease;
-  z-index: 1;
-  pointer-events: none;
-}
-
-.theme-toggle:hover::before {
-  left: 100%;
 }
 
 /* ================== HERO & CAROUSEL ================== */
@@ -644,24 +538,9 @@ header {
   margin: 0;
   /* --text, not --text-light: the card is 95% opaque over the hero, and
      --text-light fell to ~4.5:1 at its darkest point in some themes.
-     --text is >= 9.5:1 there in all 6 (dark mode already used --text). */
+     --text is >= 9.5:1 there in all 6 themes. */
   color: var(--text);
   line-height: 1.85;
-}
-
-[data-theme="dark"] .hero-panel {
-  background: rgba(33, 25, 18, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
-}
-
-[data-theme="dark"] .hero-panel::before {
-  background: rgba(230, 122, 0, 0.18);
-}
-
-[data-theme="dark"] .hero-panel h3,
-[data-theme="dark"] .hero-panel p {
-  color: var(--text);
 }
 
 .carousel-dots {
@@ -866,15 +745,6 @@ header {
   line-height: 1.85;
 }
 
-[data-theme="dark"] .featured {
-  background: linear-gradient(
-    135deg,
-    rgba(26, 26, 26, 0.8) 0%,
-    rgba(45, 45, 45, 0.4) 50%,
-    rgba(26, 26, 26, 0.8) 100%
-  );
-}
-
 .featured::before {
   content: "";
   position: absolute;
@@ -988,10 +858,6 @@ header {
     opacity: 1;
     transform: translateY(0);
   }
-}
-
-[data-theme="dark"] .order-section {
-  background: rgba(45, 45, 45, 0.9);
 }
 
 .cart-row {
@@ -1117,11 +983,6 @@ header {
     transform 220ms;
 }
 
-[data-theme="dark"] #cart-message {
-  background: #3a2e1a;
-  color: #e6c17a;
-}
-
 #cart-message.show {
   opacity: 1;
   transform: translateY(0);
@@ -1149,12 +1010,6 @@ header {
 .content-wrapper h2 {
   margin-top: 1.25rem;
   color: var(--heading-accent, var(--secondary));
-}
-
-/* Dark mode: same as the sibling headings below. --secondary stays dark
-   in the default theme's dark mode (1.4:1 on the page). */
-[data-theme="dark"] .content-wrapper h2 {
-  color: var(--text);
 }
 
 /* ================== BOTTOM SHEET ================== */
@@ -1236,10 +1091,6 @@ header {
   padding: 0.625rem;
   border-radius: 8px;
   background: rgba(246, 246, 246, 0.9);
-}
-
-[data-theme="dark"] .order-summary {
-  background: rgba(60, 60, 60, 0.9);
 }
 
 .summary-row {
@@ -1326,13 +1177,6 @@ header {
   box-shadow: 0 -5px 20px rgba(90, 57, 33, 0.1);
 }
 
-.bakes-footer.dark-theme {
-  background: linear-gradient(135deg, #2a1c0f 0%, #3a2515 100%);
-  color: #fff8f0;
-  border-top: 2px solid #d4a76a;
-  box-shadow: 0 -5px 20px rgba(0, 0, 0, 0.4);
-}
-
 .bakes-footer::before {
   content: "";
   position: absolute;
@@ -1353,20 +1197,6 @@ header {
     );
   pointer-events: none;
   transition: all 0.5s ease;
-}
-
-.bakes-footer.dark-theme::before {
-  background-image:
-    radial-gradient(
-      circle at 20% 80%,
-      rgba(212, 167, 106, 0.15) 0%,
-      transparent 50%
-    ),
-    radial-gradient(
-      circle at 80% 20%,
-      rgba(255, 248, 240, 0.05) 0%,
-      transparent 50%
-    );
 }
 
 .footer-content {
@@ -1460,10 +1290,6 @@ header {
   color: #5a3921;
 }
 
-.bakes-footer.dark-theme .phone-link:hover {
-  color: #fff8f0;
-}
-
 .phone-link .tb-icon {
   transition: all 0.3s ease;
 }
@@ -1527,11 +1353,6 @@ header {
   background: rgba(90, 57, 33, 0.1);
   color: #5a3921;
   border: 2px solid transparent;
-}
-
-.bakes-footer.dark-theme .social-icon {
-  background: rgba(255, 248, 240, 0.1);
-  color: #fff8f0;
 }
 
 .social-icon::before {
@@ -1672,23 +1493,6 @@ html {
   scrollbar-width: thin;
   scrollbar-color: var(--primary) var(--surface);
   transition: scrollbar-color 0.3s ease;
-}
-
-[data-theme="dark"] ::-webkit-scrollbar-track {
-  background: var(--bg-secondary);
-}
-
-[data-theme="dark"] ::-webkit-scrollbar-thumb {
-  border-color: var(--bg-secondary);
-  background: linear-gradient(
-    to bottom,
-    var(--primary),
-    var(--primary-strong, var(--primary))
-  );
-}
-
-[data-theme="dark"] html {
-  scrollbar-color: var(--primary) var(--bg-secondary);
 }
 
 @keyframes syncPulse {
@@ -1841,11 +1645,6 @@ html {
   box-shadow: 0 0 0 3px rgba(230, 122, 0, 0.1);
 }
 
-[data-theme="dark"] #carousel-display-order {
-  background: rgba(30, 30, 30, 0.8);
-  color: var(--text-light);
-}
-
 .stats-range-control select {
   background: var(--surface);
   color: var(--text);
@@ -1973,11 +1772,6 @@ html {
   position: relative;
   display: flex;
   flex-direction: column;
-}
-
-[data-theme="dark"] .theme-card {
-  background: rgba(45, 45, 45, 0.95);
-  border: 1px solid rgba(230, 122, 0, 0.2);
 }
 
 .theme-card:hover {
@@ -2376,13 +2170,6 @@ body.spa-navigating button {
     font-size: 1.1rem;
   }
 
-  .theme-toggle {
-    order: 3;
-    font-size: 1.2rem;
-    width: 2.25rem;
-    height: 2.25rem;
-  }
-
   .header-inner {
     padding: 0.625rem 0.9375rem;
   }
@@ -2589,22 +2376,6 @@ body.spa-navigating button {
   --text-secondary: #d6bda9;
 }
 
-[data-theme="dark"] {
-  --text: #f9f1e7;
-  --text-light: #eddec9;
-  --background: #15110d;
-  --surface: rgba(42, 31, 21, 0.96);
-  --surface-2: rgba(48, 35, 24, 0.98);
-  --surface-secondary: rgba(43, 33, 23, 0.98);
-  --border: rgba(190, 142, 101, 0.45);
-  --border-subtle: rgba(190, 142, 101, 0.28);
-  --border-strong: rgba(220, 170, 120, 0.62);
-  --shadow: rgba(0, 0, 0, 0.45);
-  --shadow-sm: 0 10px 28px rgba(0, 0, 0, 0.32);
-  --shadow-md: 0 20px 48px rgba(0, 0, 0, 0.42);
-  --shadow-lg: 0 30px 72px rgba(0, 0, 0, 0.55);
-}
-
 body {
   color: var(--text);
   background:
@@ -2621,17 +2392,6 @@ body {
     var(--background);
   text-rendering: optimizeLegibility;
   font-size: clamp(16.75px, 1.1vw, 18.25px);
-}
-
-[data-theme="dark"] body {
-  background:
-    radial-gradient(circle at 12% 8%, rgba(230, 122, 0, 0.14), transparent 40%),
-    radial-gradient(
-      circle at 85% 0%,
-      rgba(255, 200, 140, 0.1),
-      transparent 38%
-    ),
-    var(--background);
 }
 
 ::selection {
@@ -2681,44 +2441,12 @@ textarea::placeholder {
   opacity: 1;
 }
 
-[data-theme="dark"]
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
-    [type="file"]
-  ):not([type="hidden"]),
-[data-theme="dark"] textarea,
-[data-theme="dark"] select {
-  background: color-mix(in srgb, var(--surface-2) 94%, #120e0b);
-  color: var(--text);
-  caret-color: var(--primary);
-  border-color: var(--border-strong);
-}
-
-[data-theme="dark"] input::placeholder,
-[data-theme="dark"] textarea::placeholder {
-  color: rgba(221, 208, 196, 0.82);
-}
-
-[data-theme="dark"]
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
-    [type="file"]
-  ):not([type="hidden"]):focus,
-[data-theme="dark"] textarea:focus,
-[data-theme="dark"] select:focus {
-  background: color-mix(in srgb, var(--surface-2) 98%, #120e0b);
-}
-
 header {
   background: rgba(255, 250, 244, 0.85);
   border-bottom: 1px solid rgba(141, 93, 60, 0.12);
   box-shadow: 0 14px 44px rgba(45, 24, 13, 0.08);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-}
-
-[data-theme="dark"] header {
-  background: rgba(18, 12, 8, 0.92);
-  border-bottom-color: rgba(190, 142, 101, 0.32);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
 }
 
 .brand h1 {
@@ -2786,18 +2514,6 @@ header {
   transform: none;
 }
 
-[data-theme="dark"] .navbar a {
-  color: var(--text-light);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-[data-theme="dark"] .navbar a:hover,
-[data-theme="dark"] .navbar a.active {
-  color: var(--primary);
-  background: rgba(230, 122, 0, 0.14);
-}
-
 .cart-link {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -2814,17 +2530,6 @@ header {
   background: var(--primary);
   color: #fff;
   font-weight: 600;
-}
-
-.theme-toggle {
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  box-shadow: none;
-}
-
-.theme-toggle:hover {
-  border-color: rgba(230, 122, 0, 0.4);
 }
 
 .btn {
@@ -2875,12 +2580,6 @@ header {
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   overflow: hidden;
-}
-
-[data-theme="dark"] .featured,
-[data-theme="dark"] .menu-section,
-[data-theme="dark"] .order-section {
-  background: var(--surface);
 }
 
 .featured,
@@ -2980,12 +2679,6 @@ header {
   display: none;
 }
 
-.bakes-footer.dark-theme {
-  background: var(--surface-2);
-  color: var(--text);
-  border-top-color: var(--border);
-}
-
 .footer-brand h3 {
   color: var(--primary);
   text-shadow: none;
@@ -2997,15 +2690,24 @@ header {
   opacity: 0.85;
 }
 
-html:not([data-theme="dark"]) .tagline,
-html:not([data-theme="dark"]) .follow-text,
-html:not([data-theme="dark"]) .legal-link,
-html:not([data-theme="dark"]) .copyright {
+/* html:root on all four selectors (not plain html, and not the bare
+   class) keeps the (0,2,1) specificity of the old
+   html:not([data-theme="dark"]) form these were written as. Don't
+   simplify: lower specificity would lose to rules this one currently
+   beats, silently changing the colour. */
+html:root .tagline,
+html:root .follow-text,
+html:root .legal-link,
+html:root .copyright {
   color: var(--text-light);
   opacity: 0.95;
 }
 
-html:not([data-theme="dark"]) .menu-section .lead {
+/* html:root (not plain html, and not the bare class) keeps the (0,2,1)
+   specificity of the old html:not([data-theme="dark"]) form these were
+   written as. Don't simplify: lower specificity would lose to rules this
+   one currently beats, silently changing the colour. */
+html:root .menu-section .lead {
   color: var(--text-light);
 }
 
@@ -3144,21 +2846,6 @@ body::before {
   transition: opacity var(--page-transition-duration) ease;
 }
 
-[data-theme="dark"] body::before {
-  background:
-    radial-gradient(
-      circle at 20% 10%,
-      rgba(230, 122, 0, 0.12),
-      transparent 42%
-    ),
-    radial-gradient(
-      circle at 85% 0%,
-      rgba(255, 200, 140, 0.08),
-      transparent 44%
-    ),
-    linear-gradient(180deg, rgba(20, 15, 12, 0.65), transparent);
-}
-
 body.spa-navigating::before {
   opacity: 1;
 }
@@ -3284,12 +2971,6 @@ main h2 {
   margin-bottom: 0.75rem;
 }
 
-[data-theme="dark"] .featured h3,
-[data-theme="dark"] .menu-section h2,
-[data-theme="dark"] .order-section h2 {
-  color: var(--text);
-}
-
 .bakes-footer {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -3298,10 +2979,6 @@ main h2 {
 /* ================== Featured Card Surface ================== */
 #featured-container {
   perspective: 1400px;
-}
-
-[data-theme="dark"] .theme-card {
-  background: var(--bg-card);
 }
 
 /* ================== Product Card Palette ================== */
@@ -3330,21 +3007,6 @@ main h2 {
   --tb-card-img-bg-start: rgba(255, 255, 255, 0.55);
   --tb-card-img-bg-end: rgba(255, 255, 255, 0.18);
   --tb-card-img-border: rgba(255, 255, 255, 0.55);
-}
-
-[data-theme="dark"] {
-  --tb-card-shell-start: rgba(52, 38, 31, 0.94);
-  --tb-card-shell-end: rgba(23, 18, 15, 0.96);
-  --tb-card-pill-text: #ffcbac;
-  --tb-product-frame-bg: rgba(255, 255, 255, 0.06);
-  --tb-product-title: #f6e6d3;
-  --tb-product-desc: rgba(245, 232, 216, 0.85);
-  --tb-product-was: rgba(240, 230, 220, 0.6);
-  --tb-product-now: #ff9f57;
-  --tb-product-chip-dark: rgba(22, 17, 14, 0.72);
-  --tb-card-img-bg-start: rgba(255, 255, 255, 0.08);
-  --tb-card-img-bg-end: rgba(255, 255, 255, 0.02);
-  --tb-card-img-border: rgba(164, 122, 96, 0.35);
 }
 
 @keyframes tbCardEnter {
@@ -3412,11 +3074,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 :root {
   --tb-product-card-shadow: 0 12px 28px rgba(28, 18, 12, 0.1);
   --tb-product-card-shadow-hover: 0 18px 40px rgba(28, 18, 12, 0.16);
-}
-
-[data-theme="dark"] {
-  --tb-product-card-shadow: 0 14px 30px rgba(0, 0, 0, 0.42);
-  --tb-product-card-shadow-hover: 0 22px 44px rgba(0, 0, 0, 0.52);
 }
 
 .header-inner {
@@ -3489,10 +3146,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   .menu-grid {
     grid-template-columns: 1fr;
     gap: 1.15rem;
-  }
-
-  .theme-toggle {
-    margin-left: 0;
   }
 }
 
@@ -4343,11 +3996,6 @@ html[data-page-header="hero"] .storefront-catalogue {
   text-decoration: none;
 }
 
-/* --primary-strong is the same dark brown in dark mode: too dim there. */
-[data-theme="dark"] .product-row-more {
-  color: var(--primary);
-}
-
 .product-row-more:hover,
 .product-row-more:focus-visible {
   text-decoration: underline;
@@ -4397,8 +4045,9 @@ html[data-page-header="hero"] .storefront-catalogue {
 /* ================== Site header (Visual A-1) ==================
    Every public page shares this header (swapped on SPA navigation).
    Scoped to #site-header so the admin header (.admin-header) is untouched.
-   A short deep-green band in every theme and mode, carrying the white logo
-   (white roundel on phones), a search icon, the cart and the theme toggle.
+   A short deep-green band in every theme, carrying the white logo, a
+   search icon and the cart. (The dark-mode toggle went with dark mode,
+   2026-12-16.)
    Rule: the white logo only ever sits on deep green or a photo, never on
    cream. Search: inline field from 769px; on phones an icon that overlays
    the field across the band (.header-inner.is-search-open, set by
@@ -4431,24 +4080,15 @@ body.spa-navigating #site-header .header-inner {
   animation: none;
 }
 
-/* Dark mode: deep green on a near-black page is ~1.4:1 in every theme
-   (Independence Day's green-black worst), and the shadow can't show on
-   dark, so the band's edge vanished over scrolling content. A light
-   hairline (3.4:1+ against every dark page) marks it. Outside the box, so
-   the 80/64px height is unchanged. The slim home bar uses the same line. */
-html[data-theme="dark"][data-page-header="band"] #site-header {
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--on-brand-deep) 30%, var(--brand-deep));
-}
-
 /* ---------- Home header over the hero (Visual A-2b) ----------
    index.html only (html[data-page-header="hero"]). The header is
    transparent over the hero and NOT sticky: it scrolls away with the hero.
    Once the hero has scrolled out, html[data-header-slim] (set by script.js,
    "HOME HEADER STATE") turns the same .header-inner into a slim fixed
-   deep-green bar with search, cart and theme toggle, no logo: the same
-   surface as the band pages. #site-header keeps its height, so nothing
-   moves when the inner bar goes fixed. Reusing the header (not a second
-   bar) keeps #cart-count, #themeToggle and #site-search unique. */
+   deep-green bar with search and cart, no logo: the same surface as the
+   band pages. #site-header keeps its height, so nothing moves when the
+   inner bar goes fixed. Reusing the header (not a second bar) keeps
+   #cart-count and #site-search unique. */
 html[data-page-header="hero"] #site-header {
   position: relative;
   top: auto;
@@ -4571,15 +4211,6 @@ html[data-page-header="hero"][data-header-slim] #site-header .header-inner {
   box-shadow: var(--shadow-sm);
 }
 
-/* Same dark-mode hairline as the band pages (see the A-1 block). */
-html[data-theme="dark"][data-page-header="hero"][data-header-slim]
-  #site-header
-  .header-inner {
-  box-shadow:
-    0 1px 0 color-mix(in srgb, var(--on-brand-deep) 30%, var(--brand-deep)),
-    var(--shadow-sm);
-}
-
 html[data-page-header="hero"][data-header-slim] #site-header .brand-home {
   display: none;
 }
@@ -4659,13 +4290,12 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   margin-left: auto;
 }
 
-/* Icon buttons: search, cart, theme toggle. 44px targets, white glyphs, no
+/* Icon buttons: search and cart. 44px targets, white glyphs, no
    pill, ring or glass (the old .navbar a / .cart-link border overlapped the
    count badge). The count badge sits outside the cart box (top/right
    -6px), so these never clip: overflow stays visible. */
 #site-header .header-search-toggle,
-#site-header .cart-link,
-#site-header .theme-toggle {
+#site-header .cart-link {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -4689,8 +4319,7 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 }
 
 #site-header .header-search-toggle:hover,
-#site-header .cart-link:hover,
-#site-header .theme-toggle:hover {
+#site-header .cart-link:hover {
   background: color-mix(in srgb, var(--on-brand-deep) 14%, transparent);
   border: 0;
   box-shadow: none;
@@ -4698,14 +4327,12 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 }
 
 #site-header .header-search-toggle:focus-visible,
-#site-header .cart-link:focus-visible,
-#site-header .theme-toggle:focus-visible {
+#site-header .cart-link:focus-visible {
   outline: 2px solid var(--on-brand-deep);
   outline-offset: 2px;
 }
 
-#site-header .cart-link::before,
-#site-header .theme-toggle::before {
+#site-header .cart-link::before {
   content: none;
 }
 
@@ -4913,8 +4540,8 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   }
 }
 
-/* Below 360px the 176px lockup pushed the theme toggle off-screen (at
-   320px the row ran to 357px). 36px high = 144px wide, with 0.75rem side
+/* Below 360px the 176px lockup pushed the header icons off-screen (at
+   320px the row ran to 357px, back when the header had a third icon). 36px high = 144px wide, with 0.75rem side
    padding, fits (317px at 320). Keep #logo-critical on each page in step. */
 @media (max-width: 359px) {
   #site-header .header-inner {
@@ -4930,7 +4557,7 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 /* ================== Flash sale bar (Phase 8c-2) ==================
    Built by script.js (renderFlashBar) above #site-header, outside the
    SPA-swapped regions. Not sticky: it scrolls away, the header stays.
-   Tokens only, so all themes and dark mode restyle it. */
+   Tokens only, so every theme restyles it. */
 .flash-bar {
   position: relative;
   z-index: 1;
@@ -4949,9 +4576,9 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   overflow-wrap: anywhere;
 }
 
-/* Text colour is --text, not --primary-strong: the default dark palette
-   keeps the light --primary-strong (#8b4b1f), which fails contrast on the
-   dark bar. The theme colour goes on the underline instead. */
+/* Text colour is --text, not --primary-strong; the theme colour goes on
+   the underline. (Chosen when dark mode existed, where --primary-strong
+   failed; kept, --text is the stronger pairing in every theme.) */
 .flash-bar__link {
   color: var(--text);
   font-weight: 600;
@@ -5040,11 +4667,6 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 .fact-row-item .tb-icon--fa7 {
   width: 1.2em;
   height: 1.2em;
-}
-
-/* --primary-strong is the same dark brown in dark mode: too dim there. */
-[data-theme="dark"] .fact-row-item .tb-icon {
-  color: var(--primary);
 }
 
 .fact-row-text {

@@ -513,8 +513,7 @@ class SPAManager {
           initOrderFunctionality();
         }
 
-        // 7. Reinitialize theme toggle
-        this.reinitThemeToggle();
+        // 7. (Was: theme toggle re-init. Dark mode removed, 2026-12-16.)
 
         // 8. Re-run navigation highlighting
         this.reinitNavHighlight();
@@ -582,107 +581,6 @@ class SPAManager {
     return Promise.resolve(run()).catch((error) => {
       spaDebugWarn("Carousel reinitialization failed:", error);
     });
-  }
-
-  // NEW: Reinitialize theme toggle
-  reinitThemeToggle() {
-    spaDebugLog("Reinitializing theme toggle...");
-
-    const themeToggle = document.getElementById("themeToggle");
-    if (!themeToggle) {
-      spaDebugLog("No theme toggle found on this page");
-      return;
-    }
-
-    // Clone and replace to remove old event listeners
-    const newToggle = themeToggle.cloneNode(true);
-    themeToggle.parentNode.replaceChild(newToggle, themeToggle);
-
-    // Get fresh reference
-    const freshToggle = document.getElementById("themeToggle");
-
-    // Check if ThemeManager exists
-    if (
-      window.ThemeManager &&
-      typeof window.ThemeManager.setupModeToggle === "function"
-    ) {
-      window.ThemeManager.setupModeToggle();
-    } else {
-      // Fallback manual initialization
-      this.initThemeToggleFallback(freshToggle);
-    }
-  }
-
-  // Fallback theme toggle initialization
-  initThemeToggleFallback(themeToggle) {
-    if (!themeToggle) return;
-
-    const sunIcon = themeToggle.querySelector(".sun");
-    const moonIcon = themeToggle.querySelector(".moon");
-
-    // Function to update icons based on theme
-    const updateIcons = (theme) => {
-      if (theme === "dark") {
-        if (sunIcon) sunIcon.style.display = "none";
-        if (moonIcon) moonIcon.style.display = "inline-block";
-        themeToggle.classList.add("dark");
-      } else {
-        if (sunIcon) sunIcon.style.display = "inline-block";
-        if (moonIcon) moonIcon.style.display = "none";
-        themeToggle.classList.remove("dark");
-      }
-    };
-
-    // Initial icon setup
-    const currentTheme =
-      document.documentElement.getAttribute("data-theme") ||
-      (window.matchMedia &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light");
-    updateIcons(currentTheme);
-
-    // Click handler
-    themeToggle.addEventListener("click", (e) => {
-      e.preventDefault();
-
-      const current =
-        document.documentElement.getAttribute("data-theme") || "light";
-      const newTheme = current === "dark" ? "light" : "dark";
-
-      // Update document attribute
-      document.documentElement.setAttribute("data-theme", newTheme);
-
-      // Update icons
-      updateIcons(newTheme);
-
-      // Save to localStorage
-      localStorage.setItem("toke_bakes_theme_mode", newTheme);
-
-      // Update footer theme
-      this.updateFooterTheme(newTheme);
-
-      spaDebugLog(`Theme mode changed to ${newTheme}`);
-    });
-  }
-
-  // Update footer theme (separate from ThemeManager)
-  updateFooterTheme(theme) {
-    const footer = document.querySelector(".bakes-footer");
-    if (!footer) {
-      spaDebugLog("No .bakes-footer element found");
-      return;
-    }
-
-    if (theme === "dark") {
-      footer.classList.remove("light-theme");
-      footer.classList.add("dark-theme");
-    } else {
-      footer.classList.remove("dark-theme");
-      footer.classList.add("light-theme");
-    }
-
-    spaDebugLog(`Footer theme updated to ${theme}`);
   }
 
   reinitNavHighlight() {

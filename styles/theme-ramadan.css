@@ -40,7 +40,7 @@
   --secondary-color: var(--secondary);
 
   /* Product cards follow this theme (defaults: token block in style.css).
-     One block covers light and dark: var() resolves per mode. */
+     */
   --tb-card-accent-base: var(--primary);
   --tb-card-accent-base-strong: var(--primary-strong);
   --tb-card-accent-featured: color-mix(in srgb, var(--primary) 72%, white);
@@ -58,38 +58,4 @@
   --tb-product-badge-text: var(--accent);
   --tb-product-discount-start: var(--primary);
   --tb-product-discount-end: var(--primary-strong);
-}
-
-/* ================== DARK MODE (Deep Night / Laylat al-Qadr) ================== */
-[data-theme="dark"] {
-  /* Glowing Lantern & Midnight Gradients */
-  --primary-gradient: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
-  --secondary-gradient: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
-
-  /* The "Celestial" Body Gradient */
-  --bg-gradient: radial-gradient(circle at top right, #1e1b4b 0%, #0f172a 100%);
-
-  --primary: #fbbf24; /* lantern gold */
-  --primary-strong: #fcd34d;
-  --primary-soft: rgba(251, 191, 36, 0.15);
-
-  --secondary: #818cf8; /* soft starlight */
-  --secondary-soft: rgba(129, 140, 248, 0.1);
-
-  --accent: #f59e0b;
-
-  --text: #eef2ff;
-  --text-light: #a5b4fc;
-
-  --background: #0f172a; /* deep navy base */
-  --surface: rgba(30, 41, 59, 0.7);
-  --surface-2: rgba(15, 23, 42, 0.9);
-
-  --border: rgba(251, 191, 36, 0.2);
-  --shadow: rgba(0, 0, 0, 0.6);
-
-  --focus-ring: 0 0 0 4px rgba(251, 191, 36, 0.5);
-
-  --primary-color: var(--primary);
-  --secondary-color: var(--secondary);
 }

@@ -583,9 +583,6 @@ function ensureAdminCrudProgressUi() {
         box-shadow: 0 18px 38px rgba(0, 0, 0, 0.18);
         padding: 0.68rem 0.78rem;
       }
-      [data-theme="dark"] .tb-admin-progress-card {
-        background: color-mix(in srgb, var(--surface, #2d2d2d) 90%, #111);
-      }
       .tb-admin-progress-head {
         display: flex;
         align-items: baseline;
@@ -3952,9 +3949,6 @@ function ensureToastUi() {
         transform: translate3d(0, -8px, 0);
         opacity: 0;
         transition: transform 180ms ease, opacity 180ms ease;
-      }
-      [data-theme="dark"] .tb-toast {
-        background: color-mix(in srgb, var(--surface, #2d2d2d) 90%, #121212);
       }
       .tb-toast.is-visible {
         transform: translate3d(0, 0, 0);

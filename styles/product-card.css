@@ -79,26 +79,6 @@
   animation: none;
 }
 
-[data-theme="dark"] .product-card {
-  --tb-card-shell-top: rgba(255, 255, 255, 0.09);
-  --tb-card-frame-top: rgba(255, 255, 255, 0.1);
-  --tb-card-frame-bottom: rgba(255, 255, 255, 0.03);
-  --tb-card-panel-top: rgba(255, 255, 255, 0.1);
-  --tb-card-panel-bottom: rgba(255, 255, 255, 0.04);
-  background:
-    linear-gradient(
-      150deg,
-      rgba(255, 255, 255, 0.08),
-      rgba(255, 255, 255, 0.02) 36%,
-      rgba(255, 255, 255, 0) 100%
-    ),
-    linear-gradient(180deg, var(--tb-card-shell-start), var(--tb-card-shell-end));
-  box-shadow:
-    0 32px 84px rgba(0, 0, 0, 0.5),
-    0 10px 24px rgba(0, 0, 0, 0.24),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
-}
-
 .product-card[data-order-item="true"],
 .product-card[data-menu-item="true"] {
   cursor: pointer;
@@ -136,13 +116,6 @@
     0 14px 28px rgba(41, 26, 16, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.84);
   filter: saturate(1.08) brightness(1.02);
-}
-
-[data-theme="dark"] .product-card:is(:hover, :focus-within) {
-  box-shadow:
-    0 40px 96px rgba(0, 0, 0, 0.58),
-    0 16px 30px rgba(0, 0, 0, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 .product-card:active {
@@ -430,7 +403,11 @@
   overflow: hidden;
 }
 
-html:not([data-theme="dark"]) .product-card-desc {
+/* html:root (not plain html, and not the bare class) keeps the (0,2,1)
+   specificity of the old html:not([data-theme="dark"]) form these were
+   written as. Don't simplify: lower specificity would lose to rules this
+   one currently beats, silently changing the colour. */
+html:root .product-card-desc {
   color: var(--text-light);
 }
 
@@ -459,10 +436,6 @@ html:not([data-theme="dark"]) .product-card-desc {
     inset 0 1px 0 rgba(255, 255, 255, 0.48),
     0 14px 30px rgba(29, 18, 12, 0.1);
   transform: translate3d(0, 0, 76px);
-}
-
-[data-theme="dark"] .product-card-pricing {
-  border-color: rgba(255, 255, 255, 0.12);
 }
 
 .product-card:is(:hover, :focus-within) .product-card-pricing {
@@ -660,18 +633,6 @@ html[data-overlay-ready="0"] .product-card-cta {
   aspect-ratio: 1 / 1.08;
 }
 
-[data-theme="dark"] .product-card--featured::before {
-  background: radial-gradient(
-    circle at top left,
-    color-mix(in srgb, var(--tb-card-accent-featured-strong) 35%, transparent),
-    transparent 65%
-  );
-}
-
-[data-theme="dark"] .product-card--featured:not(:hover, :focus-within) {
-  border-color: color-mix(in srgb, var(--tb-card-accent-featured-strong) 25%, transparent);
-}
-
 .product-card--menu {
   --tb-card-accent: var(--tb-card-accent-menu);
   --tb-card-accent-strong: var(--tb-card-accent-menu-strong);
@@ -686,10 +647,6 @@ html[data-overlay-ready="0"] .product-card-cta {
    lighter copy. (Previously these came from the old .menu-item rules.) */
 .product-card--menu::before {
   display: none;
-}
-
-[data-theme="dark"] .product-card--menu:not(:hover, :focus-within) {
-  border-color: var(--border);
 }
 
 .product-card--menu .product-card-media img {
@@ -770,10 +727,6 @@ html[data-overlay-ready="0"] .product-card-cta {
   white-space: nowrap;
 }
 
-[data-theme="dark"] .product-card--menu .product-card-pricing::before {
-  background: color-mix(in srgb, var(--tb-card-accent) 18%, rgba(255, 255, 255, 0.08));
-}
-
 /* ---------- Small screens ---------- */
 @media (max-width: 768px) {
   .product-card {
@@ -848,7 +801,11 @@ html[data-overlay-ready="0"] .product-card-cta {
   display: none;
 }
 
-html:not([data-theme="dark"]) .product-card-snippet {
+/* html:root (not plain html, and not the bare class) keeps the (0,2,1)
+   specificity of the old html:not([data-theme="dark"]) form these were
+   written as. Don't simplify: lower specificity would lose to rules this
+   one currently beats, silently changing the colour. */
+html:root .product-card-snippet {
   color: var(--text-light);
 }
 

@@ -76,18 +76,6 @@
         z-index: 13000;
         pointer-events: none;
       }
-      [data-theme="dark"] .tb-chat-widget-root {
-        --tb-chat-bg: var(--background, #140f0c);
-        --tb-chat-surface: color-mix(in srgb, var(--surface, #241b17) 96%, #120e0b);
-        --tb-chat-card: rgba(32, 24, 20, 0.98);
-        --tb-chat-card-strong: rgba(38, 29, 24, 0.98);
-        --tb-chat-input-bg: rgba(24, 18, 15, 0.96);
-        --tb-chat-text: var(--text, #f6eee6);
-        --tb-chat-muted: var(--text-light, #ddd0c4);
-        --tb-chat-placeholder: rgba(221, 208, 196, 0.78);
-        --tb-chat-border: rgba(164, 122, 96, 0.32);
-        --tb-chat-shadow: 0 30px 64px rgba(0, 0, 0, 0.48);
-      }
       .tb-chat-widget-button {
         pointer-events: auto;
         width: 3.7rem;

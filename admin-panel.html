@@ -130,22 +130,23 @@
           } catch {}
         };
 
-        const savedModeRaw = lsGet("toke_bakes_theme_mode");
-        const systemMode =
-          window.matchMedia &&
-          window.matchMedia("(prefers-color-scheme: dark)").matches
-            ? "dark"
-            : "light";
-        const savedMode =
-          savedModeRaw === "dark" || savedModeRaw === "light"
-            ? savedModeRaw
-            : systemMode;
-
         const savedThemeRaw =
           lsGet("toke_bakes_global_theme_css") ||
           lsGet("toke_bakes_css_theme") ||
           "styles/style.css";
         const savedTheme = fixLegacyThemePath(savedThemeRaw);
+        // First-paint canvas colour: each theme's exact --background, so the
+        // page (and the strip Android exposes when the address bar hides)
+        // matches before the stylesheet arrives. Removed once the theme CSS
+        // is in; style.css's html rule owns it from then on.
+        const THEME_BACKGROUNDS = {
+          "styles/style.css": "#f7ede3",
+          "styles/theme-christmas.css": "#fdfdfd",
+          "styles/theme-valentine.css": "#fff5f7",
+          "styles/theme-ramadan.css": "#f8fafc",
+          "styles/theme-halloween.css": "#fff4ec",
+          "styles/theme-independenceday.css": "#ffffff",
+        };
         const themeVersion =
           lsGet("toke_bakes_global_theme_updated_at") ||
           lsGet("toke_bakes_theme_last_update") ||
@@ -156,14 +157,13 @@
           lsSet("toke_bakes_global_theme_css", savedTheme);
         }
 
-        document.documentElement.setAttribute("data-theme", savedMode);
         document.documentElement.setAttribute("data-overlay-ready", "0");
         document.documentElement.classList.add("admin-pre-init");
         document.documentElement.classList.add("preload-no-transitions");
         try {
-          document.documentElement.style.colorScheme = savedMode;
+          document.documentElement.style.colorScheme = "light";
           document.documentElement.style.backgroundColor =
-            savedMode === "dark" ? "#1a1a1a" : "#ffffff";
+            THEME_BACKGROUNDS[savedTheme] || THEME_BACKGROUNDS["styles/style.css"];
         } catch {}
         let preloadStyle = document.getElementById("theme-preload-style");
         if (!preloadStyle) {
@@ -197,6 +197,7 @@
           if (overlayRevealed || !themeReady || !baseStylesReady) return;
           overlayRevealed = true;
           document.documentElement.classList.remove("theme-loading");
+          document.documentElement.style.removeProperty("background-color");
           document.documentElement.setAttribute("data-overlay-ready", "1");
           requestAnimationFrame(() => {
             document.documentElement.classList.remove("admin-pre-init");
@@ -563,14 +564,6 @@
             </div>
 
             <!-- Theme toggle -->
-            <button
-              class="theme-toggle"
-              id="themeToggle"
-              aria-label="Toggle theme"
-            >
-              <i class="fas fa-sun icon sun"></i>
-              <i class="fas fa-moon icon moon"></i>
-            </button>
           </nav>
         </div>
       </header>

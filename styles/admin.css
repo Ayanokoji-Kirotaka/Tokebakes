@@ -8,7 +8,7 @@
  * A few admin rules stay in style.css on purpose (.btn-admin, .btn-danger and
  * their :hover/:active; .form-group input/textarea/select and :focus;
  * .stats-range-control select; #carousel-display-order): later public rules
- * of equal specificity (.btn, .btn:hover, [data-theme="dark"] textarea, ...)
+ * of equal specificity (.btn, .btn:hover, textarea, ...)
  * override them on the same elements, and moving them here (after
  * style.css) would flip that. See REFACTOR_PLAN.md, Phase 6b. */
 
@@ -193,15 +193,6 @@
   z-index: 2;
 }
 
-[data-theme="dark"] .admin-login-box {
-  background: rgba(45, 45, 45, 0.92);
-  border: 1px solid rgba(230, 122, 0, 0.2);
-  box-shadow:
-    0 20px 40px rgba(0, 0, 0, 0.3),
-    0 8px 20px rgba(0, 0, 0, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
 .admin-brand {
   margin-bottom: 2.5rem;
 }
@@ -259,30 +250,6 @@
   color: #8a4c07;
 }
 
-[data-theme="dark"] .login-feedback {
-  background: rgba(47, 122, 224, 0.16);
-  border-color: rgba(47, 122, 224, 0.24);
-  color: #d6e7ff;
-}
-
-[data-theme="dark"] .login-feedback[data-state="error"] {
-  background: rgba(230, 74, 74, 0.16);
-  border-color: rgba(255, 116, 116, 0.24);
-  color: #ffd9d9;
-}
-
-[data-theme="dark"] .login-feedback[data-state="success"] {
-  background: rgba(46, 160, 67, 0.18);
-  border-color: rgba(46, 160, 67, 0.24);
-  color: #d8f7e0;
-}
-
-[data-theme="dark"] .login-feedback[data-state="warning"] {
-  background: rgba(229, 138, 19, 0.2);
-  border-color: rgba(229, 138, 19, 0.24);
-  color: #ffe4bf;
-}
-
 .admin-dashboard {
   --admin-card-min-width: 300px;
   --admin-card-max-width: 360px;
@@ -317,10 +284,6 @@
   top: 0;
   z-index: 1000;
   border-bottom: 1px solid rgba(230, 122, 0, 0.1);
-}
-
-[data-theme="dark"] .admin-header {
-  background: rgba(45, 45, 45, 0.98);
 }
 
 .admin-tabs {
@@ -400,12 +363,6 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
-[data-theme="dark"] .admin-tab.active {
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
 .admin-tab.active::after {
   content: "";
   position: absolute;
@@ -437,14 +394,6 @@
   justify-content: space-between;
   gap: 1.5rem;
   flex-wrap: wrap;
-}
-
-[data-theme="dark"] .storage-status {
-  background: linear-gradient(
-    135deg,
-    rgba(45, 45, 45, 0.9) 0%,
-    rgba(45, 45, 45, 0.7) 100%
-  );
 }
 
 .storage-info {
@@ -639,15 +588,6 @@
   margin-bottom: 2.5rem;
   animation: slideUpFade 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
   border: 1px solid rgba(230, 122, 0, 0.1);
-}
-
-[data-theme="dark"] .admin-form-container {
-  background: rgba(45, 45, 45, 0.95);
-  border: 1px solid rgba(230, 122, 0, 0.2);
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.3),
-    0 2px 8px rgba(0, 0, 0, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .admin-form {
@@ -845,14 +785,6 @@
   border: none;
   cursor: pointer;
   will-change: transform;
-}
-
-[data-theme="dark"] .item-card {
-  background: rgba(45, 45, 45, 0.95);
-  border: none;
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.15),
-    0 2px 16px rgba(0, 0, 0, 0.08);
 }
 
 .item-card:hover {
@@ -1142,15 +1074,6 @@
   width: 100%;
 }
 
-[data-theme="dark"] .carousel-admin-item {
-  background: rgba(45, 45, 45, 0.95);
-}
-
-[data-theme="dark"] #carousel-active {
-  background: rgba(30, 30, 30, 0.8);
-  color: var(--text-light);
-}
-
 .settings-grid {
   display: grid;
   gap: 2.5rem;
@@ -1167,11 +1090,6 @@
     0 2px 8px rgba(0, 0, 0, 0.04);
   transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
   border: 1px solid rgba(230, 122, 0, 0.1);
-}
-
-[data-theme="dark"] .settings-card {
-  background: rgba(45, 45, 45, 0.95);
-  border: 1px solid rgba(230, 122, 0, 0.2);
 }
 
 .settings-card:hover {
@@ -1309,11 +1227,6 @@
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
 }
 
-[data-theme="dark"] .stats-card {
-  background: rgba(45, 45, 45, 0.95);
-  border: 1px solid rgba(230, 122, 0, 0.2);
-}
-
 .stats-card h3 {
   margin: 0 0 0.6rem;
   font-size: 0.9rem;
@@ -1340,11 +1253,6 @@
   border-radius: 16px;
   padding: 1rem;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
-}
-
-[data-theme="dark"] .stats-table-card {
-  background: rgba(45, 45, 45, 0.95);
-  border: 1px solid rgba(230, 122, 0, 0.2);
 }
 
 .stats-table-card h3 {
@@ -1430,11 +1338,6 @@
 
 .confirmation-dialog.active .confirmation-content {
   transform: translateY(0) scale(1);
-}
-
-[data-theme="dark"] .confirmation-content {
-  background: rgba(45, 45, 45, 0.98);
-  border: 1px solid rgba(230, 122, 0, 0.2);
 }
 
 .confirmation-header {
@@ -1939,16 +1842,6 @@ html[data-overlay-ready="0"] .confirmation-dialog {
   }
 }
 
-[data-theme="dark"] .admin-login-box,
-[data-theme="dark"] .admin-form-container,
-[data-theme="dark"] .item-card,
-[data-theme="dark"] .settings-card,
-[data-theme="dark"] .stats-card,
-[data-theme="dark"] .stats-table-card,
-[data-theme="dark"] .confirmation-content {
-  background: var(--bg-card);
-}
-
 /* Prevent long content from stretching card layouts */
 
 .item-card {
@@ -2053,11 +1946,6 @@ html[data-overlay-ready="0"] .confirmation-dialog {
     border-color 0.3s ease,
     background 0.3s ease;
   will-change: transform, box-shadow;
-}
-
-[data-theme="dark"] .item-card,
-[data-theme="dark"] .carousel-admin-item {
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.24);
 }
 
 .item-card:hover,
@@ -2236,20 +2124,8 @@ html[data-overlay-ready="0"] .confirmation-dialog {
   box-shadow: 0 8px 18px rgba(20, 14, 10, 0.08);
 }
 
-[data-theme="dark"] .admin-sync-badge {
-  background: rgba(26, 20, 16, 0.92);
-  color: var(--text-primary);
-  border-color: rgba(255, 172, 101, 0.28);
-  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.3);
-}
-
 .admin-sync-badge.is-syncing {
   background: rgba(255, 245, 232, 0.96);
-}
-
-[data-theme="dark"] .admin-sync-badge.is-syncing {
-  background: rgba(60, 40, 18, 0.96);
-  color: #ffe5c5;
 }
 
 .admin-sync-badge.is-ok {
@@ -2257,19 +2133,9 @@ html[data-overlay-ready="0"] .confirmation-dialog {
   color: #1c5d2c;
 }
 
-[data-theme="dark"] .admin-sync-badge.is-ok {
-  background: rgba(22, 52, 30, 0.96);
-  color: #d9f5e1;
-}
-
 .admin-sync-badge.is-error {
   background: rgba(255, 239, 241, 0.98);
   color: #8a1f2a;
-}
-
-[data-theme="dark"] .admin-sync-badge.is-error {
-  background: rgba(78, 23, 29, 0.96);
-  color: #ffd6db;
 }
 
 .admin-main {

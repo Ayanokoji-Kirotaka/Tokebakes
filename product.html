@@ -123,19 +123,20 @@
           } catch {}
         };
 
-        const savedModeRaw = lsGet("toke_bakes_theme_mode");
-        const systemMode =
-          window.matchMedia &&
-          window.matchMedia("(prefers-color-scheme: dark)").matches
-            ? "dark"
-            : "light";
-        const savedMode =
-          savedModeRaw === "dark" || savedModeRaw === "light"
-            ? savedModeRaw
-            : systemMode;
-
         const savedThemeRaw = lsGet("toke_bakes_global_theme_css") || lsGet("toke_bakes_css_theme") || "styles/style.css";
         const savedTheme = fixLegacyThemePath(savedThemeRaw);
+        // First-paint canvas colour: each theme's exact --background, so the
+        // page (and the strip Android exposes when the address bar hides)
+        // matches before the stylesheet arrives. Removed once the theme CSS
+        // is in; style.css's html rule owns it from then on.
+        const THEME_BACKGROUNDS = {
+          "styles/style.css": "#f7ede3",
+          "styles/theme-christmas.css": "#fdfdfd",
+          "styles/theme-valentine.css": "#fff5f7",
+          "styles/theme-ramadan.css": "#f8fafc",
+          "styles/theme-halloween.css": "#fff4ec",
+          "styles/theme-independenceday.css": "#ffffff",
+        };
         const themeVersion = lsGet("toke_bakes_global_theme_updated_at") || lsGet("toke_bakes_theme_last_update") || "";
 
         if (savedThemeRaw !== savedTheme) {
@@ -143,7 +144,6 @@
           lsSet("toke_bakes_global_theme_css", savedTheme);
         }
 
-        document.documentElement.setAttribute("data-theme", savedMode);
         const page = window.location.pathname.split("/").pop() || "";
         const isHomePage = page === "" || page === "index.html" || page === "index";
         if (!isHomePage) {
@@ -152,9 +152,9 @@
         document.documentElement.setAttribute("data-overlay-ready", "0");
         document.documentElement.classList.add("preload-no-transitions");
         try {
-          document.documentElement.style.colorScheme = savedMode;
+          document.documentElement.style.colorScheme = "light";
           document.documentElement.style.backgroundColor =
-            savedMode === "dark" ? "#1a1a1a" : "#ffffff";
+            THEME_BACKGROUNDS[savedTheme] || THEME_BACKGROUNDS["styles/style.css"];
         } catch {}
         let preloadStyle = document.getElementById("theme-preload-style");
         if (!preloadStyle) {
@@ -175,6 +175,7 @@
           () => {
             link.dataset.loaded = "true";
             document.documentElement.classList.remove("theme-loading");
+            document.documentElement.style.removeProperty("background-color");
             document.documentElement.setAttribute("data-overlay-ready", "1");
             requestAnimationFrame(() => {
               document.documentElement.classList.remove("preload-no-transitions");
@@ -188,6 +189,7 @@
           () => {
             link.dataset.loaded = "true";
             document.documentElement.classList.remove("theme-loading");
+            document.documentElement.style.removeProperty("background-color");
             document.documentElement.setAttribute("data-overlay-ready", "1");
             requestAnimationFrame(() => {
               document.documentElement.classList.remove("preload-no-transitions");
@@ -199,6 +201,7 @@
         document.head.appendChild(link);
         setTimeout(() => {
           document.documentElement.classList.remove("theme-loading");
+          document.documentElement.style.removeProperty("background-color");
           document.documentElement.setAttribute("data-overlay-ready", "1");
           document.documentElement.classList.remove("preload-no-transitions");
         }, 4000);
@@ -206,7 +209,7 @@
     </script>
     <link rel="stylesheet" href="styles/product-card.css" />
     <link rel="manifest" href="manifest.json?v=3" />
-    <meta name="theme-color" content="#e67a00" />
+    <meta name="theme-color" content="#033421" />
     <link rel="apple-touch-icon" href="images/icons/icon-192-v3.png" />
     <link rel="icon" href="images/icons/favicon.webp" type="image/webp" />
     <link
@@ -230,8 +233,6 @@
       <symbol id="tb-i-search" viewBox="0 0 512 512"><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352a144 144 0 1 0 0-288 144 144 0 1 0 0 288z"/></symbol>
       <symbol id="tb-i-xmark" viewBox="0 0 384 512"><path d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z"/></symbol>
       <symbol id="tb-i-cart" viewBox="0 0 576 512"><path d="M0 24C0 10.7 10.7 0 24 0H69.5c22 0 41.5 12.8 50.6 32h411c26.3 0 45.5 25 38.6 50.4l-41 152.3c-8.5 31.4-37 53.3-69.5 53.3H170.7l5.4 28.5c2.2 11.3 12.1 19.5 23.6 19.5H488c13.3 0 24 10.7 24 24s-10.7 24-24 24H199.7c-34.6 0-64.3-24.6-70.7-58.5L77.4 54.5c-.7-3.8-4-6.5-7.9-6.5H24C10.7 48 0 37.3 0 24zM128 464a48 48 0 1 1 96 0 48 48 0 1 1 -96 0zm336-48a48 48 0 1 1 0 96 48 48 0 1 1 0-96z"/></symbol>
-      <symbol id="tb-i-sun" viewBox="0 0 512 512"><path d="M361.5 1.2c5 2.1 8.6 6.6 9.6 11.9L391 121l107.9 19.8c5.3 1 9.8 4.6 11.9 9.6s1.5 10.7-1.6 15.2L446.9 256l62.3 90.3c3.1 4.5 3.7 10.2 1.6 15.2s-6.6 8.6-11.9 9.6L391 391 371.1 498.9c-1 5.3-4.6 9.8-9.6 11.9s-10.7 1.5-15.2-1.6L256 446.9l-90.3 62.3c-4.5 3.1-10.2 3.7-15.2 1.6s-8.6-6.6-9.6-11.9L121 391 13.1 371.1c-5.3-1-9.8-4.6-11.9-9.6s-1.5-10.7 1.6-15.2L65.1 256 2.8 165.7c-3.1-4.5-3.7-10.2-1.6-15.2s6.6-8.6 11.9-9.6L121 121 140.9 13.1c1-5.3 4.6-9.8 9.6-11.9s10.7-1.5 15.2 1.6L256 65.1 346.3 2.8c4.5-3.1 10.2-3.7 15.2-1.6zM160 256a96 96 0 1 1 192 0 96 96 0 1 1 -192 0zm224 0a128 128 0 1 0 -256 0 128 128 0 1 0 256 0z"/></symbol>
-      <symbol id="tb-i-moon" viewBox="0 0 384 512"><path d="M223.5 32C100 32 0 132.3 0 256S100 480 223.5 480c60.6 0 115.5-24.2 155.8-63.4c5-4.9 6.3-12.5 3.1-18.7s-10.1-9.7-17-8.5c-9.8 1.7-19.8 2.6-30.1 2.6c-96.9 0-175.5-78.8-175.5-176c0-65.8 36-123.1 89.3-153.3c6.1-3.5 9.2-10.5 7.7-17.3s-7.3-11.9-14.3-12.5c-6.3-.5-12.6-.8-19-.8z"/></symbol>
       <symbol id="tb-i-phone" viewBox="0 0 512 512"><path d="M164.9 24.6c-7.7-18.6-28-28.5-47.4-23.2l-88 24C12.1 30.2 0 46 0 64C0 311.4 200.6 512 448 512c18 0 33.8-12.1 38.6-29.5l24-88c5.3-19.4-4.6-39.7-23.2-47.4l-96-40c-16.3-6.8-35.2-2.1-46.3 11.6L304.7 368C234.3 334.7 177.3 277.7 144 207.3L193.3 167c13.7-11.2 18.4-30 11.6-46.3l-40-96z"/></symbol>
       <symbol id="tb-i-instagram" viewBox="0 0 448 512"><path d="M224.1 141c-63.6 0-114.9 51.3-114.9 114.9s51.3 114.9 114.9 114.9S339 319.5 339 255.9 287.7 141 224.1 141zm0 189.6c-41.1 0-74.7-33.5-74.7-74.7s33.5-74.7 74.7-74.7 74.7 33.5 74.7 74.7-33.6 74.7-74.7 74.7zm146.4-194.3c0 14.9-12 26.8-26.8 26.8-14.9 0-26.8-12-26.8-26.8s12-26.8 26.8-26.8 26.8 12 26.8 26.8zm76.1 27.2c-1.7-35.9-9.9-67.7-36.2-93.9-26.2-26.2-58-34.4-93.9-36.2-37-2.1-147.9-2.1-184.9 0-35.8 1.7-67.6 9.9-93.9 36.1s-34.4 58-36.2 93.9c-2.1 37-2.1 147.9 0 184.9 1.7 35.9 9.9 67.7 36.2 93.9s58 34.4 93.9 36.2c37 2.1 147.9 2.1 184.9 0 35.9-1.7 67.7-9.9 93.9-36.2 26.2-26.2 34.4-58 36.2-93.9 2.1-37 2.1-147.8 0-184.8zM398.8 388c-7.8 19.6-22.9 34.7-42.6 42.6-29.5 11.7-99.5 9-132.1 9s-102.7 2.6-132.1-9c-19.6-7.8-34.7-22.9-42.6-42.6-11.7-29.5-9-99.5-9-132.1s-2.6-102.7 9-132.1c7.8-19.6 22.9-34.7 42.6-42.6 29.5-11.7 99.5-9 132.1-9s102.7-2.6 132.1 9c19.6 7.8 34.7 22.9 42.6 42.6 11.7 29.5 9 99.5 9 132.1s2.7 102.7-9 132.1z"/></symbol>
       <symbol id="tb-i-tiktok" viewBox="0 0 448 512"><path d="M448,209.91a210.06,210.06,0,0,1-122.77-39.25V349.38A162.55,162.55,0,1,1,185,188.31V278.2a74.62,74.62,0,1,0,52.23,71.18V0l88,0a121.18,121.18,0,0,0,1.86,22.17h0A122.18,122.18,0,0,0,381,102.39a121.43,121.43,0,0,0,67,20.14Z"/></symbol>
@@ -318,14 +319,6 @@
             <svg class="tb-icon tb-icon--w1125" aria-hidden="true"><use href="#tb-i-cart"></use></svg>
             <span id="cart-count"></span>
           </a>
-          <button
-            class="theme-toggle"
-            id="themeToggle"
-            aria-label="Toggle theme"
-          >
-            <svg class="tb-icon icon sun" aria-hidden="true"><use href="#tb-i-sun"></use></svg>
-            <svg class="tb-icon tb-icon--w75 icon moon" aria-hidden="true"><use href="#tb-i-moon"></use></svg>
-          </button>
         </nav>
       </div>
     </header>

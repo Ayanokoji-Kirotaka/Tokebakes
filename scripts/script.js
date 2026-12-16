@@ -5381,9 +5381,6 @@ function ensureToastUi() {
         opacity: 0;
         transition: transform 180ms ease, opacity 180ms ease;
       }
-      [data-theme="dark"] .tb-toast {
-        background: color-mix(in srgb, var(--surface, #2a2a2a) 90%, #111);
-      }
       .tb-toast.is-visible {
         transform: translate3d(0, 0, 0);
         opacity: 1;

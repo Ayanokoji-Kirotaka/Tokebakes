@@ -17,19 +17,15 @@ const THEME_STORAGE_KEYS = {
 };
 const ThemeManager = {
   currentTheme: "styles/style.css",
-  currentMode: "light",
   currentLogo: "images/logos/logo.webp",
   lastThemeUpdate: 0,
   lastDbCheck: 0,
   dbCheckInterval: 30000,
-  spaHooksBound: false,
   themeSyncUnsubscribe: null,
   themeLoadingTimer: null,
   themeTransitionActivateTimer: null,
   themeTransitionCleanupTimer: null,
   themeVisibilityBound: false,
-  systemModeMedia: null,
-  systemModeHandler: null,
   themeAutoUpdateBound: false,
   themeActivationInFlight: false,
   initialized: false,
@@ -48,17 +44,8 @@ const ThemeManager = {
     const savedTheme = this.fixLegacyThemePath(
       this.normalizeAssetPath(savedThemeRaw) || "styles/style.css"
     );
-    const savedModeRaw = localStorage.getItem("toke_bakes_theme_mode");
-    if (
-      savedModeRaw &&
-      savedModeRaw !== "light" &&
-      savedModeRaw !== "dark"
-    ) {
-      try {
-        localStorage.removeItem("toke_bakes_theme_mode");
-      } catch {}
-    }
-    const savedMode = this.resolveMode(savedModeRaw);
+    // Dark mode was removed (2026-12-16). Its key, toke_bakes_theme_mode, is
+    // kept (never remove a storage key): nothing reads, writes or clears it.
     if (savedThemeRaw !== savedTheme) {
       localStorage.setItem(THEME_STORAGE_KEYS.legacyCss, savedTheme);
       localStorage.setItem(THEME_STORAGE_KEYS.globalCss, savedTheme);
@@ -70,17 +57,7 @@ const ThemeManager = {
       ) || this.getLogoForTheme(savedTheme);
 
     this.currentTheme = savedTheme;
-    this.currentMode = savedMode;
     this.currentLogo = savedLogo;
-
-    // Apply dark/light mode
-    document.documentElement.setAttribute("data-theme", savedMode);
-    try {
-      document.documentElement.style.colorScheme = savedMode;
-    } catch {}
-
-    // Follow device theme when user hasn't explicitly chosen a mode.
-    this.bindSystemModeListener();
 
     // Apply saved theme WITHOUT modifying the path
     this.applyTheme(savedTheme, false, false, { logoFile: savedLogo });
@@ -91,17 +68,8 @@ const ThemeManager = {
       this.updateAdminUI(savedTheme);
     }
 
-    // Setup dark/light toggle
-    this.setupModeToggle();
-
-    // Initialize footer with saved mode
-    this.updateFooterTheme(savedMode);
-
     // Setup theme auto-update detection
     this.setupThemeAutoUpdate();
-
-    // Keep themed assets (footer/toggle) in sync after SPA DOM swaps
-    this.bindSpaReapplyHooks();
 
     // Sync with database active theme on startup
     this.fetchActiveThemeFromDatabase(true)
@@ -484,9 +452,6 @@ const ThemeManager = {
     // theme. The logo storage keys and currentLogo above are still kept in
     // sync (theme sync contract); nothing draws them.
 
-    // Update footer to match current mode
-    this.updateFooterTheme(this.currentMode);
-
     // Update admin UI
     if (this.isAdminPanel()) {
       this.updateAdminUI(normalizedCssFile);
@@ -741,68 +706,6 @@ const ThemeManager = {
       .replace(/\s+\.(?=[a-z0-9]+($|\?))/gi, ".");
   },
 
-  getSystemMode() {
-    try {
-      if (
-        typeof window !== "undefined" &&
-        window.matchMedia &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches
-      ) {
-        return "dark";
-      }
-    } catch {}
-    return "light";
-  },
-
-  resolveMode(value) {
-    const mode = (value || "").toString().trim().toLowerCase();
-    if (mode === "dark" || mode === "light") {
-      return mode;
-    }
-    return this.getSystemMode();
-  },
-
-  bindSystemModeListener() {
-    if (this.systemModeMedia || this.systemModeHandler) return;
-    if (typeof window === "undefined" || !window.matchMedia) return;
-
-    let media = null;
-    try {
-      media = window.matchMedia("(prefers-color-scheme: dark)");
-    } catch {
-      media = null;
-    }
-    if (!media) return;
-
-    this.systemModeMedia = media;
-    this.systemModeHandler = () => {
-      let stored = null;
-      try {
-        stored = localStorage.getItem("toke_bakes_theme_mode");
-      } catch {}
-      if (stored === "dark" || stored === "light") {
-        return;
-      }
-
-      const next = media.matches ? "dark" : "light";
-      if (next === this.currentMode) return;
-
-      this.currentMode = next;
-      document.documentElement.setAttribute("data-theme", next);
-      try {
-        document.documentElement.style.colorScheme = next;
-      } catch {}
-      this.updateModeToggleUI();
-      this.updateFooterTheme(next);
-    };
-
-    if (typeof media.addEventListener === "function") {
-      media.addEventListener("change", this.systemModeHandler);
-    } else if (typeof media.addListener === "function") {
-      media.addListener(this.systemModeHandler);
-    }
-  },
-
   resolveLogoFile(cssFile, logoFile) {
     const cleanedLogo = this.fixLegacyLogoPath(
       this.normalizeAssetPath(logoFile)
@@ -811,23 +714,6 @@ const ThemeManager = {
       return cleanedLogo;
     }
     return this.getLogoForTheme(cssFile);
-  },
-
-  bindSpaReapplyHooks() {
-    if (this.spaHooksBound) return;
-    this.spaHooksBound = true;
-
-    const reapply = () => {
-      this.updateFooterTheme(this.currentMode);
-      this.setupModeToggle();
-    };
-
-    window.addEventListener("spa:navigated", () => {
-      requestAnimationFrame(reapply);
-    });
-    window.addEventListener("spa:reinitialized", () => {
-      requestAnimationFrame(reapply);
-    });
   },
 
   getThemeRecordName(cssFile) {
@@ -1193,93 +1079,7 @@ const ThemeManager = {
     return this.normalizeThemeRecord(data[0]);
   },
 
-  /* ================== NEW: SPA REINITIALIZATION SUPPORT ================== */
-  // Add this method to your ThemeManager object:
-  setupModeToggle() {
-    const toggle = document.getElementById("themeToggle");
-    if (!toggle) {
-      themeDebugLog(
-        "?? No theme toggle found - will retry on next SPA navigation"
-      );
-      return;
-    }
-
-    // Clone to remove old listeners
-    const newToggle = toggle.cloneNode(true);
-    toggle.parentNode.replaceChild(newToggle, toggle);
-
-    // Get fresh reference
-    const freshToggle = document.getElementById("themeToggle");
-
-    // Set up click handler
-    freshToggle.addEventListener("click", (e) => {
-      e.preventDefault();
-      this.toggleMode();
-    });
-
-    this.updateModeToggleUI();
-    themeDebugLog("? Theme toggle initialized");
-  },
-
   /* ================== OTHER FUNCTIONS ================== */
-  updateFooterTheme(theme) {
-    const footer = document.querySelector(".bakes-footer");
-    if (!footer) {
-      themeDebugLog("?? No .bakes-footer element found");
-      return;
-    }
-
-    if (!theme) {
-      theme = this.currentMode;
-    }
-
-    if (theme === "dark") {
-      footer.classList.remove("light-theme");
-      footer.classList.add("dark-theme");
-    } else {
-      footer.classList.remove("dark-theme");
-      footer.classList.add("light-theme");
-    }
-  },
-
-  toggleMode() {
-    const newMode = this.currentMode === "light" ? "dark" : "light";
-    this.currentMode = newMode;
-
-    // Apply the mode change
-    document.documentElement.setAttribute("data-theme", newMode);
-    try {
-      document.documentElement.style.colorScheme = newMode;
-    } catch {}
-    localStorage.setItem("toke_bakes_theme_mode", newMode);
-
-    // Update UI elements
-    this.updateModeToggleUI();
-    this.updateFooterTheme(newMode);
-
-    themeDebugLog(`?? Mode changed to ${newMode}`);
-
-    return true;
-  },
-
-  updateModeToggleUI() {
-    const toggle = document.getElementById("themeToggle");
-    if (!toggle) return;
-
-    const sun = toggle.querySelector(".sun");
-    const moon = toggle.querySelector(".moon");
-
-    if (this.currentMode === "dark") {
-      if (sun) sun.style.display = "none";
-      if (moon) moon.style.display = "inline-block";
-      toggle.classList.add("dark");
-    } else {
-      if (sun) sun.style.display = "inline-block";
-      if (moon) moon.style.display = "none";
-      toggle.classList.remove("dark");
-    }
-  },
-
   isAdminPanel() {
     return document.querySelector(".theme-card") !== null;
   },
@@ -1423,5 +1223,4 @@ if (document.readyState === "loading") {
 }
 
 themeDebugLog("? Theme Manager FIXED VERSION loaded!");
-
 
