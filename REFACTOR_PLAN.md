@@ -3278,8 +3278,39 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
         cacheFirst. `pruneCache` opens the meta cache once per walk.
       - Same-origin JS/CSS are network-first: `no-cache` revalidation
         (304 when unchanged; Vercel sends `max-age=0, must-revalidate`),
-        8s timeout, then the cached copy, then the precache. Cross-origin
-        scripts/styles stay stale-while-revalidate.
+        then the cached copy, then the precache. Timeouts (owner review):
+        **CSS 2s** (`CSS_NETWORK_TIMEOUT_MS`; render-blocking, and the
+        cached stylesheet renders at once), **JS 8s**
+        (`JS_NETWORK_TIMEOUT_MS`). The timer covers response headers only.
+        The theme-CSS route (`style.css`, `theme-*.css`, network-first
+        since before v58) dropped from 16s to the same 2s and gained the
+        precache fallback. Cross-origin scripts/styles stay
+        stale-while-revalidate.
+    - **Cost measured** (owner asked, before pushing). Throttling HTTP/2
+      server with ETag/304 and gzip, Slow 3G (400ms RTT, 400 kbps
+      shared). Repeat visit with warm worker caches. v57 against v58,
+      4 runs each, medians:
+      - **Requests: unchanged, 10 own JS/CSS to the network in both**
+        (9 x 304, plus `style.css` as a full 200, see below). v57 made the
+        same revalidations in the background. v58 waits for them.
+      - **Added time: about half to one and a half round trips.**
+        product-card.css +0.4s (one RTT, render-blocking). script.js
+        ready at 2.0s (was 0.7s), but the scripts wait for `style.css`
+        either way, so the last own file arrives +0.64s later. DCL
+        +0.18s, load +0.19s. First paint not later (3.1s against 3.4s,
+        noise: it waits on `style.css`, network-first in both). The 2s CSS
+        timeout isn't reached on Slow 3G (product-card.css 304 at 0.95s).
+      - **Found, not changed:** the theme-CSS route fetches with
+        `cache: "no-store"`, so `style.css` is a **full download on every
+        load** for every visitor (about 22 KB gzipped; 1.3s on Slow 3G).
+        It was like that before v58 too. `no-cache` would give a 304 with
+        the same freshness. Owner's call.
+      - Measurement gotchas: Chrome doesn't store responses in its HTTP
+        cache over a certificate error, so `--ignore-certificate-errors`
+        turns every 304 into a 200. Pin the test cert with
+        `--ignore-certificate-errors-spki-list` (needs `--user-data-dir`).
+        Killing headless Chrome loses its disk cache, so warm up and
+        measure in one session.
     - **Fix, toast.** `showNotification` takes an optional
       `{ actionLabel, onAction, duration }`. Toasts with an action stay up
       until dismissed or used. sw-register shows "A new version of the

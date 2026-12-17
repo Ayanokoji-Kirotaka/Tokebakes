@@ -13,6 +13,13 @@ const OFFLINE_FALLBACK_URL = "index.html";
 const PRODUCT_PAGE_FALLBACK_URL = "product.html";
 const SUPABASE_HOST_FRAGMENT = "supabase.co";
 const PRUNE_DEBOUNCE_MS = 15000;
+// Network-first timeouts for the site's own code. CSS is render-blocking: past
+// this the cached stylesheet (which renders at once) beats waiting longer on a
+// slow connection. The timer covers the response headers only (a 304 has no
+// body; a changed file keeps downloading after it), so 2s is only hit when
+// the connection is really bad. JS is deferred and doesn't block rendering.
+const CSS_NETWORK_TIMEOUT_MS = 2000;
+const JS_NETWORK_TIMEOUT_MS = 8000;
 const META_KEY_PREFIX = `${self.location.origin}/__sw_meta__/`;
 
 const CACHE_LIMITS = {
@@ -194,6 +201,10 @@ function isNavigationRequest(request) {
     request.destination === "document" ||
     accept.includes("text/html")
   );
+}
+
+function isCssRequest(request, url) {
+  return request.destination === "style" || url.pathname.endsWith(".css");
 }
 
 function isScriptOrStyleRequest(request, url) {
@@ -746,10 +757,12 @@ async function routeRequest(request, event) {
       request,
       {
         cacheName: CACHE_NAMES.assets,
-        timeoutMs: 16000,
+        // Was 16s: render-blocking, same reasoning as CSS_NETWORK_TIMEOUT_MS.
+        timeoutMs: CSS_NETWORK_TIMEOUT_MS,
         fetchOptions: { cache: "no-store" },
         allowOpaque: false,
         allowCacheBustFallback: true,
+        precacheFallback: true,
       },
       event
     );
@@ -781,7 +794,9 @@ async function routeRequest(request, event) {
       request,
       {
         cacheName: CACHE_NAMES.assets,
-        timeoutMs: 8000,
+        timeoutMs: isCssRequest(request, url)
+          ? CSS_NETWORK_TIMEOUT_MS
+          : JS_NETWORK_TIMEOUT_MS,
         fetchOptions: { cache: "no-cache" },
         allowOpaque: false,
         precacheFallback: true,
