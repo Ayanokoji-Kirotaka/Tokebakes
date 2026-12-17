@@ -6,7 +6,20 @@ const CAROUSEL_READY_TIMEOUT_MS = 450;
 const CAROUSEL_FETCH_TIMEOUT_MS = 12000;
 const CAROUSEL_CACHE_VERSION = 2;
 const CAROUSEL_CACHE_VERSION_KEY = "hero_carousel_cache_version";
-const CAROUSEL_FALLBACK_IMAGE = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+// Slide image placeholder (A-2c): the same generated treatment the product
+// cards use for a missing image (PUBLIC_IMAGE_PLACEHOLDERS in script.js:
+// peach rect, grey Arial label), at hero proportions. Nothing downloaded,
+// and it reads as provisional. Used for a slide with no image, an image the
+// site doesn't have, or one that fails to load. Placeholder until the
+// owner's photographs exist (REFACTOR_PLAN, A-2c).
+const CAROUSEL_PLACEHOLDER_IMAGE =
+  "data:image/svg+xml;charset=utf-8," +
+  encodeURIComponent(
+    '<svg width="1600" height="900" xmlns="http://www.w3.org/2000/svg">' +
+      '<rect width="100%" height="100%" fill="#ffe5cc"/>' +
+      '<text x="50%" y="50%" font-family="Arial" font-size="48" fill="#333" text-anchor="middle" dy=".3em">Hero image</text>' +
+      "</svg>"
+  );
 const CAROUSEL_LAST_UPDATE_KEY = "toke_bakes_last_update";
 const CAROUSEL_LAST_PAYLOAD_KEY = "toke_bakes_last_update_payload";
 const CAROUSEL_DB_LAST_UPDATED_KEY = "toke_bakes_db_last_updated";
@@ -159,6 +172,12 @@ const normalizeCarouselAsset = (value) => {
   }
   return appendCarouselAssetVersion(normalized);
 };
+
+// A slide keeps its place even without a usable image: it shows the
+// placeholder instead of being dropped (before A-2c, every live slide was
+// dropped because none of their images exist, so the hero had no slides).
+const resolveCarouselSlideImage = (value) =>
+  normalizeCarouselAsset(value) || CAROUSEL_PLACEHOLDER_IMAGE;
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = CAROUSEL_FETCH_TIMEOUT_MS) {
   if (typeof AbortController === "undefined") {
@@ -691,14 +710,11 @@ class HeroCarousel {
           const cachedSlides = Array.isArray(parsed?.data)
             ? parsed.data
                 .filter(
-                  (item) =>
-                    item &&
-                    normalizeCarouselAsset(item.image) &&
-                    isCarouselSlideActive(item.is_active)
+                  (item) => item && isCarouselSlideActive(item.is_active)
                 )
                 .map((item) => ({
                   ...item,
-                  image: normalizeCarouselAsset(item.image),
+                  image: resolveCarouselSlideImage(item.image),
                   alt:
                     (item.alt && String(item.alt).trim()) ||
                     (item.title && String(item.title).trim()) ||
@@ -789,15 +805,10 @@ class HeroCarousel {
       }
       const slides = Array.isArray(data)
         ? data
-            .filter(
-              (item) =>
-                item &&
-                normalizeCarouselAsset(item.image) &&
-                isCarouselSlideActive(item.is_active)
-            )
+            .filter((item) => item && isCarouselSlideActive(item.is_active))
             .map((item) => ({
               ...item,
-              image: normalizeCarouselAsset(item.image),
+              image: resolveCarouselSlideImage(item.image),
               alt:
                 (item.alt && String(item.alt).trim()) ||
                 (item.title && String(item.title).trim()) ||
@@ -953,17 +964,24 @@ class HeroCarousel {
       const width = Number(slide?.width) > 0 ? Math.round(Number(slide.width)) : 1920;
       const height = Number(slide?.height) > 0 ? Math.round(Number(slide.height)) : 1080;
 
-      slideEl.innerHTML = `
-        <img src="${slide.image}"
-             alt="${slide.alt || "Toke Bakes"}"
-             class="slide-image"
-             loading="${loading}"
-             decoding="async"
-             fetchpriority="${fetchPriority}"
-             width="${width}"
-             height="${height}"
-             onerror="this.onerror=null; this.src='${CAROUSEL_FALLBACK_IMAGE}';">
-      `;
+      // createElement, not innerHTML: image and alt are database values.
+      const img = document.createElement("img");
+      img.className = "slide-image";
+      img.alt = slide.alt || "Toke Bakes";
+      img.loading = loading;
+      img.decoding = "async";
+      img.setAttribute("fetchpriority", fetchPriority);
+      img.width = width;
+      img.height = height;
+      // Not once: the ready check below may set the src again. No loop, since
+      // the placeholder itself never errors and is left alone.
+      img.addEventListener("error", () => {
+        if (img.getAttribute("src") !== CAROUSEL_PLACEHOLDER_IMAGE) {
+          img.src = CAROUSEL_PLACEHOLDER_IMAGE;
+        }
+      });
+      img.src = slide.image || CAROUSEL_PLACEHOLDER_IMAGE;
+      slideEl.appendChild(img);
 
       if (isActive) {
         slideEl.setAttribute("aria-current", "true");

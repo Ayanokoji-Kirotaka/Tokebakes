@@ -4033,6 +4033,61 @@ window.TBStorefront = (function createStorefront() {
     true,
   );
 
+  // Hero slide CTA (A-2c): a[data-storefront-link] is the hero's first
+  // button, whose href carousel.js sets from the active slide. A home-page
+  // ?category= or ?view= URL is applied in place and the grid scrolled into
+  // view, like the "See deals" link above: a full SPA swap would land back
+  // on the hero with the filtered grid off-screen. Any other href
+  // (#catalogue with no slides, another page) behaves normally.
+  document.addEventListener(
+    "click",
+    (event) => {
+      const link = event.target.closest?.("a[data-storefront-link]");
+      if (!link || !isStorefrontPage() || !hasData()) return;
+      if (
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return; // new tab / window: let the browser handle it
+      }
+      let url;
+      try {
+        url = new URL(link.href, window.location.href);
+      } catch {
+        return;
+      }
+      if (url.origin !== window.location.origin) return;
+      const page = url.pathname.split("/").pop();
+      if (page !== "" && page !== "index.html" && page !== "index") return;
+      const wantsDeals = fold(url.searchParams.get("view")) === VIEW_SPECIALS;
+      const category = fold(url.searchParams.get("category"));
+      if (!wantsDeals && !category) return;
+      event.preventDefault();
+      event.stopPropagation();
+      // A fresh browse: any search in the header goes.
+      if (wantsDeals) {
+        enterDealsView({ query: "", reveal: true });
+        return;
+      }
+      flushNoResultsLog();
+      resetFilters();
+      state.scrolledForQuery = false;
+      state.category = state.categories.some((c) => c.key === category)
+        ? category
+        : ALL;
+      clearHeaderInput();
+      syncChipPressedState();
+      render();
+      writeUrl("push");
+      scheduleNoResultsLog();
+      revealCatalogue();
+    },
+    true,
+  );
+
   function clearHeaderInput() {
     const input = getHeaderInput();
     if (input) {

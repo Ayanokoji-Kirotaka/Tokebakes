@@ -428,7 +428,10 @@
 
     <main id="main-content">
       <section class="hero">
-        <div class="hero-carousel">
+        <!-- data-sync-hero-content (A-2c): carousel.js puts each slide's title,
+             subtitle and CTA (text + link) into .hero-content below. The
+             static copy is the fallback when there are no slides. -->
+        <div class="hero-carousel" data-sync-hero-content="true">
           <div class="carousel-track"></div>
           <div class="carousel-overlay"></div>
           <div class="carousel-dots"></div>
@@ -438,15 +441,19 @@
         <div class="hero-inner hero-content">
           <div class="hero-copy">
             <h2>The cake everyone photographs, the flavour everyone remembers.</h2>
-            <!-- Interim copy (REFACTOR_PLAN, Visual Pass COPY). .lead is the
-                 element carousel.js fills from hero_carousel.subtitle once
-                 data-sync-hero-content is turned on (Visual A). -->
+            <!-- Fallback copy (REFACTOR_PLAN, Visual Pass COPY), shown when
+                 there are no slides. With slides, carousel.js swaps in each
+                 slide's title (h2), subtitle (.lead) and CTA (first .btn). The
+                 live slide text is placeholder too, pending the owner (A-2c). -->
             <p class="lead">
               Custom cakes and everyday pastries, baked to order. Browse below, or
               message us on WhatsApp.
             </p>
             <div class="hero-actions">
-              <a class="btn" href="#catalogue">Shop now</a>
+              <!-- data-storefront-link: when a slide points this at a home
+                   ?category= / ?view= URL, script.js filters the grid in
+                   place and scrolls to it, instead of re-swapping the page. -->
+              <a class="btn" href="#catalogue" data-storefront-link>Shop now</a>
               <a class="btn btn-secondary" href="index.html?view=specials" data-storefront-view="specials">See deals</a>
             </div>
           </div>

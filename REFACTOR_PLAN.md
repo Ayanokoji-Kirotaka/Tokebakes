@@ -44,7 +44,7 @@ than pages.
 | V-A1 | Deep-green header band on all 5 pages, white logo/roundel only, search icon overlay, per-theme logo swap removed, seasonal logos out of precache, header cart badge white/deep-green (SW v50) | **Done**, commit ba9a7b0 (SW v50). **Amendment** (search collapsed on phones only, inline field from 769px, SW v51): **Done**, commit af60a89, re-verified 2026-12-15. See V-A1 below |
 | V-A2a | Header state plumbing: `html[data-page-header]` hero/band, static on each page's `<html>` tag, set by spa-manager in the swap step, header transitions off during the swap. No visual change (SW v52) | **Done**, commit af60a89 (SW v52, with the A-1 amendment v51), re-verified 2026-12-15. See V-A2a below |
 | V-A2b | Home: transparent header over hero + hero wash + hero logo removed + search legible over a photo + slim sticky bar, one piece; hero h2/lead/secondary button recoloured; header 80/64px and logo 60/44px on all 5 pages (owner amendments) | Built; revised after owner review 2 (theme contrast fixes, SPA scroll-to-top fix, cached scroll threshold) and review 3 (one-line phone lockup folded in). **Committed locally, not pushed; awaiting owner review/push** (SW v53). Tested with stand-in images. See V-A2b below |
-| V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Not started. **Blocked on the owner: live slides are dummy data** (see "Visual A-2 split") |
+| V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Built (owner unblocked it 2026-12-17: mechanics, not looks). **Committed locally, awaiting owner review/push** (SW v56). Owner runs supabase-a2c-hero-cta.sql **before** pushing. **Slide images and copy are placeholders** pending the owner. See V-A2c below |
 | V-A3 | Fact band restyle (weight, not containment) | Not started |
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
@@ -147,6 +147,66 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### V-A2c. Visual A-2c: what was built (committed locally, awaiting owner review/push, SW v56)
+Owner, 2026-12-17: unblock A-2c to test the mechanics, not the looks. No
+photography sourced.
+- **PLACEHOLDERS, pending the owner (log):**
+  - **Slide imagery:** every live slide image (`/images/hero/hero-*.jpg`)
+    points at a file that doesn't exist. Each slide shows a generated
+    placeholder instead: the same treatment the product cards use for a
+    missing image (peach `#ffe5cc` rect, grey Arial label "Hero image",
+    as a data-URI SVG). Nothing downloaded, nothing to licence, obviously
+    provisional. Replaced by the owner's photographs (Blocked on the
+    owner, item 1).
+  - **Slide copy:** the titles, subtitles and CTA labels are the original
+    dummy rows ("Freshly Baked Daily", "Sweet & Cozy", "Party Ready",
+    "Shop Now", "Order Today"), plus "Shop pastries" from the SQL below.
+    Replaced by the owner's own text in the admin Carousel tab.
+- **carousel.js:**
+  - Slides are no longer dropped when their image is missing or unknown;
+    `resolveCarouselSlideImage` gives them `CAROUSEL_PLACEHOLDER_IMAGE`
+    (both the cache and network loaders). Before this, every live slide was
+    dropped, so the live hero had no slides at all.
+  - The slide `<img>` is built with createElement (it was innerHTML with
+    the database image URL and alt). A load error swaps in the placeholder
+    (was a 1px transparent GIF); `CAROUSEL_FALLBACK_IMAGE` is gone.
+- **index.html:** `.hero-carousel` has `data-sync-hero-content="true"`, so
+  each slide's title, subtitle and CTA text + link replace the hero copy.
+  The static copy stays as the no-slides fallback. The first hero button
+  ("Shop now", `#catalogue` by default) carries `data-storefront-link`.
+- **script.js (TBStorefront):** a capture-phase click handler for
+  `a[data-storefront-link]`. When the href is a home-page `?category=` or
+  `?view=specials` URL (both tested) it filters the grid in place (pushState, search
+  cleared, chip pressed) and calls `revealCatalogue`, like the "See deals"
+  link. Without it, the SPA would re-swap the page and land back on the
+  hero with the filtered grid off-screen. Any other href behaves normally.
+- **CTA targets (data, owner-run SQL `supabase-a2c-hero-cta.sql`):** the
+  3 dummy rows pointed at `/menu.html`, `/specials.html` (both retired in
+  8b) and `/order.html` (a dead end on an empty cart). Now:
+  slide 0 "Shop Now" → `index.html?category=cakes`; slide 1 →
+  `index.html?category=pastries` with the label changed from "View
+  Specials" to "Shop pastries" (8b removed "Specials" from the storefront;
+  a deals CTA would sit beside the hero's own "See deals" button, two
+  buttons to one place; the slide copy is about coffee breaks); slide 2
+  "Order Today" → `index.html?category=desserts`. Live data checked
+  read-only on 2026-12-17: cakes 2, pastries 3, desserts 1, so none is
+  empty. Guarded UPDATEs (id + old link), safe to re-run; the
+  existing `trg_hero_carousel_update_signal` trigger syncs open pages.
+  **Run it before pushing:** the live code shows no slides, so nobody sees
+  the change early.
+- **Verified** (headless, mock mirroring the live categories, discounts
+  and post-SQL slides; 390 and 1280): 3 slides, all on the placeholder,
+  no request for `/images/hero/*`; per-slide title, subtitle, CTA text and
+  href. Each CTA click is handled in place (DOM marker survives, no page
+  swap): Cakes chip pressed, 2 products; Pastries, 3; Desserts, 1; no
+  empty state. A slide pointed at `?view=specials` was tested too: Deals
+  heading, 4 deals. With smooth scrolling off, desktop scrolls
+  the catalogue to just under the slim bar; on phones the catalogue is
+  already in view. Cold loads of the three URLs give the same views. No
+  console errors.
+- **If the owner empties a category** a slide points at, that CTA lands on
+  "All" (an unknown category falls back). Re-point the slide in the admin.
 
 ### Dark mode removed (outside the phases, owner 2026-12-16, SW v55)
 Light only, storefront and admin. Owner answers: admin panel included;
@@ -2328,8 +2388,9 @@ style.css and a new sticky component, with a large test matrix.
   prior ask.
 
 *A-2c content blocker (read 2026-12-15, live `hero_carousel`, 3 active
-slides, all last updated 2026-12-07). The owner must update them in the
-admin before A-2c ships.* They are still the original dummy data:
+slides, all last updated 2026-12-07).* **Unblocked 2026-12-17 (owner):
+A-2c ships with placeholder images and copy and repointed CTAs; see V-A2c.**
+The table below is the data as it was:
 
 | order | title | subtitle | cta_text | cta_link | image |
 |---|---|---|---|---|---|
@@ -3163,9 +3224,10 @@ together so it stays visible.
    only after Phase 8 lands** (owner, 2026-12-13), so no real specials
    rows ever need migrating. Chips,
    search ranking and related products are all driven by this data.
-   **Hero slides block A-2c** (2026-12-15): the live `hero_carousel` rows
-   are dummy data, one with a "View Specials" CTA. See "A-2c content
-   blocker" in the Visual Pass.
+   **Hero slides** (2026-12-15): the live `hero_carousel` rows are dummy
+   data. A-2c no longer waits on them (owner, 2026-12-17): it ships with
+   placeholder images and copy (V-A2c). The owner's photographs and slide
+   text replace them in the admin Carousel tab.
    **Catalogue-entry checklist** for every row the owner adds: category,
    tags, and on every featured row a `menu_item_id` (the "Linked Menu Item"
    field in the admin featured form). Since Phase 7 a featured row without it
