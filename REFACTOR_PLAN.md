@@ -3252,6 +3252,59 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       index.html with no skeletons; `renderFeaturedItems` unhides it. With
       featured items and no cache (first visit), the row now pops in
       above the catalogue instead of holding skeletons.
+12. ~~Updates never arrive: "Update available" toast, refresh still serves
+    the previous build (owner, live, 2026-12-17).~~ **Fixed, SW v58,
+    committed locally.**
+    - **Not missing skipWaiting/claim.** The worker already had both:
+      `skipWaiting()` in install and `clients.claim()` in activate.
+    - **Cause 1, activation blocked.** `skipWaiting()` only activates the
+      new worker once the old one has **no pending events**, and anything
+      under `event.waitUntil()` counts. Every cached response ran a full
+      `pruneCache()` under waitUntil, so loading one image meant walking
+      up to 280 image-cache entries. Reproduced headless: returning
+      visitor with 250 cached images, deploy, the page loads 30 images,
+      and the new worker is **still `waiting` 70s after the page went
+      quiet**. A reload in that window adds a fresh batch, so on a busy
+      phone it never activates.
+    - **Cause 2, old JS on fresh HTML.** Same-origin JS/CSS were
+      stale-while-revalidate, but pages are network-first. Every first
+      load after a deploy got the new HTML with the previous scripts. The
+      fresh copy only came on a later load, if the background write had
+      landed (and those writes queued behind cause 1).
+    - **Fix, service-worker.js:**
+      - Pruning never holds a fetch event. `maybeSchedulePrune`: at most
+        one per cache every 15s, never two at once, no waitUntil. It is
+        used in place of the per-response `pruneCache` in networkFirst and
+        cacheFirst. `pruneCache` opens the meta cache once per walk.
+      - Same-origin JS/CSS are network-first: `no-cache` revalidation
+        (304 when unchanged; Vercel sends `max-age=0, must-revalidate`),
+        8s timeout, then the cached copy, then the precache. Cross-origin
+        scripts/styles stay stale-while-revalidate.
+    - **Fix, toast.** `showNotification` takes an optional
+      `{ actionLabel, onAction, duration }`. Toasts with an action stay up
+      until dismissed or used. sw-register shows "A new version of the
+      site is ready." with **Refresh** (one per page). It appears when a
+      new worker takes control, or when one has been waiting for 4s.
+      Refresh posts `SKIP_WAITING` to a waiting worker, waits for
+      `controllerchange` (at most 10s), then reloads. With no waiting
+      worker it reloads straight away. There's still no automatic reload,
+      so a half-filled order form isn't lost.
+    - **Rollout caveat.** Visitors still controlled by v57 or older have the
+      old prune behaviour until v58 activates, which happens once their
+      tab has been quiet for a while. From v58 on, an update activates in
+      about 1s.
+    - **Verified** (headless, real worker updates against a local copy of
+      the site):
+      - The same 250-image, 30-image test from v58 to v59: activated
+        about 1s after the images finished (was more than 70s).
+      - The very first load after a deploy runs the new carousel.js.
+      - Toast with Refresh, still up after 11s; Refresh reloads.
+      - Old worker kept busy on purpose: toast appears while the update is
+        waiting; Refresh reloads after the 10s limit.
+      - Offline reload: scripts and CSS from cache, 7 cards render.
+      - Test-harness gotcha: posting messages to the active worker (e.g.
+        GET_SW_STATUS) is itself a pending event and blocks activation.
+        Read states from the registration instead.
 
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed

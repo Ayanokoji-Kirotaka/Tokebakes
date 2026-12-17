@@ -53,6 +53,52 @@
     } catch {}
   };
 
+  // Update toast (v58): one per page, with a Refresh button that does the
+  // work instead of only asking for a reload. Shown when a new worker takes
+  // control (this page still runs the old code) or when one is installed but
+  // still waiting. Refresh: hand control to the waiting worker (SKIP_WAITING),
+  // wait for controllerchange (at most WAIT_FOR_CONTROL_MS), then reload. No
+  // automatic reload: that would drop a half-filled form or the cart popup.
+  const WAIT_FOR_CONTROL_MS = 10000;
+  const WAITING_NOTICE_DELAY_MS = 4000;
+  let updateToastShown = false;
+  let reloading = false;
+
+  const reloadOnce = () => {
+    if (reloading) return;
+    reloading = true;
+    window.location.reload();
+  };
+
+  const applyUpdateAndReload = () => {
+    const waiting = registrationRef && registrationRef.waiting;
+    if (!waiting) {
+      reloadOnce();
+      return;
+    }
+    navigator.serviceWorker.addEventListener("controllerchange", reloadOnce, {
+      once: true,
+    });
+    promptWorkerActivation(waiting);
+    setTimeout(reloadOnce, WAIT_FOR_CONTROL_MS);
+  };
+
+  const showUpdateToast = () => {
+    if (updateToastShown) return;
+    updateToastShown = true;
+    const message = "A new version of the site is ready.";
+    try {
+      if (typeof window.showNotification === "function") {
+        window.showNotification(message, "info", {
+          actionLabel: "Refresh",
+          onAction: applyUpdateAndReload,
+        });
+      } else {
+        console.info(message);
+      }
+    } catch {}
+  };
+
   const handleControllerChange = () => {
     const now = Date.now();
     const wasControlling = Boolean(swStatus.controlling);
@@ -61,19 +107,25 @@
       lastControllerChangeAt: now,
     });
 
-    // Avoid forced reloads (they feel random on desktop). Instead, nudge users
-    // to refresh when convenient after an update takes control.
+    // First install (no previous controller) is not an update: no toast.
     if (wasControlling && !controllerChangeNotified) {
       controllerChangeNotified = true;
-      const message = "Update available — refresh to get the latest version.";
-      try {
-        if (typeof window.showNotification === "function") {
-          window.showNotification(message, "info");
-        } else {
-          console.info(message);
-        }
-      } catch {}
+      showUpdateToast();
     }
+  };
+
+  // A worker that is installed but still waiting after a few seconds (the old
+  // one is busy): offer the update rather than stay silent.
+  const noticeIfStillWaiting = (worker) => {
+    setTimeout(() => {
+      if (
+        registrationRef &&
+        registrationRef.waiting === worker &&
+        navigator.serviceWorker.controller
+      ) {
+        showUpdateToast();
+      }
+    }, WAITING_NOTICE_DELAY_MS);
   };
 
   navigator.serviceWorker.addEventListener("controllerchange", handleControllerChange);
@@ -111,6 +163,7 @@
 
     if (registration.waiting) {
       promptWorkerActivation(registration.waiting);
+      noticeIfStillWaiting(registration.waiting);
     }
 
     registration.addEventListener("updatefound", () => {
@@ -128,6 +181,7 @@
           } catch {}
           updateSwStatus({ lastUpdateDetectedAt: now });
           promptWorkerActivation(installing);
+          noticeIfStillWaiting(installing);
         }
       });
     });

@@ -1,4 +1,4 @@
-const SW_VERSION = "v57";
+const SW_VERSION = "v58";
 const CACHE_PREFIX = "toke-bakes";
 const CACHE_NAMES = {
   precache: `${CACHE_PREFIX}-precache-${SW_VERSION}`,
@@ -428,16 +428,26 @@ function buildSupabaseFallbackResponse(requestUrl) {
   );
 }
 
-function maybeSchedulePrune(cacheName, event) {
+// Cache pruning is housekeeping, so it must never hold a fetch event open.
+// skipWaiting() only activates a new worker once the old one has no pending
+// events, and event.waitUntil() counts. Before v58 every cached response ran
+// a full pruneCache() under waitUntil: one image load meant one walk over up
+// to 280 entries. A page's images then kept the old worker busy for over a
+// minute, the update stayed "waiting" across reloads, and the cache writes
+// queued behind it served the previous build. Now: at most one prune per
+// cache every PRUNE_DEBOUNCE_MS, never two at once, and not under waitUntil
+// (if the worker stops mid-prune, the next one finishes the job).
+const pruneInFlight = new Set();
+function maybeSchedulePrune(cacheName) {
+  if (!CACHE_LIMITS[cacheName] || pruneInFlight.has(cacheName)) return;
   const now = Date.now();
   const last = lastPruneAt.get(cacheName) || 0;
   if (now - last < PRUNE_DEBOUNCE_MS) return;
   lastPruneAt.set(cacheName, now);
-
-  const task = pruneCache(cacheName).catch(() => {});
-  if (event) {
-    event.waitUntil(task);
-  }
+  pruneInFlight.add(cacheName);
+  pruneCache(cacheName)
+    .catch(() => {})
+    .finally(() => pruneInFlight.delete(cacheName));
 }
 
 async function pruneCache(cacheName) {
@@ -445,12 +455,20 @@ async function pruneCache(cacheName) {
   if (!limits) return;
 
   const cache = await caches.open(cacheName);
+  const metaCache = await caches.open(CACHE_NAMES.meta);
   const requests = await cache.keys();
   const now = Date.now();
   const entries = [];
 
   for (const request of requests) {
-    const timestamp = await getCacheTimestamp(cacheName, request.url);
+    // One meta cache handle for the whole walk (getCacheTimestamp opens it
+    // per call).
+    const metaResponse = await metaCache.match(
+      buildMetaKey(cacheName, request.url)
+    );
+    const metaValue = metaResponse ? Number(await metaResponse.text()) : 0;
+    const timestamp =
+      Number.isFinite(metaValue) && metaValue > 0 ? metaValue : 0;
     if (limits.maxAgeMs && timestamp && now - timestamp > limits.maxAgeMs) {
       await cache.delete(request);
       await deleteCacheTimestamp(cacheName, request.url);
@@ -522,6 +540,7 @@ async function networkFirst(request, options = {}, event) {
     errorResponseFactory = null,
     cacheWrites = true,
     preloadResponse = false,
+    precacheFallback = false,
   } = options;
 
   try {
@@ -530,7 +549,7 @@ async function networkFirst(request, options = {}, event) {
       if (preloaded) {
         if (cacheWrites && isCacheableResponse(preloaded, allowOpaque)) {
           const writeTask = cachePut(cacheName, request, preloaded.clone())
-            .then(() => pruneCache(cacheName))
+            .then(() => maybeSchedulePrune(cacheName))
             .catch(() => {});
           if (event) {
             event.waitUntil(writeTask);
@@ -546,7 +565,7 @@ async function networkFirst(request, options = {}, event) {
 
     if (cacheWrites && isCacheableResponse(networkResponse, allowOpaque)) {
       const writeTask = cachePut(cacheName, request, networkResponse.clone())
-        .then(() => pruneCache(cacheName))
+        .then(() => maybeSchedulePrune(cacheName))
         .catch(() => {});
       if (event) {
         event.waitUntil(writeTask);
@@ -561,6 +580,12 @@ async function networkFirst(request, options = {}, event) {
       allowCacheBustFallback
     );
     if (cached) return cached;
+
+    if (precacheFallback) {
+      const precache = await caches.open(CACHE_NAMES.precache);
+      const precached = await precache.match(request, { ignoreSearch: false });
+      if (precached) return precached;
+    }
 
     if (fallbackUrl) {
       const fallback = await caches.match(fallbackUrl);
@@ -592,7 +617,7 @@ async function staleWhileRevalidate(request, options = {}, event) {
     .then(async (networkResponse) => {
       if (isCacheableResponse(networkResponse, allowOpaque)) {
         await cachePut(cacheName, request, networkResponse.clone());
-        maybeSchedulePrune(cacheName, event);
+        maybeSchedulePrune(cacheName);
       }
       return networkResponse;
     })
@@ -644,7 +669,7 @@ async function cacheFirst(request, options = {}, event) {
       .then(async (networkResponse) => {
         if (isCacheableResponse(networkResponse, allowOpaque)) {
           await cachePut(cacheName, request, networkResponse.clone());
-          maybeSchedulePrune(cacheName, event);
+          maybeSchedulePrune(cacheName);
         }
       })
       .catch(() => {});
@@ -659,7 +684,7 @@ async function cacheFirst(request, options = {}, event) {
     const networkResponse = await dedupedFetch(request, fetchOptions, timeoutMs);
     if (isCacheableResponse(networkResponse, allowOpaque)) {
       const writeTask = cachePut(cacheName, request, networkResponse.clone())
-        .then(() => pruneCache(cacheName))
+        .then(() => maybeSchedulePrune(cacheName))
         .catch(() => {});
       if (event) {
         event.waitUntil(writeTask);
@@ -744,7 +769,29 @@ async function routeRequest(request, event) {
     );
   }
 
+  if (isScriptOrStyleRequest(request, url) && url.origin === self.location.origin) {
+    // The site's own JS/CSS: network-first (v58), like pages, theme CSS and
+    // the admin assets. Stale-while-revalidate served every first load after
+    // a deploy the previous build beside the fresh (network-first) HTML, and
+    // the fresh copy only arrived if the background write landed before the
+    // next load. Online, this is a revalidation per file (304 when nothing
+    // changed; the host sends max-age=0, must-revalidate). Offline or past
+    // the timeout: the cached copy, then the precache.
+    return networkFirst(
+      request,
+      {
+        cacheName: CACHE_NAMES.assets,
+        timeoutMs: 8000,
+        fetchOptions: { cache: "no-cache" },
+        allowOpaque: false,
+        precacheFallback: true,
+      },
+      event
+    );
+  }
+
   if (isScriptOrStyleRequest(request, url)) {
+    // Cross-origin scripts/styles (versioned CDN URLs) keep SWR.
     return staleWhileRevalidate(
       request,
       {

@@ -5470,6 +5470,24 @@ function ensureToastUi() {
         background: color-mix(in srgb, var(--tb-toast-accent) 10%, transparent);
         color: var(--text, #222);
       }
+      .tb-toast.has-action {
+        grid-template-columns: auto 1fr auto auto;
+      }
+      .tb-toast-action {
+        border: none;
+        border-radius: 999px;
+        padding: 0.38rem 0.85rem;
+        font: inherit;
+        font-size: 0.82rem;
+        font-weight: 600;
+        cursor: pointer;
+        background: var(--brand-deep);
+        color: var(--on-brand-deep);
+      }
+      .tb-toast-action:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: 2px;
+      }
       .tb-toast-success { --tb-toast-accent: #2fa66a; }
       .tb-toast-error { --tb-toast-accent: #d84343; }
       .tb-toast-info { --tb-toast-accent: #2f7ae0; }
@@ -5504,7 +5522,10 @@ function ensureToastUi() {
   return wrap;
 }
 
-function showNotification(message, type = "success") {
+// options (optional): { actionLabel, onAction, duration }. An action adds a
+// button after the message (used by the service worker update toast) and,
+// unless duration says otherwise, keeps the toast up until dismissed or used.
+function showNotification(message, type = "success", options = null) {
   const wrap = ensureToastUi();
   const normalizedType = ["success", "error", "info", "warning"].includes(type)
     ? type
@@ -5523,6 +5544,22 @@ function showNotification(message, type = "success") {
     <div class="tb-toast-body">${escapeHtml(toSafeString(message, "Action completed."))}</div>
     <button type="button" class="tb-toast-close" aria-label="Dismiss notification">x</button>
   `;
+  const actionLabel = options && toSafeString(options.actionLabel, "");
+  const onAction = options && options.onAction;
+  if (actionLabel && typeof onAction === "function") {
+    const actionBtn = document.createElement("button");
+    actionBtn.type = "button";
+    actionBtn.className = "tb-toast-action";
+    actionBtn.textContent = actionLabel;
+    actionBtn.addEventListener("click", () => {
+      actionBtn.disabled = true;
+      try {
+        onAction();
+      } catch {}
+    });
+    toast.classList.add("has-action");
+    toast.insertBefore(actionBtn, toast.querySelector(".tb-toast-close"));
+  }
   wrap.appendChild(toast);
 
   const dismiss = () => {
@@ -5546,7 +5583,14 @@ function showNotification(message, type = "success") {
     warning: 3600,
     error: 4600,
   };
-  setTimeout(dismiss, timeoutByType[normalizedType] || 3000);
+  const hasAction = toast.classList.contains("has-action");
+  const duration =
+    options && Number(options.duration) > 0
+      ? Number(options.duration)
+      : hasAction
+        ? 0
+        : timeoutByType[normalizedType] || 3000;
+  if (duration > 0) setTimeout(dismiss, duration);
 }
 
 /* ================== BULLETPROOF NAV HIGHLIGHT ================== */
