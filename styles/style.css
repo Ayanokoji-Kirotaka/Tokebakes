@@ -553,6 +553,29 @@ header {
   gap: 14px;
 }
 
+/* "Placeholder image" note (A-2c): shown by carousel.js only while the active
+   slide is the generated placeholder, until the owner's photographs arrive.
+   Small, quiet, in a corner the hero copy and side cards don't use. Above
+   the hero wash (z-index 4), below the dots (7). */
+.carousel-placeholder-note {
+  position: absolute;
+  right: 1rem;
+  bottom: 0.75rem;
+  z-index: 6;
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  color: color-mix(in srgb, var(--on-brand-deep) 70%, transparent);
+  pointer-events: none;
+  user-select: none;
+}
+
+.carousel-placeholder-note[hidden] {
+  display: none;
+}
+
 .carousel-dot {
   width: 10px;
   height: 10px;
@@ -3262,6 +3285,12 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   .hero .carousel-dots {
     bottom: 8px;
     gap: 10px;
+  }
+
+  .carousel-placeholder-note {
+    right: 0.75rem;
+    bottom: 10px;
+    font-size: 0.68rem;
   }
 }
 

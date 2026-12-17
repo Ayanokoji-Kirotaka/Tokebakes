@@ -6,18 +6,20 @@ const CAROUSEL_READY_TIMEOUT_MS = 450;
 const CAROUSEL_FETCH_TIMEOUT_MS = 12000;
 const CAROUSEL_CACHE_VERSION = 2;
 const CAROUSEL_CACHE_VERSION_KEY = "hero_carousel_cache_version";
-// Slide image placeholder (A-2c): the same generated treatment the product
-// cards use for a missing image (PUBLIC_IMAGE_PLACEHOLDERS in script.js:
-// peach rect, grey Arial label), at hero proportions. Nothing downloaded,
-// and it reads as provisional. Used for a slide with no image, an image the
-// site doesn't have, or one that fails to load. Placeholder until the
-// owner's photographs exist (REFACTOR_PLAN, A-2c).
+// Slide image placeholder (A-2c): the product cards' generated
+// missing-image treatment (PUBLIC_IMAGE_PLACEHOLDERS in script.js: a peach
+// #ffe5cc SVG), at hero proportions. Nothing downloaded. Used for a slide
+// with no image, an image the site doesn't have, or one that fails to load,
+// until the owner's photographs exist (REFACTOR_PLAN, A-2c).
+// No label baked into the image: object-fit: cover crops it differently at
+// every viewport, so a label landed under the hero copy or the side cards.
+// The small "Placeholder image" note (.carousel-placeholder-note, style.css)
+// says it instead, in a fixed corner.
 const CAROUSEL_PLACEHOLDER_IMAGE =
   "data:image/svg+xml;charset=utf-8," +
   encodeURIComponent(
     '<svg width="1600" height="900" xmlns="http://www.w3.org/2000/svg">' +
       '<rect width="100%" height="100%" fill="#ffe5cc"/>' +
-      '<text x="50%" y="50%" font-family="Arial" font-size="48" fill="#333" text-anchor="middle" dy=".3em">Hero image</text>' +
       "</svg>"
   );
 const CAROUSEL_LAST_UPDATE_KEY = "toke_bakes_last_update";
@@ -280,9 +282,6 @@ class HeroCarousel {
     this.autoPlayNextAt = 0;
     this.hoverPauseUntil = 0;
     this.interactionPauseUntil = 0;
-    if (this.runtimeProfile.prefersReducedMotion) {
-      this.autoPlayDelay = Math.max(this.autoPlayDelay, 5000);
-    }
     this.resumeTimeout = null;
     this.resumeDelay = 2500;
     this.pointerIdleResumeDelay = 2600;
@@ -292,6 +291,38 @@ class HeroCarousel {
         : 160;
     this.lastPointerActivityAt = 0;
     this.isHovered = false;
+    // Held pauses (A-2c fix): while the pointer is over the hero or focus is
+    // inside it, auto-advance does not run at all, so the CTA can't change
+    // label and target under the pointer. Tracked on the whole .hero (the
+    // CTA sits in .hero-content, a sibling of .hero-carousel).
+    this.heroRoot = this.container.closest(".hero") || this.container;
+    this.pointerInside = false;
+    this.focusInside = false;
+    // No auto-advance at all under prefers-reduced-motion (manual arrows,
+    // dots and swipe still work). Live: follows a change of the setting.
+    this.reducedMotionMedia = null;
+    this.reducedMotion = false;
+    try {
+      this.reducedMotionMedia = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      );
+      this.reducedMotion = this.reducedMotionMedia.matches;
+    } catch {}
+    this.reducedMotionHandler = () => {
+      this.reducedMotion = Boolean(this.reducedMotionMedia?.matches);
+      if (this.reducedMotion) {
+        this.stopAutoPlay();
+      } else if (this.autoPlayEnabled) {
+        this.startAutoPlay();
+      }
+    };
+    if (this.reducedMotionMedia) {
+      if (typeof this.reducedMotionMedia.addEventListener === "function") {
+        this.reducedMotionMedia.addEventListener("change", this.reducedMotionHandler);
+      } else if (typeof this.reducedMotionMedia.addListener === "function") {
+        this.reducedMotionMedia.addListener(this.reducedMotionHandler);
+      }
+    }
     this.preloadNeighborDepth =
       this.runtimeProfile.networkTier === "slow" || this.runtimeProfile.saveData
         ? 0
@@ -640,6 +671,13 @@ class HeroCarousel {
 
     // Remove event listeners
     this.teardownEventListeners();
+    if (this.reducedMotionMedia && this.reducedMotionHandler) {
+      if (typeof this.reducedMotionMedia.removeEventListener === "function") {
+        this.reducedMotionMedia.removeEventListener("change", this.reducedMotionHandler);
+      } else if (typeof this.reducedMotionMedia.removeListener === "function") {
+        this.reducedMotionMedia.removeListener(this.reducedMotionHandler);
+      }
+    }
 
     if (this.intersectionObserver) {
       try {
@@ -978,6 +1016,10 @@ class HeroCarousel {
       img.addEventListener("error", () => {
         if (img.getAttribute("src") !== CAROUSEL_PLACEHOLDER_IMAGE) {
           img.src = CAROUSEL_PLACEHOLDER_IMAGE;
+          slide.image = CAROUSEL_PLACEHOLDER_IMAGE;
+          if (this.slides[this.currentIndex] === slide) {
+            this.syncPlaceholderNote(slide);
+          }
         }
       });
       img.src = slide.image || CAROUSEL_PLACEHOLDER_IMAGE;
@@ -1019,7 +1061,26 @@ class HeroCarousel {
 
     // Sync hero content with the active slide
     this.updateHeroContent(this.slides[this.currentIndex], { animate: false });
+    this.syncPlaceholderNote(this.slides[this.currentIndex]);
     this.preloadNeighbors();
+  }
+
+  // Small "Placeholder image" note in the hero corner while the active slide
+  // shows the generated placeholder (A-2c; style.css .carousel-placeholder-note).
+  // Decorative (aria-hidden): the slide's alt text still describes it.
+  syncPlaceholderNote(slide) {
+    if (!this.container) return;
+    let note = this.container.querySelector(".carousel-placeholder-note");
+    const isPlaceholder = Boolean(slide) && slide.image === CAROUSEL_PLACEHOLDER_IMAGE;
+    if (!note) {
+      if (!isPlaceholder) return;
+      note = document.createElement("p");
+      note.className = "carousel-placeholder-note";
+      note.setAttribute("aria-hidden", "true");
+      note.textContent = "Placeholder image";
+      this.container.appendChild(note);
+    }
+    note.hidden = !isPlaceholder;
   }
 
   updateHeroContent(slide, options = {}) {
@@ -1157,32 +1218,44 @@ class HeroCarousel {
       this.navContainer.addEventListener("click", this.boundHandlers.navClick); 
     } 
 
-    // Pause autoplay on hover, then resume after a short idle delay.
-    this.boundHandlers.mouseEnter = () => {
+    // Held pause: pointer over, or focus inside, the whole hero. No timer:
+    // it lasts until the pointer AND focus have both left, then the next
+    // slide waits a full interval (no jump the moment the pointer leaves).
+    const root = this.heroRoot;
+    const resumeIfFree = () => {
+      if (this.pointerInside || this.focusInside) return;
+      this.autoPlayNextAt = Date.now() + this.autoPlayDelay;
+    };
+    this.boundHandlers.pointerEnter = (e) => {
+      // A touch "enter" ends with the tap; touch has its own timed pause.
+      if (e && e.pointerType === "touch") return;
+      this.pointerInside = true;
       this.isHovered = true;
-      this.pauseAutoPlay("hover", this.pointerIdleResumeDelay);
     };
-    this.container.addEventListener("mouseenter", this.boundHandlers.mouseEnter);
-
-    this.boundHandlers.mouseLeave = () => {
+    this.boundHandlers.pointerLeave = (e) => {
+      if (e && e.pointerType === "touch") return;
+      this.pointerInside = false;
       this.isHovered = false;
-      this.hoverPauseUntil = 0;
-      // Add a tiny grace window to avoid an instant slide jump when leaving.
-      this.autoPlayNextAt = Math.max(this.autoPlayNextAt, Date.now() + 600);
-      this.startAutoPlay();
+      resumeIfFree();
     };
-    this.container.addEventListener("mouseleave", this.boundHandlers.mouseLeave);
-
-    // While user is actively moving/clicking inside carousel, pause briefly then auto-resume. 
-    this.boundHandlers.mouseMove = () => { 
-      const now = Date.now(); 
-      if (now - this.lastPointerActivityAt < this.pointerActivityThrottleMs) return; 
-      this.lastPointerActivityAt = now; 
-      this.pauseAutoPlay("hover", this.pointerIdleResumeDelay);
+    this.boundHandlers.focusIn = () => {
+      this.focusInside = true;
     };
-    this.container.addEventListener("mousemove", this.boundHandlers.mouseMove, {
-      passive: true,
-    });
+    this.boundHandlers.focusOut = (e) => {
+      const next = e ? e.relatedTarget : null;
+      if (next instanceof Node && root.contains(next)) return;
+      this.focusInside = false;
+      resumeIfFree();
+    };
+    root.addEventListener("pointerenter", this.boundHandlers.pointerEnter);
+    root.addEventListener("pointerleave", this.boundHandlers.pointerLeave);
+    root.addEventListener("focusin", this.boundHandlers.focusIn);
+    root.addEventListener("focusout", this.boundHandlers.focusOut);
+    // Rebuilt while the pointer or focus is already inside (live refresh).
+    try {
+      this.pointerInside = root.matches(":hover");
+    } catch {}
+    this.focusInside = root.contains(document.activeElement);
 
     this.boundHandlers.pointerDown = (e) => {
       if (isInteractiveTarget(e?.target)) return;
@@ -1274,15 +1347,12 @@ class HeroCarousel {
     if (this.navContainer && this.boundHandlers.navClick) { 
       this.navContainer.removeEventListener("click", this.boundHandlers.navClick); 
     } 
-    if (this.container && this.boundHandlers.mouseEnter) {
-      this.container.removeEventListener("mouseenter", this.boundHandlers.mouseEnter);
+    if (this.heroRoot && this.boundHandlers.pointerEnter) {
+      this.heroRoot.removeEventListener("pointerenter", this.boundHandlers.pointerEnter);
+      this.heroRoot.removeEventListener("pointerleave", this.boundHandlers.pointerLeave);
+      this.heroRoot.removeEventListener("focusin", this.boundHandlers.focusIn);
+      this.heroRoot.removeEventListener("focusout", this.boundHandlers.focusOut);
     }
-    if (this.container && this.boundHandlers.mouseLeave) {
-      this.container.removeEventListener("mouseleave", this.boundHandlers.mouseLeave);
-    }
-    if (this.container && this.boundHandlers.mouseMove) { 
-      this.container.removeEventListener("mousemove", this.boundHandlers.mouseMove); 
-    } 
     if (this.container && this.boundHandlers.pointerDown) { 
       this.container.removeEventListener("pointerdown", this.boundHandlers.pointerDown); 
     }
@@ -1411,6 +1481,7 @@ class HeroCarousel {
 
     // Sync hero content with current slide
     this.updateHeroContent(this.slides[nextIndex], { animate: true });
+    this.syncPlaceholderNote(this.slides[nextIndex]);
     this.preloadNeighbors();
 
     const finishTransition = () => {
@@ -1479,7 +1550,8 @@ class HeroCarousel {
   startAutoPlay() {
     if (
       this.slides.length <= 1 ||
-      !this.autoPlayEnabled
+      !this.autoPlayEnabled ||
+      this.reducedMotion
     )
       return;
 
@@ -1490,6 +1562,12 @@ class HeroCarousel {
       if (document.hidden) return;
       if (!this.isInView) return;
       if (this.isTransitioning) return;
+      if (this.reducedMotion) return;
+      // Held pause: hold the cadence too, so leaving starts a full interval.
+      if (this.pointerInside || this.focusInside) {
+        this.autoPlayNextAt = Date.now() + this.autoPlayDelay;
+        return;
+      }
 
       const now = Date.now();
       if (now < this.getPausedUntil()) return;

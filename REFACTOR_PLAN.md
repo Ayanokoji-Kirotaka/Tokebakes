@@ -44,7 +44,7 @@ than pages.
 | V-A1 | Deep-green header band on all 5 pages, white logo/roundel only, search icon overlay, per-theme logo swap removed, seasonal logos out of precache, header cart badge white/deep-green (SW v50) | **Done**, commit ba9a7b0 (SW v50). **Amendment** (search collapsed on phones only, inline field from 769px, SW v51): **Done**, commit af60a89, re-verified 2026-12-15. See V-A1 below |
 | V-A2a | Header state plumbing: `html[data-page-header]` hero/band, static on each page's `<html>` tag, set by spa-manager in the swap step, header transitions off during the swap. No visual change (SW v52) | **Done**, commit af60a89 (SW v52, with the A-1 amendment v51), re-verified 2026-12-15. See V-A2a below |
 | V-A2b | Home: transparent header over hero + hero wash + hero logo removed + search legible over a photo + slim sticky bar, one piece; hero h2/lead/secondary button recoloured; header 80/64px and logo 60/44px on all 5 pages (owner amendments) | Built; revised after owner review 2 (theme contrast fixes, SPA scroll-to-top fix, cached scroll threshold) and review 3 (one-line phone lockup folded in). **Committed locally, not pushed; awaiting owner review/push** (SW v53). Tested with stand-in images. See V-A2b below |
-| V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Built (owner unblocked it 2026-12-17: mechanics, not looks). **Committed locally, awaiting owner review/push** (SW v56). Owner runs supabase-a2c-hero-cta.sql **before** pushing. **Slide images and copy are placeholders** pending the owner. See V-A2c below |
+| V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Built (owner unblocked it 2026-12-17: mechanics, not looks). **Committed locally, awaiting owner review/push** (SW v56; pause fix + placeholder note SW v57). Owner runs supabase-a2c-hero-cta.sql **before** pushing. **Slide images and copy are placeholders** pending the owner. See V-A2c below |
 | V-A3 | Fact band restyle (weight, not containment) | Not started |
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
@@ -155,9 +155,10 @@ photography sourced.
   - **Slide imagery:** every live slide image (`/images/hero/hero-*.jpg`)
     points at a file that doesn't exist. Each slide shows a generated
     placeholder instead: the same treatment the product cards use for a
-    missing image (peach `#ffe5cc` rect, grey Arial label "Hero image",
-    as a data-URI SVG). Nothing downloaded, nothing to licence, obviously
-    provisional. Replaced by the owner's photographs (Blocked on the
+    missing image (peach `#ffe5cc` rect as a data-URI SVG). Nothing
+    downloaded, nothing to licence. Its "Hero image" label was removed in
+    the v57 fix (below); a small "Placeholder image" note in the hero's
+    bottom-right corner marks it as provisional instead. Replaced by the owner's photographs (Blocked on the
     owner, item 1).
   - **Slide copy:** the titles, subtitles and CTA labels are the original
     dummy rows ("Freshly Baked Daily", "Sweet & Cozy", "Party Ready",
@@ -207,6 +208,47 @@ photography sourced.
   console errors.
 - **If the owner empties a category** a slide points at, that CTA lands on
   "All" (an unknown category falls back). Re-point the slide in the admin.
+
+**Fix from the owner's live check (2026-12-17, SW v57, committed locally):**
+- **Bug:** the carousel kept rotating while the pointer was on the CTA.
+  Each slide swaps the CTA label and href, so the button changed target
+  under the pointer ("Order Today" clicked, pastries opened). Two causes:
+  the hover pause was timed (resumed after 2.6s with the pointer still),
+  and it listened on `.hero-carousel`, while the CTA is in
+  `.hero-content`, a sibling, so hovering the CTA wasn't seen at all.
+- **Now (carousel.js):** held pauses on the whole `.hero` (`heroRoot`).
+  `pointerInside` (pointerenter/leave, mouse and pen; touch keeps its timed
+  interaction pause) and `focusInside` (focusin/focusout, ignoring focus
+  moves within the hero). While either is set, auto-advance doesn't run.
+  Once both have left, the next slide waits a full interval (2.5s). Both
+  are re-derived when the carousel is rebuilt with the pointer or focus
+  already inside. The timed hover handlers (mouseenter/leave/move) are
+  gone; dot, arrow, swipe and key pauses are unchanged.
+- **Hidden tab:** the existing visibilitychange stop/restart (verified).
+- **prefers-reduced-motion:** no auto-advance at all (was a 5s interval),
+  read live through a matchMedia listener (removed in destroy). Arrows,
+  dots and swipe still work.
+- **Placeholder label:** the label baked into the SVG was cropped
+  differently by `object-fit: cover` at each width, so it landed large,
+  dark on the deep-green wash, half under the "Our Signature" card. The
+  SVG is now a plain fill. `syncPlaceholderNote` adds one
+  `<p class="carousel-placeholder-note" aria-hidden="true">Placeholder
+  image</p>` to `.hero-carousel`, shown only while the active slide is the
+  placeholder (including after an image fails to load). style.css:
+  bottom-right, 0.72rem (0.68rem on phones), `--on-brand-deep` at 70%,
+  z-index 6 (above the wash, below the dots), pointer-events none.
+  Delete the note's code and CSS once the owner's photographs are in.
+- **Verified** (headless, real mouse events over CDP, 1280): no pointer
+  or focus, 3 advances in 7s. Pointer held on the CTA, 0 advances in 9s
+  (label and href unchanged). Pointer elsewhere in the hero, 0. Pointer
+  out, first advance after 2.6s. Focus on the CTA, 0 in 8s. Focus gone
+  with the pointer still on the CTA, 0. Pointer gone with focus still
+  there, 0. Focus moved to a dot, 0. Both gone, advance after 2.6s.
+  Hidden tab, 0 in 6s; visible again, resumes. Reduced motion switched on
+  live, 0 in 8s; a dot click still changes slide. Cold load under reduced
+  motion, 0 in 9s. After an SPA round trip (DOM marker kept) the hover
+  hold still works, with one note. Note at 390 and 1280: bottom-right,
+  clear of the hero copy, side cards and dots. No console errors.
 
 ### Dark mode removed (outside the phases, owner 2026-12-16, SW v55)
 Light only, storefront and admin. Owner answers: admin panel included;
