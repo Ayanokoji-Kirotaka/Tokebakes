@@ -3354,6 +3354,43 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
         GET_SW_STATUS) is itself a pending event and blocks activation.
         Read states from the registration instead.
 
+13. **SEED PRODUCTS: DELETE BEFORE LAUNCH (added 2026-12-20, owner).**
+    `supabase-seed-dummy-products.sql` adds 12 dummy products to
+    `menu_items` (owner-run, SQL editor). That takes the catalogue to 19, so
+    the card redesign (Visual B) and the search phase (S-1/S-2) can be
+    judged against a realistic grid. **Delete them before launch with
+    `supabase-seed-dummy-products-delete.sql`.**
+    - **Marker:** every seed id starts with `5eed5eed-`
+      (`5eed5eed-0000-4000-8000-000000000001` to `...012`). Not a tag:
+      tags feed search and related products, so a seed tag would show in
+      search and tie the seeds to each other.
+    - **Delete file:** names the 12 ids one by one AND requires the
+      prefix, so it can't touch any other row. It runs in one transaction.
+      If a seed product has since been featured or given options in the
+      admin, the foreign key stops it and nothing is deleted. Its
+      preflight lists those rows; remove them in the admin and run it
+      again. Check afterwards: `SELECT count(*) FROM menu_items WHERE
+      id::text LIKE '5eed5eed-%'` returns 0.
+    - **Spread** (existing categories, product types, as asked; the planned
+      occasion categories in "Blocked on the owner" item 2 replace them
+      with the real catalogue): cakes 5, desserts 5, pastries 5, cupcakes
+      4 (was 2/1/3/1). Deals 8 (was 4).
+    - **Variety:** names from "Oreo" to 66 characters. NGN 1,000 to 85,000.
+      4 discounted, 8 not. 5 with a notice period (1 to 7 days), 7
+      without. Descriptions empty, one line, or long. No images (the
+      card's placeholder).
+    - **Checked before handing over** (local storefront, mock Supabase
+      returning the live rows plus the seeds, 1280 and 390): chips All 19,
+      Deals 8, Cakes 5, Desserts 5, Pastries 5, Cupcakes 4. Search "red
+      velvet" finds 3, "chocolate" 4, "party" 1. Long names clamp to 2
+      lines, descriptions to 3. Not run against production yet (owner
+      runs the SQL).
+    - **Seen while checking (input for Visual B, not changed):** the
+      discounted "Now NGN 85,000" wraps onto two lines in a desktop card.
+      The "Fully customizable" pill shows on every card. Cards in a row
+      stretch to the tallest (807px on desktop), so short-name cards have
+      a large empty band above the price.
+
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed
 together so it stays visible.
@@ -3363,7 +3400,9 @@ together so it stays visible.
    Visual B (flat cards built for real photos) both depend on it. Today
    every image path points at folders that don't exist (section 7, 6c).
 2. **A real catalogue** with category and tags filled in, replacing the 4
-   dummy menu rows (and the dummy featured/specials/hero rows). **Enter it
+   dummy menu rows (and the dummy featured/specials/hero rows), **and the
+   12 seed products: run `supabase-seed-dummy-products-delete.sql`
+   first** (Loose end 13). **Enter it
    only after Phase 8 lands** (owner, 2026-12-13), so no real specials
    rows ever need migrating. Chips,
    search ranking and related products are all driven by this data.
