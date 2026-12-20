@@ -155,7 +155,13 @@ function setAdminSyncBadge(state, detail = {}) {
     Number(detail?.version) ||
     0;
   badge.classList.add("is-ok");
-  badge.textContent = version > 0 ? `Up to date (v${version})` : "Sync: ready";
+  // "content vN", not "vN": the number is site_metadata.content_version (one
+  // step per content save), and bare "vN" read like the service worker's
+  // SW_VERSION. Label only; the content_version sync itself is unchanged.
+  badge.textContent =
+    version > 0 ? `Up to date · content v${version}` : "Sync: ready";
+  badge.title =
+    "Content version: goes up by one each time shop content is saved. It is not the site's app version.";
   recordAdminLog("sync", "Sync ready", {
     version,
     mode: detail?.mode || "",
@@ -4287,39 +4293,6 @@ function markPublicContentCacheDirty() {
   requestAdminDynamicCacheClear();
 }
 
-function ensureChatWidgetScriptLoaded() {
-  if (window.TBChatWidget && typeof window.TBChatWidget.init === "function") {
-    window.TBChatWidget.init();
-    return;
-  }
-
-  if (window.__TB_CHAT_WIDGET_SCRIPT_REQUESTED__) return;
-  window.__TB_CHAT_WIDGET_SCRIPT_REQUESTED__ = true;
-
-  if (document.querySelector("script[data-tb-chat-widget-script='true']")) {
-    return;
-  }
-
-  const script = document.createElement("script");
-  script.src = "scripts/chat-widget.js";
-  script.defer = true;
-  script.dataset.tbChatWidgetScript = "true";
-  script.addEventListener("load", () => {
-    try {
-      if (
-        window.TBChatWidget &&
-        typeof window.TBChatWidget.init === "function"
-      ) {
-        window.TBChatWidget.init();
-      }
-    } catch {}
-  });
-  script.addEventListener("error", () => {
-    window.__TB_CHAT_WIDGET_SCRIPT_REQUESTED__ = false;
-  });
-  document.head.appendChild(script);
-}
-
 /* ================== FIXED AUTHENTICATION - KEY CHANGES ================== */
 
 // Enhanced login with rate limiting
@@ -5103,6 +5076,7 @@ async function renderMenuItems(forceRefresh = false) {
 
     container.replaceChildren(fragment);
     cacheItemsForType("menu", sortedItems);
+    populateMenuCategorySelect(); // keeps the current choice
   } catch (error) {
     console.error(`Error rendering menu items:`, error);
     cacheItemsForType("menu", []);
@@ -5145,6 +5119,158 @@ async function populateFeaturedMenuSelect(
   }
 }
 
+// ================== MENU CATEGORY DROPDOWN ==================
+// Category is chosen from the categories the products already use, or added
+// explicitly. Free text let "cake" silently become a second shop chip beside
+// "cakes". The storefront folds case ("Cakes" = "cakes"), so matching here
+// does the same, and also refuses a plain singular/plural near-copy.
+const MENU_CATEGORY_NEW_VALUE = "__new__";
+
+function foldMenuCategory(value) {
+  return toSafeString(value).trim().toLowerCase();
+}
+
+function getKnownMenuCategories() {
+  const byKey = new Map();
+  const map = itemStateCache.menu;
+  if (map) {
+    for (const item of map.values()) {
+      const raw = toSafeString(item?.category).trim();
+      if (!raw) continue;
+      const key = foldMenuCategory(raw);
+      const entry = byKey.get(key);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        byKey.set(key, { value: raw, count: 1 });
+      }
+    }
+  }
+  return [...byKey.values()].sort((a, b) => a.value.localeCompare(b.value));
+}
+
+function syncMenuCategoryNewField() {
+  const select = document.getElementById("menu-category");
+  const wrap = document.getElementById("menu-category-new-wrap");
+  if (!select || !wrap) return;
+  const adding = select.value === MENU_CATEGORY_NEW_VALUE;
+  wrap.hidden = !adding;
+  if (adding) document.getElementById("menu-category-new")?.focus();
+}
+
+// Rebuilds the options. selected: the value to select; undefined keeps the
+// current choice (used when the product list reloads under an open form).
+function populateMenuCategorySelect(selected) {
+  const select = document.getElementById("menu-category");
+  if (!select) return;
+  const keep = selected === undefined ? select.value : toSafeString(selected).trim();
+  const known = getKnownMenuCategories();
+  const options = known.map((entry) => ({
+    value: entry.value,
+    label: `${entry.value} (${entry.count} ${entry.count === 1 ? "product" : "products"})`,
+  }));
+  // A product being edited keeps its category even if it's the only one.
+  if (
+    keep &&
+    keep !== MENU_CATEGORY_NEW_VALUE &&
+    !known.some((entry) => foldMenuCategory(entry.value) === foldMenuCategory(keep))
+  ) {
+    options.unshift({ value: keep, label: keep });
+  }
+
+  // createElement + textContent: category names are database values.
+  select.textContent = "";
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Choose a category";
+  select.appendChild(placeholder);
+  options.forEach(({ value, label }) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    select.appendChild(option);
+  });
+  const addNew = document.createElement("option");
+  addNew.value = MENU_CATEGORY_NEW_VALUE;
+  addNew.textContent = "+ Add a new category";
+  select.appendChild(addNew);
+
+  const match = options.find(
+    (option) => foldMenuCategory(option.value) === foldMenuCategory(keep),
+  );
+  select.value =
+    keep === MENU_CATEGORY_NEW_VALUE ? MENU_CATEGORY_NEW_VALUE : match ? match.value : "";
+  syncMenuCategoryNewField();
+}
+
+// { value } or { error, field }.
+function resolveMenuCategoryForSave() {
+  const select = document.getElementById("menu-category");
+  const newField = document.getElementById("menu-category-new");
+  const chosen = toSafeString(select?.value).trim();
+  if (chosen && chosen !== MENU_CATEGORY_NEW_VALUE) {
+    return { value: chosen };
+  }
+  if (chosen !== MENU_CATEGORY_NEW_VALUE) {
+    return { error: "Choose a category, or add a new one.", field: select };
+  }
+  const typed = toSafeString(newField?.value).trim().replace(/\s+/g, " ");
+  if (!typed) {
+    return { error: "Type a name for the new category.", field: newField };
+  }
+  if (typed.length > 50) {
+    return { error: "Category names can be up to 50 characters.", field: newField };
+  }
+  const key = foldMenuCategory(typed);
+  const known = getKnownMenuCategories();
+  const same = known.find((entry) => foldMenuCategory(entry.value) === key);
+  if (same) {
+    // Same name in other capitals: use the existing one, no second chip.
+    return { value: same.value };
+  }
+  const stem = (text) => text.replace(/s$/, "");
+  const near = known.find(
+    (entry) => stem(foldMenuCategory(entry.value)) === stem(key),
+  );
+  if (near) {
+    return {
+      error: `There's already a category called "${near.value}". Pick it from the list, or use a clearly different name.`,
+      field: newField,
+    };
+  }
+  return { value: typed };
+}
+
+// Current photo under the menu form. createElement, not innerHTML: the URL
+// is a database value.
+function renderMenuImagePreview(rawImage) {
+  const preview = document.getElementById("menu-image-preview");
+  if (!preview) return;
+  preview.textContent = "";
+  const raw = toSafeString(rawImage).trim();
+  if (!raw) {
+    const note = document.createElement("small");
+    note.className = "form-help";
+    note.textContent = "No photo yet: the shop shows a placeholder.";
+    preview.appendChild(note);
+    return;
+  }
+  const img = document.createElement("img");
+  img.alt = "Current photo";
+  img.decoding = "async";
+  img.style.maxHeight = "150px";
+  img.style.borderRadius = "8px";
+  img.addEventListener(
+    "error",
+    () => {
+      img.src = ADMIN_IMAGE_PLACEHOLDERS.menu;
+    },
+    { once: true },
+  );
+  img.src = resolveImageForDisplay(raw, ADMIN_IMAGE_PLACEHOLDERS.menu);
+  preview.appendChild(img);
+}
+
 async function saveMenuItem(e) {
   e.preventDefault();
   const form = e.currentTarget || document.getElementById("menu-form");
@@ -5175,8 +5301,6 @@ async function saveMenuItem(e) {
   // Set by editMenuItem: did the item being edited already have a value?
   const hadOriginalPrice = form?.dataset.hadOriginalPrice === "true";
   const hadLeadTime = form?.dataset.hadLeadTime === "true";
-  const category =
-    toSafeString(categoryField?.value, "pastries").trim() || "pastries";
   const tagsRaw = toSafeString(tagsField?.value);
   const isAvailable = availableField?.value === "true";
   const displayOrderInput = toSafeString(displayOrderField?.value).trim();
@@ -5194,11 +5318,13 @@ async function saveMenuItem(e) {
     return;
   }
 
-  if (category.length > 50) {
-    setFieldError(categoryField, "Category must be 50 characters or fewer.");
-    showNotification("Category must be 50 characters or fewer", "error");
+  const categoryResult = resolveMenuCategoryForSave();
+  if (categoryResult.error) {
+    setFieldError(categoryResult.field || categoryField, categoryResult.error);
+    showNotification(categoryResult.error, "error");
     return;
   }
+  const category = categoryResult.value;
 
   if (!Number.isFinite(rawPriceValue) || rawPriceValue < 0) {
     setFieldError(priceField, "Price must be 0 or higher.");
@@ -5244,12 +5370,12 @@ async function saveMenuItem(e) {
     leadTimeDays = rawLead;
   }
 
-  if (!imageFile && !existingUrl) {
-    setFieldError(imageField, "Please choose an image file.");
-    showNotification("Please choose an image file", "error");
-    return;
-  }
-
+  // The photo is optional (owner, 2026-12-20): the card has a placeholder.
+  // A new product saved without one gets a warning, not a block. An edit
+  // without a new file leaves the stored image alone (the image field is
+  // left out of the PATCH): an empty image is not "missing a photo", and
+  // there's no cached URL to send back for one. 14 of 19 products couldn't
+  // be edited while a photo was required.
   const actionResult = await runAdminAction({
     actionKey: isUpdate ? `menu-update-${itemId}` : "menu-create",
     controls: [submitBtn],
@@ -5275,13 +5401,14 @@ async function saveMenuItem(e) {
         throw new Error("Calories must be a positive number");
       }
 
-      const upload = await processImageUpload("menu", imageFile, existingUrl);
+      const upload = imageFile
+        ? await processImageUpload("menu", imageFile, existingUrl)
+        : null;
 
       const formData = {
         title,
         description,
         price: toMoney(priceValue, 0),
-        image: upload.url,
         category,
         tags: parseTags(tagsRaw),
         is_available: isAvailable,
@@ -5297,6 +5424,11 @@ async function saveMenuItem(e) {
       }
       if (leadTimeDays !== null || hadLeadTime) {
         formData.lead_time_days = leadTimeDays;
+      }
+      if (upload) {
+        formData.image = upload.url;
+      } else if (!isUpdate) {
+        formData.image = "";
       }
 
       const result = await saveItem("menu", formData, { itemId });
@@ -5315,6 +5447,9 @@ async function saveMenuItem(e) {
         ...formData,
         id: recordCandidate?.id || itemId || null,
       };
+      if (!("image" in formData)) {
+        savedRecord.image = recordCandidate?.image ?? existingUrl ?? "";
+      }
       const savedId = toSafeString(savedRecord.id).trim();
       const normalization = await normalizeDisplayOrderConflicts(
         "menu",
@@ -5335,7 +5470,12 @@ async function saveMenuItem(e) {
         updateItemCounts(),
       ]);
       progress.complete("Menu item saved");
-      if (normalization.normalized) {
+      if (!isUpdate && !upload) {
+        showNotification(
+          "Product saved without a photo. The shop shows a placeholder until you add one.",
+          "warning",
+        );
+      } else if (normalization.normalized) {
         showNotification(
           "Menu item saved and display order normalized successfully.",
           "success",
@@ -5372,8 +5512,7 @@ async function editMenuItem(id) {
     document.getElementById("menu-title").value = item.title;
     document.getElementById("menu-description").value = item.description;
     document.getElementById("menu-price").value = item.price;
-    document.getElementById("menu-category").value =
-      item.category || "pastries";
+    populateMenuCategorySelect(item.category || "");
     document.getElementById("menu-tags").value = Array.isArray(item.tags)
       ? item.tags.join(", ")
       : "";
@@ -5409,9 +5548,7 @@ async function editMenuItem(id) {
     }
     cacheTempImageForItem(item.id, resolveRecordImage(item));
 
-    const preview = document.getElementById("menu-image-preview");
-    preview.innerHTML = `<img src="${resolveImageForDisplay(resolveRecordImage(item), ADMIN_IMAGE_PLACEHOLDERS.menu)}" alt="Current image" style="max-height: 150px; border-radius: 8px;" decoding="async"
-      onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.menu}';">`;
+    renderMenuImagePreview(resolveRecordImage(item));
 
     document.getElementById("menu-form-container").style.display = "block";
     isEditing = true;
@@ -6084,8 +6221,8 @@ async function saveCarouselItem(e) {
     : "";
 
   if (!alt || alt.length > 255) {
-    setFieldError(altField, "Alt text must be 1-255 characters.");
-    showNotification("Alt text must be 1-255 characters", "error");
+    setFieldError(altField, "Add a short photo description (up to 255 characters).");
+    showNotification("Add a short photo description (up to 255 characters)", "error");
     return;
   }
 
@@ -6096,14 +6233,14 @@ async function saveCarouselItem(e) {
   }
 
   if (ctaText && ctaText.length > 50) {
-    setFieldError(ctaTextField, "CTA text must be 50 characters or fewer.");
-    showNotification("CTA text must be 50 characters or fewer", "error");
+    setFieldError(ctaTextField, "Button text can be up to 50 characters.");
+    showNotification("Button text can be up to 50 characters", "error");
     return;
   }
 
   if (ctaLink && ctaLink.length > 255) {
-    setFieldError(ctaLinkField, "CTA link must be 255 characters or fewer.");
-    showNotification("CTA link must be 255 characters or fewer", "error");
+    setFieldError(ctaLinkField, "Button link can be up to 255 characters.");
+    showNotification("Button link can be up to 255 characters", "error");
     return;
   }
 
@@ -6137,8 +6274,13 @@ async function saveCarouselItem(e) {
         try {
           new URL(ctaLink, window.location.origin);
         } catch {
-          setFieldError(ctaLinkField, "CTA link must be a valid URL or path.");
-          throw new Error("CTA link must be a valid URL or path");
+          setFieldError(
+            ctaLinkField,
+            "Button link: use e.g. index.html?category=cakes, or a full https:// address.",
+          );
+          throw new Error(
+            "Button link: use e.g. index.html?category=cakes, or a full https:// address",
+          );
         }
       }
 
@@ -6811,8 +6953,9 @@ function resetMenuForm() {
   document.getElementById("menu-id").value = "";
   const imageField = document.getElementById("menu-image");
   if (imageField) {
-    imageField.required = true;
+    imageField.required = false; // photo optional (2026-12-20)
   }
+  populateMenuCategorySelect("");
   document.getElementById("menu-image-preview").innerHTML = "";
   document.getElementById("menu-form-container").style.display = "none";
   isEditing = false;
@@ -6978,7 +7121,8 @@ async function initAdminPanel() {
     syncAutoYearBadges();
     initAdminSyncBadge();
     setupEventListeners();
-    ensureChatWidgetScriptLoaded();
+    // No customer WhatsApp chat widget in the admin: it floated over the
+    // login and the forms (ensureChatWidgetScriptLoaded removed 2026-12-20).
 
     if (!SUPABASE_CONFIG || !SUPABASE_CONFIG.URL || !SUPABASE_CONFIG.ANON_KEY) {
       const warning = document.createElement("div");
@@ -7288,6 +7432,9 @@ function setupEventListeners() {
   }
   if (menuForm) {
     menuForm.addEventListener("submit", saveMenuItem);
+    document
+      .getElementById("menu-category")
+      ?.addEventListener("change", syncMenuCategoryNewField);
     ["menu-price", "menu-original-price"].forEach((fieldId) => {
       document
         .getElementById(fieldId)

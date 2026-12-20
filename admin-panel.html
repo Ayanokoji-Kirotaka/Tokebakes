@@ -23,11 +23,16 @@
       body {
         min-height: 100%;
       }
+      /* Theme tokens, not fixed colours: style.css is render-blocking in this
+         <head>, so its custom properties exist at first paint. The old fixed
+         dark values (left from dark mode) painted the login card near-black
+         under text that uses the light-theme --text: the title and field
+         labels measured ~1.16:1. */
       body.admin-root {
         margin: 0;
         font-family: "Manrope", "Segoe UI", Tahoma, sans-serif;
-        background: #1b140f;
-        color: #f5efe7;
+        background: var(--background);
+        color: var(--text);
         position: relative;
         width: 100%;
       }
@@ -42,7 +47,7 @@
         place-items: center;
         font-size: 0.95rem;
         letter-spacing: 0.01em;
-        color: rgba(255, 255, 255, 0.78);
+        color: var(--text-light);
         visibility: visible;
         z-index: 9998;
       }
@@ -57,8 +62,8 @@
       }
       #login-screen .admin-login-box {
         width: min(560px, 100%);
-        background: rgba(26, 19, 14, 0.92);
-        border: 1px solid rgba(230, 122, 0, 0.35);
+        background: var(--surface);
+        border: 1px solid var(--border-subtle);
         border-radius: 18px;
         padding: 1.25rem;
       }
@@ -460,12 +465,12 @@
         <form id="login-form" class="admin-login-form">
           <div class="form-group">
             <label for="admin-email"
-              ><i class="fas fa-user"></i> Admin Email</label
+              ><i class="fas fa-user"></i> Email</label
             >
             <input
               type="email"
               id="admin-email"
-              placeholder="admin@yourdomain.com"
+              placeholder="you@example.com"
               autocomplete="username"
               required
             />
@@ -515,10 +520,10 @@
 
           <div class="login-note">
             <p>
-              <i class="fas fa-info-circle"></i> Use a Supabase Auth account
-              that is listed in <code>app_admins</code>.
+              <i class="fas fa-info-circle"></i> Use the email and password
+              you were given for the shop admin.
             </p>
-            <p>Passwords are managed in Supabase Auth.</p>
+            <p>Forgotten your password? Ask whoever set up the site to reset it.</p>
           </div>
         </form>
       </div>
@@ -685,8 +690,7 @@
                   </div>
                   <div class="form-group">
                     <label for="featured-display-order"
-                      ><i class="fas fa-sort-numeric-down"></i> Display
-                      Order</label
+                      ><i class="fas fa-sort-numeric-down"></i> Position</label
                     >
                     <input
                       type="number"
@@ -694,6 +698,9 @@
                       placeholder="Auto"
                       min="0"
                     />
+                    <small class="form-help"
+                      >1 shows first. Leave as it is to add at the end.</small
+                    >
                   </div>
                 </div>
 
@@ -728,7 +735,8 @@
                     >
                     <input type="file" id="featured-image" accept="image/*" />
                     <small class="form-help"
-                      >Max 500KB. Images are stored in the cloud.</small
+                      >Any photo up to 10MB (JPEG, PNG or WebP). It's shrunk
+                      automatically before upload.</small
                     >
                     <div
                       class="image-preview"
@@ -801,8 +809,7 @@
                     <textarea
                       id="menu-description"
                       rows="3"
-                      placeholder="Describe this menu item..."
-                      required
+                      placeholder="Optional: a line or two about this product"
                     ></textarea>
                   </div>
                 </div>
@@ -865,11 +872,27 @@
                     <label for="menu-category"
                       ><i class="fas fa-layer-group"></i> Category</label
                     >
-                    <input
-                      type="text"
-                      id="menu-category"
-                      placeholder="pastries"
-                    />
+                    <!-- Options are built by admin.js (populateMenuCategorySelect)
+                         from the categories the products already use, plus
+                         "Add a new category". Free text let "cake" become a
+                         second chip beside "cakes". -->
+                    <select id="menu-category"></select>
+                    <small class="form-help"
+                      >Each category is a filter button on the shop.</small
+                    >
+                    <div id="menu-category-new-wrap" hidden>
+                      <label for="menu-category-new">New category name</label>
+                      <input
+                        type="text"
+                        id="menu-category-new"
+                        maxlength="50"
+                        placeholder="e.g. Birthdays"
+                      />
+                      <small class="form-help"
+                        >Check the list first: a near-copy such as "cake" next
+                        to "cakes" shows as a second button on the shop.</small
+                      >
+                    </div>
                   </div>
                   <div class="form-group">
                     <label for="menu-tags"
@@ -898,8 +921,7 @@
                   </div>
                   <div class="form-group">
                     <label for="menu-display-order"
-                      ><i class="fas fa-sort-numeric-down"></i> Display
-                      Order</label
+                      ><i class="fas fa-sort-numeric-down"></i> Position</label
                     >
                     <input
                       type="number"
@@ -907,10 +929,14 @@
                       placeholder="Auto"
                       min="0"
                     />
+                    <small class="form-help"
+                      >1 shows first. Leave as it is to add at the end.</small
+                    >
                   </div>
                   <div class="form-group">
                     <label for="menu-calories"
-                      ><i class="fas fa-fire"></i> Calories (Optional)</label
+                      ><i class="fas fa-fire"></i> Calories (optional, not shown
+                      on the shop)</label
                     >
                     <input
                       type="number"
@@ -924,11 +950,13 @@
                 <div class="form-row">
                   <div class="form-group">
                     <label for="menu-image"
-                      ><i class="fas fa-image"></i> Image</label
+                      ><i class="fas fa-image"></i> Photo (optional)</label
                     >
                     <input type="file" id="menu-image" accept="image/*" />
                     <small class="form-help"
-                      >Max 500KB. Images are stored in the cloud.</small
+                      >Optional. Any photo up to 10MB (JPEG, PNG or WebP). It's
+                      shrunk automatically before upload. Without a photo the
+                      shop shows a placeholder.</small
                     >
                     <div class="image-preview" id="menu-image-preview"></div>
                   </div>
@@ -979,14 +1007,18 @@
                 <div class="form-row">
                   <div class="form-group">
                     <label for="carousel-alt"
-                      ><i class="fas fa-text-width"></i> Alt Text</label
+                      ><i class="fas fa-text-width"></i> Photo description</label
                     >
                     <input
                       type="text"
                       id="carousel-alt"
-                      placeholder="Describe the image for accessibility"
+                      placeholder="e.g. Three-tier white cake with fresh flowers"
                       required
                     />
+                    <small class="form-help"
+                      >A few words about what the photo shows. Read aloud to
+                      blind visitors, and shown if the photo can't load.</small
+                    >
                   </div>
                 </div>
 
@@ -1017,8 +1049,8 @@
                 <div class="form-row">
                   <div class="form-group">
                     <label for="carousel-cta-text"
-                      ><i class="fas fa-bullhorn"></i> CTA Text
-                      (Optional)</label
+                      ><i class="fas fa-bullhorn"></i> Button text
+                      (optional)</label
                     >
                     <input
                       type="text"
@@ -1028,21 +1060,31 @@
                   </div>
                   <div class="form-group">
                     <label for="carousel-cta-link"
-                      ><i class="fas fa-link"></i> CTA Link (Optional)</label
+                      ><i class="fas fa-link"></i> Button link (optional)</label
                     >
+                    <!-- type="text", not "url": the browser's url check
+                         refused the relative links the shop uses
+                         (index.html?category=cakes), so a live slide couldn't
+                         be saved. admin.js still checks the value. -->
                     <input
-                      type="url"
+                      type="text"
+                      inputmode="url"
                       id="carousel-cta-link"
-                      placeholder="https://example.com/menu"
+                      placeholder="index.html?category=cakes"
                     />
+                    <small class="form-help"
+                      >Where the button goes. A category:
+                      index.html?category=cakes (use a category name from the
+                      Menu tab). Deals: index.html?view=specials. Another
+                      website: a full address starting https://.</small
+                    >
                   </div>
                 </div>
 
                 <div class="form-row">
                   <div class="form-group">
                     <label for="carousel-display-order"
-                      ><i class="fas fa-sort-numeric-down"></i> Display
-                      Order</label
+                      ><i class="fas fa-sort-numeric-down"></i> Position</label
                     >
                     <input
                       type="number"
@@ -1050,7 +1092,9 @@
                       placeholder="Auto"
                       min="0"
                     />
-                    <small class="form-help">Lower numbers appear first</small>
+                    <small class="form-help"
+                      >1 shows first. Leave as it is to add at the end.</small
+                    >
                   </div>
                 </div>
 
@@ -1081,7 +1125,8 @@
                       required
                     />
                     <small class="form-help"
-                      >Max 500KB. Images are stored in the cloud.</small
+                      >Any photo up to 10MB (JPEG, PNG or WebP). It's shrunk
+                      automatically before upload.</small
                     >
                     <div
                       class="image-preview"
@@ -1169,7 +1214,7 @@
               >
                 <div class="theme-preview">
                   <img
-                    src="images/previews/valentine-theme-preview.png"
+                    src="images/previews/theme-preview-valentine.webp"
                     alt="Valentine Theme Preview"
                     onerror="
                       this.src =
@@ -1205,7 +1250,7 @@
               >
                 <div class="theme-preview">
                   <img
-                    src="images/previews/theme-preview-ramadan.png"
+                    src="images/previews/theme-preview-ramadan.webp"
                     alt="Ramadan Theme Preview"
                     onerror="
                       this.src =
@@ -1241,7 +1286,7 @@
               >
                 <div class="theme-preview">
                   <img
-                    src="images/previews/theme-preview-christmas.png"
+                    src="images/previews/theme-preview-christmas.webp"
                     alt="Christmas Theme Preview"
                     onerror="
                       this.src =
@@ -1277,7 +1322,7 @@
               >
                 <div class="theme-preview">
                   <img
-                    src="images/previews/theme-preview-halloween.png"
+                    src="images/previews/theme-preview-halloween.webp"
                     alt="Halloween Theme Preview"
                     onerror="
                       this.src =
@@ -1313,7 +1358,7 @@
               >
                 <div class="theme-preview">
                   <img
-                    src="images/previews/theme-preview-independenceday.png"
+                    src="images/previews/theme-preview-independenceday.webp"
                     alt="Independence Day Theme Preview"
                     onerror="
                       this.src =

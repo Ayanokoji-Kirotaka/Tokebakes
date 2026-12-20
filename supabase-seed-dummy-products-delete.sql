@@ -3,21 +3,26 @@
 -- =====================================================================
 -- Removes exactly the rows added by supabase-seed-dummy-products.sql and
 -- nothing else. The DELETE names the 12 seed ids one by one AND requires
--- the 5eed5eed- prefix, so it can't match any other product. No other
--- table is touched.
+-- the 5eed5eed- prefix, so it can't match any other product.
 --
--- If the owner has since featured a seed product or given one options in
--- the admin, those rows still point at it and the DELETE fails with a
--- foreign-key error. Inside the transaction that means nothing is deleted.
--- The preflight below lists any such rows; remove them in the admin first
--- (Featured / product options), then run this again.
+-- The foreign keys act on other tables too (PROJECT_FULL_DOCUMENTATION.txt,
+-- 6.7 "Data lifecycle"): deleting a product CASCADES to its option groups
+-- and their values, and SETS NULL on the menu_item_id of any featured row
+-- linked to it. That featured row stays, unlinked: since Phase 7 it shows
+-- no price and no "Add to cart", only "Ask about this". The DELETE doesn't
+-- fail because of them.
+-- So if the owner has since given a seed product options, they go with it.
+-- If she featured one, that featured row is left unlinked. Run the preflight
+-- below first. If it returns rows, decide in the admin whether to delete
+-- or re-link those featured items before or after running this.
 --
 -- Safe to run more than once: a second run deletes 0 rows.
 -- Run in the Supabase SQL editor.
 -- =====================================================================
 
--- Preflight (read-only, optional): rows in other tables that still point
--- at a seed product. Both should return no rows.
+-- Preflight (read-only, recommended): rows in other tables that point at a
+-- seed product. Option groups listed here are deleted with it; featured rows
+-- listed here are left unlinked. No rows = nothing else is affected.
 -- SELECT id, title, menu_item_id FROM public.featured_items
 --  WHERE menu_item_id::text LIKE '5eed5eed-%';
 -- SELECT id, product_id FROM public.product_option_groups

@@ -3127,7 +3127,9 @@ touches):
      only another reason to celebrate.
 
 **Smaller items (not yet scheduled):**
-- **Admin sync badge is misleading.** The admin sync badge (admin.js
+- **Admin sync badge is misleading.** *Label done 2026-12-20 (loose end
+  14): it reads "Up to date · content v35" with an explanatory tooltip.
+  Showing the live SW version beside it is still open.* The admin sync badge (admin.js
   ≈158, `badge.textContent = …`) shows `Up to date (v133)`. That number is the site_metadata
   content_version, but it reads like a build version. Relabel it (e.g.
   "Content v133"), and show the live `SW_VERSION` next to it, because that
@@ -3253,11 +3255,11 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
    e. **Ramadan featured card title** (`.product-card-link`, large) 2.91.
    f. **Cart "Remove"** (`.remove-item`): default 4.37, Independence Day
       4.44. Nit.
-   g. **Admin login card (pre-existing, not dark mode):** the login screen
-      is a dark card in every theme by design, but its text uses the light
-      tokens: "Toke Bakes Admin" h2 and the field labels **1.04-1.31**
-      (effectively invisible), the subtitle and help text 2.15-2.76. Give
-      the card its own light text, or make the card light.
+   g. ~~Admin login card~~ **Fixed 2026-12-20 (loose end 14):** the dark
+      card came from the inline `#admin-critical-shell` style (fixed dark
+      colours left from dark mode, an ID selector that beat admin.css's
+      `--surface`). It now uses theme tokens, so the card is light: title
+      and labels 15.1, subtitle and help 6.6.
    h. Search placeholder: loose end 7 (default 4.38, Christmas 4.36).
    Exempt, not counted: the cart "−" at quantity 1 is `:disabled`
    (opacity 0.5).
@@ -3402,10 +3404,12 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       search and tie the seeds to each other.
     - **Delete file:** names the 12 ids one by one AND requires the
       prefix, so it can't touch any other row. It runs in one transaction.
-      If a seed product has since been featured or given options in the
-      admin, the foreign key stops it and nothing is deleted. Its
-      preflight lists those rows; remove them in the admin and run it
-      again. Check afterwards: `SELECT count(*) FROM menu_items WHERE
+      *(Corrected 2026-12-20: this said a foreign key would stop the
+      delete. Per the project docs, 6.7, it doesn't.)* Deleting a product
+      cascades to its option groups and values, and sets `menu_item_id` to
+      null on featured rows linked to it, which stay, unlinked. The
+      preflight lists both kinds; deal with any featured rows in the admin.
+      Check afterwards: `SELECT count(*) FROM menu_items WHERE
       id::text LIKE '5eed5eed-%'` returns 0.
     - **Spread** (existing categories, product types, as asked; the planned
       occasion categories in "Blocked on the owner" item 2 replace them
@@ -3426,6 +3430,56 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       The "Fully customizable" pill shows on every card. Cards in a row
       stretch to the tallest (807px on desktop), so short-name cards have
       a large empty band above the price.
+
+14. **Admin fixes from the owner-task audit (owner, 2026-12-20;
+    committed locally, not pushed).** Admin only; the storefront isn't
+    touched. No SW bump: admin-panel.html, admin.js and admin.css aren't
+    precached.
+    - **Photo optional (was blocking 14 of 19 products).** No photo is
+      required on edit, or on create (a warning toast instead: "Product
+      saved without a photo..."). An edit without a new file **leaves
+      `image` out of the PATCH**, so the stored value is kept: an empty
+      image isn't "no photo", and there's no cached URL to send back for
+      one. Create without a photo sends `image: ""`. The preview says "No
+      photo yet" and is built with createElement (it was innerHTML with the
+      database URL).
+    - **Description optional.** `required` removed (the browser blocked the
+      3 migrated deals and 2 seeds before any code ran).
+    - **Login contrast:** see 9g. Changing the critical shell's body colour
+      to `--text` also fixed 6 stats-tab table cells that were invisible
+      (1.13 -> 15.7). A diff of every text element on the dashboard showed
+      no other changes.
+    - **Category dropdown.** Built from the categories the loaded products
+      use, with counts, plus "+ Add a new category". Names are matched like
+      the storefront matches them, ignoring case: "Cakes" reuses "cakes". A
+      plain singular/plural near-copy ("cake") is refused with a message.
+      Choosing a category is required ("Choose a category, or add a new
+      one").
+    - **Help text:** "Any photo up to 10MB (JPEG, PNG or WebP). It's shrunk
+      automatically" (was "Max 500KB") on all three image fields.
+    - **Hero button link:** `type="url"` became `type="text"`. The
+      browser's url check refused relative links, so **no live slide
+      could be saved**. The placeholder is `index.html?category=cakes`,
+      with help listing category, deals and https://. admin.js still checks
+      the value.
+    - **Wording:** "Position" (with "1 shows first..."), "Calories
+      (optional, not shown on the shop)", "Photo description" with a plain
+      explanation, "Button text/link", and the login note no longer
+      mentions Supabase Auth / `app_admins`. Error messages to match.
+    - **No customer chat widget in the admin** (the loader call and the
+      function are removed from admin.js).
+    - **Theme previews:** `.png` became `.webp`, and Valentine's file name
+      is fixed. All 6 load.
+    - **Badge:** "Up to date · content vN" plus a tooltip.
+    - **Verified headless:** the real `saveMenuItem` via `requestSubmit`,
+      with only the network calls stubbed. The 12 seeds' shape (empty image
+      and description) and the migrated deals' shape save, with no `image`
+      key sent. Create without a photo sends `image: ""` and warns. The
+      category cases behave as described. The button link accepts
+      `index.html?category=cakes`.
+    - **Open: HEIC.** Still refused ("convert to JPEG or PNG first").
+      Options were reported to the owner on 2026-12-20; waiting on a
+      decision.
 
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed
