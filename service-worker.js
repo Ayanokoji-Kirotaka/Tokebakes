@@ -759,7 +759,13 @@ async function routeRequest(request, event) {
         cacheName: CACHE_NAMES.assets,
         // Was 16s: render-blocking, same reasoning as CSS_NETWORK_TIMEOUT_MS.
         timeoutMs: CSS_NETWORK_TIMEOUT_MS,
-        fetchOptions: { cache: "no-store" },
+        // no-cache, not no-store (v58): still revalidated with the server on
+        // every load, but as a conditional request (ETag/Last-Modified, both
+        // sent by Vercel), so an unchanged stylesheet is a 304 instead of a
+        // full download (style.css ~22 KB gzipped) on every page view. The
+        // theme files' ?v=<theme timestamp> is stable between theme changes,
+        // so they revalidate the same way.
+        fetchOptions: { cache: "no-cache" },
         allowOpaque: false,
         allowCacheBustFallback: true,
         precacheFallback: true,

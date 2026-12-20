@@ -3253,8 +3253,10 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       featured items and no cache (first visit), the row now pops in
       above the catalogue instead of holding skeletons.
 12. ~~Updates never arrive: "Update available" toast, refresh still serves
-    the previous build (owner, live, 2026-12-17).~~ **Fixed, SW v58,
-    committed locally.**
+    the previous build (owner, live, 2026-12-17).~~ **Fixed, SW v58
+    (pushed).** Follow-up, committed locally, not pushed: theme-CSS route
+    `no-store` -> `no-cache` (below). SW_VERSION stays v58: no precached
+    file changed, and a changed service-worker.js installs anyway.
     - **Not missing skipWaiting/claim.** The worker already had both:
       `skipWaiting()` in install and `clients.claim()` in activate.
     - **Cause 1, activation blocked.** `skipWaiting()` only activates the
@@ -3300,11 +3302,26 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
         +0.18s, load +0.19s. First paint not later (3.1s against 3.4s,
         noise: it waits on `style.css`, network-first in both). The 2s CSS
         timeout isn't reached on Slow 3G (product-card.css 304 at 0.95s).
-      - **Found, not changed:** the theme-CSS route fetches with
-        `cache: "no-store"`, so `style.css` is a **full download on every
-        load** for every visitor (about 22 KB gzipped; 1.3s on Slow 3G).
-        It was like that before v58 too. `no-cache` would give a 304 with
-        the same freshness. Owner's call.
+      - **Found, then fixed (owner, 2026-12-20):** the theme-CSS route
+        fetched with `cache: "no-store"`, so `style.css` was a full download
+        on every load for every visitor (about 22 KB gzipped; 1.3s on Slow
+        3G). It had been like that since before v58. Now it uses
+        `cache: "no-cache"`: same freshness (revalidated with the server on
+        every load), but sent as a conditional request. Vercel sends both
+        `ETag` and `Last-Modified` for `style.css` and the theme files
+        (checked live). The theme files use the same route.
+        `theme-*.css?v=<theme timestamp>` keeps a stable URL between theme
+        changes (theme-manager.js reads the stored update time), so they
+        revalidate too.
+        Harness (Slow 3G, repeat visit, warm caches; server sends ETag +
+        Last-Modified like Vercel), before and after:
+        - Default theme: `style.css` was 200 (99 KB raw), now **304, no
+          body**, done at 0.95s (was 1.31s).
+        - Christmas: `theme-christmas.css?v=…` was 200, now **304**, done
+          at 1.41s (was 1.88s). `style.css` is 304 too.
+        - Changed `style.css` between visits: a full 200 with the new
+          contents, which the page applied.
+        - Product-card CSS and all 10 JS files: 304, unchanged.
       - Measurement gotchas: Chrome doesn't store responses in its HTTP
         cache over a certificate error, so `--ignore-certificate-errors`
         turns every 304 into a 200. Pin the test cert with
