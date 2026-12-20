@@ -149,7 +149,7 @@ Supabase (hosted)            Project ref pxegqpnugoygqccpvdqf. Provides:
                                /storage/v1/object/...
   - Supabase Realtime          Code exists in scripts/update-sync.js but is
                                never active. See 5.2.
-SQL (PL/pgSQL)               supabase-reset-reborn.sql: the full schema,
+SQL (PL/pgSQL)               archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt: the full schema,
                              functions, triggers, RLS policies, storage
                              buckets and grants.
 Font Awesome 6.5.1 (CDN)     Icons. Loaded from cdnjs.cloudflare.com on every
@@ -368,7 +368,7 @@ Tracked files (as of c2439ce). Line counts are approximate.
                              Relative "Sitemap: /sitemap.xml".
   sitemap.xml            39  The 6 public pages on tokebakes-ten.vercel.app.
                              lastmod 2026-08-16.
-  supabase-reset-reborn.sql 1,304  THE database definition. DESTRUCTIVE:
+  archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt 1,304  THE database definition. DESTRUCTIVE:
                              drops and recreates all project tables. Run
                              manually in the Supabase SQL editor. See 6.
   README.md              31  Short description and local server commands.
@@ -439,7 +439,7 @@ buckets and are referenced by full URL in the database rows.
 Entry points:
   - Public: index.html (and any other page, since each is standalone).
   - Admin: admin-panel.html.
-  - Database: supabase-reset-reborn.sql.
+  - Database: archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt.
   - Configuration: scripts/config.js.
 
 
@@ -830,7 +830,7 @@ can keep old copies (stale-while-revalidate).
 
 
 ================================================================================
-6. DATABASE AND DATA MANAGEMENT  (source: supabase-reset-reborn.sql)
+6. DATABASE AND DATA MANAGEMENT  (source: archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt)
 ================================================================================
 
 [UNVERIFIED] Everything below describes the SQL file. I could not inspect the
@@ -1041,7 +1041,7 @@ Consistency: there are no multi-statement transactions from the client.
 
 6.8 First-time database bootstrap
 ---------------------------------
-1. Run supabase-reset-reborn.sql in the Supabase SQL editor (DESTRUCTIVE).
+1. Run archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt in the Supabase SQL editor (DESTRUCTIVE).
 2. Create the admin user in Supabase Auth (dashboard), then copy its UUID.
 3. INSERT INTO public.app_admins (user_id, role) VALUES ('<uuid>','owner');
 4. Optional: insert the Default theme row (commented example at
@@ -1392,7 +1392,7 @@ Deploy checklist:
 
 11.3 Precautions for the next AI
 --------------------------------
-- Do not run supabase-reset-reborn.sql against production.
+- Do not run archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt against production.
 - Do not loosen RLS policies or grants. Add new tables with RLS enabled and
   explicit policies, mirroring the existing *_public_read / *_admin_all
   pattern.
@@ -1408,7 +1408,7 @@ Deploy checklist:
 
 12.1 How to approach this codebase
 ----------------------------------
-1. Read, in order: scripts/config.js -> supabase-reset-reborn.sql (tables and
+1. Read, in order: scripts/config.js -> archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt (tables and
    policies) -> scripts/update-sync.js (concepts only) -> script.js sections
    listed in 5.6 -> spa-manager.js reinitializePage -> admin.js saveItem and
    one save* function.

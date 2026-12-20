@@ -91,7 +91,7 @@ was too large to review in one sitting, and the DROP can't be written
 blind. `get_site_stats_counts` returns `specials_items_total` and
 `get_site_state_snapshot` returns `specials_last_updated_at`, so database
 functions read the table, and the update-signal functions may as well.
-supabase-reset-reborn.sql is not readable in these sessions (auto-mode deny
+archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt is not readable in these sessions (auto-mode deny
 rule), so the owner runs the preflight and sends back the results.
 Owner answer: Import **accepts** an old backup that still has a `specials`
 array, **skips** it and says so.
@@ -1051,7 +1051,7 @@ cart shape change, no RLS change.
   `is_available = is_active`; display_order after every existing menu item.
   `category = 'pastries'` and `tags = '{}'` are set **explicitly** (the repo
   can't confirm `category`'s nullability: the only file defining menu_items
-  is supabase-reset-reborn.sql, not read), description/image COALESCEd to
+  is archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt, not read), description/image COALESCEd to
   `''`. A commented read-only preflight lists menu_items columns that are
   NOT NULL with no default. `cta_label`, `is_special`, `badge_right_*` are
   not carried over. The 3 migrated dummy rows add a "Pastries" category chip
@@ -1378,7 +1378,7 @@ this file. No storage keys, no cart shape change, no RLS change.
 - **SQL (additive, re-runnable):** `menu_items.original_price NUMERIC(12,2)
   NULL` (CHECK > 0) and `menu_items.lead_time_days INTEGER NULL` (CHECK
   1..365), column comments, `NOTIFY pgrst, 'reload schema'`. Existing RLS
-  covers the new columns. (supabase-reset-reborn.sql was not read or
+  covers the new columns. (archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt was not read or
   changed; it is blocked for this agent.)
 - **Deploy order:** the storefront works before or after the SQL (every
   menu query is `select=*`; a missing column just means no discount). The
@@ -2915,7 +2915,7 @@ touches):
 - Schema: `original_price` goes in a separate additive SQL file for the
   owner to run. Dropping the `specials` table is destructive: do it last, as
   its own owner-run step, only once nothing reads it. Never via
-  supabase-reset-reborn.sql. No staging, so nothing is tested by editing live
+  archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt. No staging, so nothing is tested by editing live
   rows.
 - The 3 live specials rows: convert them to discounted menu items, or let
   them go? Owner decides.
@@ -3570,7 +3570,7 @@ image files (section 7).
 
 ## 5. Hard constraints
 
-- Never run `supabase-reset-reborn.sql`: it DROPs every table. A needed
+- Never run `archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt`: it DROPs every table. A needed
   migration goes in a separate additive SQL file for the owner to run.
 - Local dev talks to **production** Supabase (config.js is hardcoded and there
   is no staging). No destructive writes. Don't test by editing live content

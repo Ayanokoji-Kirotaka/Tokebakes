@@ -5,7 +5,7 @@ Supabase accessed directly from the browser with the anon key; security is RLS.
 Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
 
 ## Never
-- Run supabase-reset-reborn.sql. It DROPs every table.
+- Run archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt. It DROPs every table.
 - Rename or remove any localStorage/sessionStorage key, the cart entry shape,
   configuration_key, or the content_version sync (site_metadata,
   get_update_signal, bump_update_signal).
