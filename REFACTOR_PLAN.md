@@ -3090,6 +3090,41 @@ touches):
    real orders table with a paid status** (the bank-transfer project, D6).
    `order_submitted` counts WhatsApp opens, not sales, so a counter built
    from it would be dishonest.
+5. **About section: later, the owner writes it (owner, 2026-12-20). Held
+   copy below.** The two hero side cards were removed on 2026-12-20 (the
+   hero is now headline, subhead and CTAs over the image, on desktop and
+   phone; SW v59). Their copy is **held for a future about section** so it
+   isn't lost. Don't build the section until the owner supplies the text.
+   This is reference material, not approved final copy. Verbatim, as it
+   was in index.html (the line break after "dessert—" rendered as a
+   space):
+   ```html
+   <div class="hero-panel hero-panel--signature">
+     <span class="panel-label">Our Signature</span>
+
+     <h3>Beauty You Can Taste.</h3>
+
+     <p>
+       Every creation is thoughtfully designed to delight the eyes,
+       satisfy the palate, and become the highlight of every celebration.
+     </p>
+   </div>
+
+   <div class="hero-panel hero-panel--mini">
+     <span class="panel-label">Always in Season</span>
+
+     <p>
+       There's never a wrong time for great dessert—
+       only another reason to celebrate.
+     </p>
+   </div>
+   ```
+   As plain text:
+   - **Our Signature.** "Beauty You Can Taste." Every creation is
+     thoughtfully designed to delight the eyes, satisfy the palate, and
+     become the highlight of every celebration.
+   - **Always in Season.** There's never a wrong time for great dessert—
+     only another reason to celebrate.
 
 **Smaller items (not yet scheduled):**
 - **Admin sync badge is misleading.** The admin sync badge (admin.js
@@ -3205,9 +3240,8 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       (`.qty-btn.increase`): Halloween **2.87**, default 4.03, Valentine
       4.10. Fix as planned: an `--on-primary` token per theme (one value now,
       not one per mode), used by every white-on-primary control.
-   b. **Hero card labels** (`.panel-label`, `--primary-strong` on the cream
-      card): Halloween **1.65**, Valentine 1.75, Independence Day 2.18,
-      Christmas 2.72. Default and Ramadan pass.
+   b. *(Dropped 2026-12-20: the hero cards and their labels were removed,
+      not fixed. Letter kept so references to 9c-9h stay valid.)*
    c. **Halloween `--primary-strong` / heading text:** discounted price on
       the PDP (`.pdp-price`, large) 2.15 (Valentine 2.31); privacy/terms h1
       2.65; footer "Toke Bakes" h3 2.71; card "Now" price
@@ -3248,6 +3282,8 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       `--text-light` was down to ~4.5). Not fixed: the `.panel-label`
       (`--primary-strong`) is below 4.5 on the card in Christmas 2.7,
       Halloween 1.6, Independence Day 2.1 and Valentine 1.7 (light).
+      *Moot since 2026-12-20: the cards were removed (Deferred item 5
+      holds their copy).*
     - **"Featured Creations" flash.** The section ships `hidden` in
       index.html with no skeletons; `renderFeaturedItems` unhides it. With
       featured items and no cache (first visit), the row now pops in

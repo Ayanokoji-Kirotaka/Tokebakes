@@ -429,7 +429,9 @@ header {
   width: min(1160px, calc(100% - 2rem));
   margin: 0 auto;
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(280px, 0.9fr);
+  /* One column: headline, subhead and CTAs over the image. The second
+     column held the side cards, removed 2026-12-20. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2rem;
   align-items: center;
   padding: clamp(1.5rem, 4vw, 3.5rem) 0 2rem;
@@ -474,73 +476,6 @@ header {
   flex-wrap: wrap;
   gap: 1rem;
   margin-top: 0.5rem;
-}
-
-.hero-panels {
-  display: grid;
-  gap: 1.25rem;
-}
-
-.hero-panel {
-  position: relative;
-  overflow: hidden;
-  /* The glow below is positioned and the text isn't, so without this the
-     glow painted OVER the text and washed out whatever sat under it ("delight
-     the eyes", "only another"). isolate + z-index: -1 keeps it above the
-     card's background and behind its text. */
-  isolation: isolate;
-  background: linear-gradient(180deg, rgba(255, 250, 244, 0.95), rgba(245, 222, 209, 0.95));
-  border: 1px solid rgba(141, 93, 60, 0.14);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-md);
-  padding: 1.8rem;
-}
-
-.hero-panel::before {
-  content: "";
-  position: absolute;
-  top: -2rem;
-  right: -2rem;
-  width: 180px;
-  height: 180px;
-  border-radius: 50%;
-  background: rgba(255, 205, 160, 0.28);
-  filter: blur(28px);
-  pointer-events: none;
-  z-index: -1;
-}
-
-.hero-panel--signature {
-  min-height: 240px;
-}
-
-.hero-panel--mini {
-  min-height: 180px;
-}
-
-.panel-label {
-  display: inline-flex;
-  text-transform: uppercase;
-  letter-spacing: 0.18em;
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--primary-strong);
-}
-
-.hero-panel h3 {
-  margin: 1rem 0 0.75rem;
-  color: var(--text);
-  font-size: 1.4rem;
-  line-height: 1.3;
-}
-
-.hero-panel p {
-  margin: 0;
-  /* --text, not --text-light: the card is 95% opaque over the hero, and
-     --text-light fell to ~4.5:1 at its darkest point in some themes.
-     --text is >= 9.5:1 there in all 6 themes. */
-  color: var(--text);
-  line-height: 1.85;
 }
 
 .carousel-dots {
@@ -656,10 +591,6 @@ header {
 
   .hero h2 {
     font-size: 2.5rem;
-  }
-
-  .hero-panels {
-    gap: 1rem;
   }
 }
 
@@ -3214,29 +3145,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   font-size: clamp(1rem, 1.6vw, 1.15rem);
   line-height: 1.5;
   color: var(--text-light);
-}
-
-.hero-panel {
-  padding: 1.35rem;
-}
-
-.hero-panel--signature,
-.hero-panel--mini {
-  min-height: 0;
-}
-
-.hero-panel h3 {
-  margin: 0.6rem 0 0.5rem;
-}
-
-.hero-panel p {
-  line-height: 1.6;
-}
-
-@media (max-width: 980px) {
-  .hero-panels {
-    display: none;
-  }
 }
 
 @media (max-width: 768px) {
