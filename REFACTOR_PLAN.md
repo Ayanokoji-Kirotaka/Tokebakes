@@ -3477,6 +3477,27 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       key sent. Create without a photo sends `image: ""` and warns. The
       category cases behave as described. The button link accepts
       `index.html?category=cakes`.
+    - **Correction (owner found it live, 2026-12-20): the claim above was
+      wrong.** `saveItem` still had
+      `menu: ["title", "description", "price", "image"]` in its
+      required-fields check, so every product edit without a new photo,
+      and every product with an empty description, failed at 25% with
+      "Missing required fields: …" (Vanilla Cake, Lemon Drizzle Loaf,
+      Banana Pudding). The headless test had stubbed the layer that
+      contains the check, so it never ran. Fixed: menu requires
+      `["title", "price"]`; featured and carousel still require their
+      image. Re-tested by calling `saveItem` directly and through
+      `saveMenuItem`, with only `secureRequest` and the content-version
+      calls stubbed, against both the old and new code. Old: "Missing
+      required fields: description, image". New: an update PATCHes with no
+      `image` key, a create sends `image: ""`, price 0 saves, and a
+      missing title or price is still refused. Featured and carousel
+      without an image are still refused. SW v61.
+    - **Testing rule from this:** stub only the network calls
+      (`secureRequest`, `fetchServerUpdateSignal`,
+      `ensureContentVersionAfterWrite`), never `saveItem` or anything else
+      that validates. Run the test against the previous commit too, to
+      prove it reaches the check.
     - **HEIC: Option C done (owner, 2026-12-20).** Still refused, but
       now with instructions: choose a JPEG or PNG, or change the camera
       (iPhone: Settings > Camera > Formats > Most Compatible; Samsung:

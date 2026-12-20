@@ -1,4 +1,4 @@
-const SW_VERSION = "v60";
+const SW_VERSION = "v61";
 const CACHE_PREFIX = "toke-bakes";
 const CACHE_NAMES = {
   precache: `${CACHE_PREFIX}-precache-${SW_VERSION}`,

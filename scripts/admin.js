@@ -4738,7 +4738,10 @@ async function saveItem(itemType, formData, options = {}) {
     // Validate required fields - UPDATED WITH CAROUSEL
     const requiredFields = {
       featured: ["title", "description", "image"],
-      menu: ["title", "description", "price", "image"],
+      // Photo and description are optional for products (loose end 14):
+      // an update leaves image out of the PATCH so the stored one is kept,
+      // and a create sends image "" (the shop shows a placeholder).
+      menu: ["title", "price"],
       carousel: ["alt", "image"], // Added
     };
 
