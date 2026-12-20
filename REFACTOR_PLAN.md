@@ -3477,9 +3477,22 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       key sent. Create without a photo sends `image: ""` and warns. The
       category cases behave as described. The button link accepts
       `index.html?category=cakes`.
-    - **Open: HEIC.** Still refused ("convert to JPEG or PNG first").
-      Options were reported to the owner on 2026-12-20; waiting on a
-      decision.
+    - **HEIC: Option C done (owner, 2026-12-20).** Still refused, but
+      now with instructions: choose a JPEG or PNG, or change the camera
+      (iPhone: Settings > Camera > Formats > Most Compatible; Samsung:
+      turn off "High efficiency pictures" in the camera settings). The
+      refusal comes when the file is picked (no broken preview) and again
+      on save. HEIC is also detected by its `.heic`/`.heif` name, because
+      some browsers give it an empty type. The toast stays 20 s (errors
+      normally 5 s). TIFF/RAW keep the old one-line refusal.
+    - **Option A: the fix to build if an iPhone user ever takes over the
+      admin.** Convert HEIC to JPEG in the browser before the existing
+      compression, with heic2any (a bundle of over 1 MB). Vendor it
+      into the repo rather than loading it from a CDN, and load it lazily,
+      only when a HEIC file is picked, so the admin's normal load doesn't
+      pay for it. Replace the refusal in `compressImage` and
+      `attachImagePreviewHandler` (`isHeicImageFile` is already the
+      detection). Not built now, by the owner's decision.
 
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed

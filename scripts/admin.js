@@ -2429,6 +2429,11 @@ function attachImagePreviewHandler(imageFieldId, previewContainerId) {
       previewContainer.innerHTML = "";
       return;
     }
+    if (isHeicImageFile(file)) {
+      previewContainer.innerHTML = "";
+      showHeicPhotoMessage();
+      return;
+    }
     if (!file.type.startsWith("image/")) {
       previewContainer.innerHTML = "";
       showNotification("Please select a valid image file.", "error");
@@ -3488,9 +3493,44 @@ function showPopupInternal(options) {
 
 // ================== IMAGE COMPRESSION ==================
 
+// HEIC/HEIF (the default camera format on iPhones and many Samsungs) can't
+// be decoded by canvas in most browsers, so it's refused with instructions
+// instead of failing later. Option A (convert in the browser) is logged in
+// REFACTOR_PLAN loose end 14 for if an iPhone user takes over the admin.
+// Some browsers give HEIC files an empty type, so the extension is checked too.
+const HEIC_PHOTO_MESSAGE =
+  "This photo is in HEIC format, which the admin can't read. Choose a JPEG or PNG instead, or set the phone camera to save JPEGs and take the photo again. " +
+  "iPhone: Settings > Camera > Formats > Most Compatible. " +
+  'Samsung: turn off "High efficiency pictures" in the camera settings.';
+const HEIC_PHOTO_MESSAGE_DURATION_MS = 20000;
+
+function isHeicImageFile(file) {
+  if (!file) return false;
+  const type = String(file.type || "").toLowerCase();
+  if (type === "image/heic" || type === "image/heif") return true;
+  if (type === "image/heic-sequence" || type === "image/heif-sequence") {
+    return true;
+  }
+  return /\.(heic|heif)$/i.test(String(file.name || ""));
+}
+
+function showHeicPhotoMessage() {
+  showNotification(HEIC_PHOTO_MESSAGE, "error", {
+    duration: HEIC_PHOTO_MESSAGE_DURATION_MS,
+  });
+}
+
 async function compressImage(file, maxSizeKB = 300) {
   return new Promise((resolve, reject) => {
     // 1. VALIDATION WITH USER-FRIENDLY ERRORS
+    if (isHeicImageFile(file)) {
+      showHeicPhotoMessage();
+      // Same text as the toast: the save path shows error.message too, and the
+      // toast de-duplication drops that repeat instead of stacking a second one.
+      reject(new Error(HEIC_PHOTO_MESSAGE));
+      return;
+    }
+
     if (!file.type.startsWith("image/")) {
       showNotification(
         "Please select an image file (JPEG, PNG, WebP, etc.).",
@@ -3501,15 +3541,10 @@ async function compressImage(file, maxSizeKB = 300) {
     }
 
     // Check for unsupported formats
-    const unsupportedFormats = [
-      "image/heic",
-      "image/heif",
-      "image/raw",
-      "image/tiff",
-    ];
+    const unsupportedFormats = ["image/raw", "image/tiff"];
     if (unsupportedFormats.includes(file.type.toLowerCase())) {
       showNotification(
-        "Please convert HEIC/TIFF/RAW images to JPEG or PNG first.",
+        "Please convert TIFF/RAW images to JPEG or PNG first.",
         "error",
       );
       reject(new Error("Unsupported image format"));
@@ -4026,7 +4061,7 @@ function ensureToastUi() {
   return wrap;
 }
 
-function showAdminPopup(message, type = "success") {
+function showAdminPopup(message, type = "success", options = {}) {
   const wrap = ensureToastUi();
   if (!wrap) return;
   const normalizedType = ["success", "error", "info", "warning"].includes(type)
@@ -4086,11 +4121,17 @@ function showAdminPopup(message, type = "success") {
     warning: 3600,
     error: 5000,
   };
-  setTimeout(dismiss, timeoutByType[normalizedType] || 3200);
+  const customDuration = Number(options?.duration);
+  setTimeout(
+    dismiss,
+    customDuration > 0
+      ? customDuration
+      : timeoutByType[normalizedType] || 3200,
+  );
 }
 
-function showNotification(message, type = "success") {
-  showAdminPopup(message, type);
+function showNotification(message, type = "success", options = {}) {
+  showAdminPopup(message, type, options);
 }
 
 function setLoginFeedback(message = "", type = "info") {
