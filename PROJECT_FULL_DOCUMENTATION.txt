@@ -54,7 +54,7 @@ TABLE OF CONTENTS
 1.1 What it is
 --------------
 Toke Bakes is the website of a small artisan bakery in Nigeria (prices are in
-Nigerian Naira, shown as "NGN"; the phone number is +234 706 346 6822). It
+Nigerian Naira, shown as "₦"; the phone number is +234 706 346 6822). It
 sells cakes, cupcakes and pastries. It has two parts:
 
   a) A public site: a home page with a hero carousel and "Featured Creations",
@@ -630,8 +630,8 @@ on page-specific <script> tags.
                        by default). Ordering skips the cart.
            Discount chip "-X% OFF" when original_price > price. Otherwise a
            "SPECIAL" fire badge when is_special is true.
-           Prices are formatted as "NGN 12,500" (formatNairaValue /
-           formatPrice with the en-NG locale).
+           Prices are formatted as "₦12,500" (formatNairaValue /
+           formatPrice: whole naira, rounded, en-NG grouping).
            NOT displayed anywhere publicly: menu category, tags, calories,
            and featured_items.menu_item_id.
   2516-2530 Business constants: CART_KEY "toke_bakes_cart_v1",
@@ -674,7 +674,7 @@ on page-specific <script> tags.
   4711-5201 The order sheet. buildPreparedOrderPayload builds the summary
            rows and the WhatsApp text:
              "Hello Toke Bakes, ... - Product: X / Preferences: ... /
-              Quantity | Unit Price | Total ... Order total: NGN ...
+              Quantity | Unit Price | Total ... Order total: ₦...
               Name: / Phone: / Delivery address: ..."
            It returns {waUrl: "https://wa.me/2347063466822?text=...",
            instagramUrl: ""}. The bottom sheet (#order-bottom-sheet) has two
@@ -1432,7 +1432,7 @@ Deploy checklist:
 - Rendering: build the DOM with createElement/textContent, or escapeHtml
   for template strings.
 - Money: use the toMoney / addMoney / multiplyMoney helpers. Display with
-  formatPrice and the "NGN " prefix.
+  formatPrice and a "₦" prefix with no space.
 - Data access: public pages use loadFromSupabase (anon). The admin uses
   secureRequest (JWT). After any admin write, make sure the content version
   is bumped (ensureContentVersionAfterWrite) and dataSync.notifyDataChanged

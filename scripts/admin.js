@@ -1433,11 +1433,7 @@ function formatStatsCount(value) {
 }
 
 function formatStatsMoney(value) {
-  const amount = toMoney(value, 0);
-  return `NGN ${amount.toLocaleString("en-NG", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  })}`;
+  return `₦${formatPrice(value)}`;
 }
 
 function setStatsStatus(message, isError = false) {
@@ -2247,7 +2243,7 @@ class ModernConfirmationDialog {
           }
           ${
             itemDetails.price
-              ? `<p><strong>Price:</strong> \u20A6${formatPrice(
+              ? `<p><strong>Price:</strong> ₦${formatPrice(
                   itemDetails.price,
                 )}</p>`
               : ""
@@ -2338,14 +2334,15 @@ async function getItemDetails(itemId, itemType) {
   };
 }
 
-// Price formatting function
+// Price formatting: whole naira, rounded (not truncated), thousands
+// separated, e.g. 28500 -> "28,500". Callers prefix the naira sign with no
+// space: `₦${formatPrice(x)}`. Same rule as the storefront's formatPrice.
 function formatPrice(num) {
   const amount = Number(num);
   const safe = Number.isFinite(amount) ? amount : 0;
-  const normalized = Math.round((safe + Number.EPSILON) * 100) / 100;
-  return normalized.toLocaleString("en-NG", {
+  return Math.round(safe).toLocaleString("en-NG", {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 0,
   });
 }
 
@@ -2395,7 +2392,7 @@ function formatOptionAdjustmentLabel(value) {
   const amount = toMoney(value || 0, 0);
   if (amount === 0) return "No extra charge";
   const prefix = amount > 0 ? "+" : "-";
-  return `${prefix}NGN ${formatPrice(Math.abs(amount))}`;
+  return `${prefix}₦${formatPrice(Math.abs(amount))}`;
 }
 
 function parseDisplayOrderValue(value, fallback = 0) {
@@ -2583,9 +2580,9 @@ function updateMenuDiscountPreview() {
     priceRaw === "" ? null : priceRaw,
   );
   hint.textContent = meta
-    ? `Customers see: -${meta.percent}% OFF, was NGN ${formatPrice(
+    ? `Customers see: -${meta.percent}% OFF, was ₦${formatPrice(
         meta.original,
-      )}, now NGN ${formatPrice(meta.discounted)}.`
+      )}, now ₦${formatPrice(meta.discounted)}.`
     : "The original price must be higher than the price, or blank.";
 }
 
@@ -5641,7 +5638,7 @@ function buildOptionValueRow(value = {}) {
       <input
         type="number"
         class="option-value-price"
-        step="0.01"
+        step="1"
         placeholder="0"
         value="${priceAdjustment}"
         style="font-size:1.1rem;min-width:90px;padding:0.5rem 0.7rem;"

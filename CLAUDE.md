@@ -16,7 +16,7 @@ Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
 ## Always
 - Check: run `node --check` on every JS file you changed. There is no test suite.
 - Bump SW_VERSION in service-worker.js when a precached file changes.
-- Money goes through toMoney / addMoney / multiplyMoney, displayed as "NGN 12,500".
+- Money goes through toMoney / addMoney / multiplyMoney, displayed as "₦12,500" (sign, no space, whole naira, rounded) via formatPrice.
 - Grep for a top-level name before declaring it. Classic scripts share one global
   scope; a duplicate top-level const is a SyntaxError that blanks the page.
 - Local dev writes to PRODUCTION Supabase. There is no staging. No destructive writes.

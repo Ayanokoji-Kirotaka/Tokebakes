@@ -2385,7 +2385,7 @@ function showConfigError() {
 }
 
 function formatNairaValue(value) {
-  return `NGN ${formatPrice(Math.max(0, toMoney(value, 0)))}`;
+  return `₦${formatPrice(Math.max(0, toMoney(value, 0)))}`;
 }
 
 function getComputedDiscount(originalPrice, price) {
@@ -4966,10 +4966,14 @@ function ensureChatWidgetScriptLoaded() {
 }
 
 /* Utility functions */
+// Display only: whole naira, rounded (not truncated), thousands separated,
+// e.g. 28500 -> "28,500" and 28.5 -> "29". Cart maths still runs on the
+// exact values through toMoney / addMoney / multiplyMoney. Callers prefix
+// the naira sign with no space: `₦${formatPrice(x)}`.
 function formatPrice(num) {
-  return toMoney(num, 0).toLocaleString("en-NG", {
+  return Math.round(toMoney(num, 0)).toLocaleString("en-NG", {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: 0,
   });
 }
 
@@ -5282,9 +5286,9 @@ async function validateCartItems() {
             index,
             name: cartItem.name,
             status: "price_changed",
-            message: `Price updated from NGN ${formatPrice(
+            message: `Price updated from ₦${formatPrice(
               cartUnitPrice,
-            )} to NGN ${formatPrice(currentUnitPrice)}`,
+            )} to ₦${formatPrice(currentUnitPrice)}`,
             oldPrice: cartUnitPrice,
             newPrice: currentUnitPrice,
             newBasePrice: currentBasePrice,
@@ -5363,7 +5367,7 @@ function formatOptionPriceAdjustment(adjustment) {
   const value = toMoney(adjustment, 0);
   if (value === 0) return "";
   const prefix = value > 0 ? "+" : "-";
-  return ` (${prefix}NGN ${formatPrice(Math.abs(value))})`;
+  return ` (${prefix}₦${formatPrice(Math.abs(value))})`;
 }
 
 function getOrderItemOptionLines(item) {
@@ -5394,9 +5398,9 @@ function getOrderItemMessageLines(item) {
   const quantity = Math.max(1, Math.floor(parseNumber(item?.qty, 1)));
   const itemTotal = multiplyMoney(unitPrice, quantity);
   const baseLine = `- Product: ${name}`;
-  const detailsLine = `  Quantity: ${quantity} | Unit Price: NGN ${formatPrice(
+  const detailsLine = `  Quantity: ${quantity} | Unit Price: ₦${formatPrice(
     unitPrice,
-  )} | Total: NGN ${formatPrice(itemTotal)}`;
+  )} | Total: ₦${formatPrice(itemTotal)}`;
   const optionLines = getOrderItemOptionLines(item).map(
     (line) => `  Preferences: ${line}`,
   );
@@ -6002,7 +6006,7 @@ function buildConfiguratorMarkup(mode = "modal") {
           <span class="pc-qty-value" data-pc="qtyValue" aria-live="polite">1</span>
           <button type="button" class="pc-qty-btn" data-pc="qtyPlus" aria-label="Increase quantity">+</button>
         </div>
-        <div class="pc-total-price" data-pc="totalPrice">NGN 0</div>
+        <div class="pc-total-price" data-pc="totalPrice">₦0</div>
       </div>
       <div class="pc-error-note" data-pc="errorNote" aria-live="polite"></div>
       <div class="pc-action-row">
@@ -6041,7 +6045,7 @@ function buildConfiguratorMarkup(mode = "modal") {
             <span class="pc-qty-value" id="pc-qty-value" data-pc="qtyValue">1</span>
             <button type="button" class="pc-qty-btn" id="pc-qty-plus" data-pc="qtyPlus" aria-label="Increase quantity">+</button>
           </div>
-          <div id="pc-total-price" data-pc="totalPrice">NGN 0</div>
+          <div id="pc-total-price" data-pc="totalPrice">₦0</div>
         </div>
         <div id="pc-error-note" class="pc-error-note" data-pc="errorNote" aria-live="polite"></div>
         <div class="pc-action-row">
@@ -6405,7 +6409,7 @@ function renderConfiguratorGroupOptions() {
           const adjustmentLabel =
             adjustment === 0
               ? "No extra"
-              : `${adjustment > 0 ? "+" : "-"}NGN ${formatPrice(Math.abs(adjustment))}`;
+              : `${adjustment > 0 ? "+" : "-"}₦${formatPrice(Math.abs(adjustment))}`;
 
           return `
             <label class="pc-option">
@@ -6448,7 +6452,7 @@ function renderConfiguratorTotals() {
   const totalPrice = multiplyMoney(unitPrice, quantity);
 
   dom.qtyValue.textContent = String(quantity);
-  dom.totalPrice.textContent = `NGN ${formatPrice(totalPrice)}`;
+  dom.totalPrice.textContent = `₦${formatPrice(totalPrice)}`;
   setConfiguratorError("");
 }
 
@@ -6470,8 +6474,8 @@ function closeProductConfigurator() {
   dom.root.setAttribute("aria-hidden", "true");
   dom.title.textContent = "";
   dom.description.textContent = "";
-  dom.basePrice.textContent = "NGN 0";
-  dom.totalPrice.textContent = "NGN 0";
+  dom.basePrice.textContent = "₦0";
+  dom.totalPrice.textContent = "₦0";
   dom.qtyValue.textContent = "1";
   dom.options.innerHTML = "";
   dom.customMessage.value = "";
@@ -6521,7 +6525,7 @@ async function openProductConfigurator(item) {
   });
   dom.title.textContent = item.title;
   dom.description.textContent = item.description || "";
-  dom.basePrice.textContent = `NGN ${formatPrice(toMoney(item.price, 0))}`;
+  dom.basePrice.textContent = `₦${formatPrice(toMoney(item.price, 0))}`;
 
   activateConfigurator(dom, item, groups);
 
@@ -7015,8 +7019,8 @@ function buildPreparedOrderPayload(orderData) {
       left: item.name,
       right:
         item.qty > 1
-          ? `${item.qty}x NGN ${formatPrice(item.price)}`
-          : `NGN ${formatPrice(item.price)}`,
+          ? `${item.qty}x ₦${formatPrice(item.price)}`
+          : `₦${formatPrice(item.price)}`,
     });
 
     getOrderItemOptionLines(item).forEach((line) => {
@@ -7030,7 +7034,7 @@ function buildPreparedOrderPayload(orderData) {
       summaryRows.push({
         type: "subtotal",
         left: "Subtotal",
-        right: `NGN ${formatPrice(itemTotal)}`,
+        right: `₦${formatPrice(itemTotal)}`,
       });
     }
 
@@ -7055,7 +7059,7 @@ function buildPreparedOrderPayload(orderData) {
     "",
     ...orderLines,
     "",
-    `Order total: NGN ${formatPrice(orderTotal)}`,
+    `Order total: ₦${formatPrice(orderTotal)}`,
     "",
     ...commonContactLines,
     "",
@@ -7067,7 +7071,7 @@ function buildPreparedOrderPayload(orderData) {
     "I would like to place the following order:",
     ...orderLines,
     "",
-    `Order total: NGN ${formatPrice(orderTotal)}`,
+    `Order total: ₦${formatPrice(orderTotal)}`,
     "",
     ...commonContactLines,
   ];
@@ -7147,7 +7151,7 @@ function renderOrderSummary(summaryEl, prepared) {
   totalRow.className = "summary-total";
   totalRow.innerHTML = `
     <div class="s-left"><strong>Order total:</strong></div>
-    <div class="s-right"><strong>NGN ${formatPrice(prepared.orderTotal)}</strong></div>
+    <div class="s-right"><strong>₦${formatPrice(prepared.orderTotal)}</strong></div>
   `;
   fragment.appendChild(totalRow);
   summaryEl.appendChild(fragment);
@@ -7451,7 +7455,7 @@ async function renderCartOnOrderPage(shouldValidate = true) {
             <button class="qty-btn increase" ${
               isUnavailable ? "disabled" : ""
             }>+</button>
-            <div style="margin-left:auto;font-weight:700;">NGN ${formatPrice(
+            <div style="margin-left:auto;font-weight:700;">₦${formatPrice(
               multiplyMoney(unitPrice, quantity),
             )}</div>
           </div>

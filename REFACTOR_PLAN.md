@@ -3508,14 +3508,43 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       new paths. New migrations go in the root until they've been run,
       then move to `supabase/applied/`.
     - **test.txt** (empty scratch file) deleted.
-    - **Open: the reset file move is for the owner.** The destructive
-      reset SQL is to move to
-      `archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt`, with a first line
-      saying what it destroys, and its path updated in CLAUDE.md,
-      `.claude/settings.json` and this plan. Claude's sessions can't
-      touch that file (any command naming it is denied, and reading it
-      was refused), so the owner runs the move. Until then it stays in
-      the root, and every reference still names the old path.
+    - **Reset file moved (owner, commit 5f8a39c).** It is now
+      `archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt`, with a DO-NOT-RUN
+      first line, and CLAUDE.md, `.claude/settings.json` (deny rule now
+      `*reset-reborn*`), PROJECT_FULL_DOCUMENTATION.txt and this plan name
+      the new path. Claude's sessions still can't touch it, by design.
+16. **Prices shown as "₦28,500" (owner, 2026-12-20).** Was "NGN 28.5" /
+    "NGN 18,500". The sign has no space, there are thousands separators and
+    no decimals. Covers product cards, product page, configurator, cart,
+    order page, the WhatsApp message, toasts and the admin (labels, option
+    adjustments, discount preview, stats revenue).
+    - **Display only.** `formatPrice` (script.js and admin.js) rounds to
+      whole naira (`Math.round`, not truncation). Cart maths and stored
+      values still use exact amounts through toMoney / addMoney /
+      multiplyMoney, so no cart entry or stored price changed.
+    - **Font:** Manrope has no ₦ (checked in Google's font files: its
+      latin-ext subset lists the range but has no glyph). Each device was
+      drawing the sign in its own fallback font. Fixed with
+      `styles/fonts/naira-sign-inter.woff2`: Inter subset to U+20A6 only
+      (1.3 KB, variable weight, OFL, licence beside it). It's declared as
+      "TB Naira" with `unicode-range: U+20A6` and placed first in
+      `--font-body` (and the admin's critical shell). Fraunces has its own
+      ₦. Headless Chrome confirms Inter draws the ₦ and Manrope the digits,
+      on the home, product and order pages (390 and 1280) and in the admin.
+      The font is precached (SW v60).
+    - **Admin price inputs are whole naira** (`step="1"` on price, original
+      price and option adjustment). A product still holding a decimal
+      price can't be saved until its price is made whole.
+    - **Open: the 7 original sample products hold decimal prices.**
+      Salted Caramel Cupcake 12.5 (shows ₦13), Berry Cheesecake Slice 16.75
+      (₦17), Midweek Coffee Treat 19.5 / was 24 (₦20), Vanilla Cake 28.5 /
+      was 39 (₦29), Weekend Bundle Deal 39.99 / was 49.99 (₦40 / ₦50).
+      Chocolate Fudge Brownie 14 and Birthday Surprise Box 29 / 35 are
+      whole numbers but just as unrealistic. Rounding makes them readable,
+      not right. Because only the display rounds, a quantity of two can read
+      "2x ₦29 = ₦57". That can't happen with whole-naira prices. **The
+      owner re-enters real prices for these in the admin** (or deletes
+      them) before launch. Nothing was written to the database.
 
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed
