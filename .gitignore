@@ -1,0 +1,15 @@
+# This repo is public. Keep secrets and local junk out of it: a stray .env
+# plus `git add -A` would publish the Supabase service-role key.
+
+# Environment files (secrets)
+.env
+.env.*
+
+# Logs and process ids from local servers and test harnesses
+*.log
+*.pid
+
+# Tooling
+node_modules/
+.DS_Store
+scratchpad/

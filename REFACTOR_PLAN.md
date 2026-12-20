@@ -44,7 +44,7 @@ than pages.
 | V-A1 | Deep-green header band on all 5 pages, white logo/roundel only, search icon overlay, per-theme logo swap removed, seasonal logos out of precache, header cart badge white/deep-green (SW v50) | **Done**, commit ba9a7b0 (SW v50). **Amendment** (search collapsed on phones only, inline field from 769px, SW v51): **Done**, commit af60a89, re-verified 2026-12-15. See V-A1 below |
 | V-A2a | Header state plumbing: `html[data-page-header]` hero/band, static on each page's `<html>` tag, set by spa-manager in the swap step, header transitions off during the swap. No visual change (SW v52) | **Done**, commit af60a89 (SW v52, with the A-1 amendment v51), re-verified 2026-12-15. See V-A2a below |
 | V-A2b | Home: transparent header over hero + hero wash + hero logo removed + search legible over a photo + slim sticky bar, one piece; hero h2/lead/secondary button recoloured; header 80/64px and logo 60/44px on all 5 pages (owner amendments) | Built; revised after owner review 2 (theme contrast fixes, SPA scroll-to-top fix, cached scroll threshold) and review 3 (one-line phone lockup folded in). **Committed locally, not pushed; awaiting owner review/push** (SW v53). Tested with stand-in images. See V-A2b below |
-| V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Built (owner unblocked it 2026-12-17: mechanics, not looks). **Committed locally, awaiting owner review/push** (SW v56; pause fix + placeholder note SW v57). Owner runs supabase-a2c-hero-cta.sql **before** pushing. **Slide images and copy are placeholders** pending the owner. See V-A2c below |
+| V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Built (owner unblocked it 2026-12-17: mechanics, not looks). **Committed locally, awaiting owner review/push** (SW v56; pause fix + placeholder note SW v57). Owner runs supabase/applied/supabase-a2c-hero-cta.sql **before** pushing. **Slide images and copy are placeholders** pending the owner. See V-A2c below |
 | V-A3 | Fact band restyle (weight, not containment) | Not started |
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
@@ -53,8 +53,8 @@ than pages.
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
 | 8b-2b | Storefront dead code left by 8b-1, menu.html/specials.html precache review, specials.html copy | **Done**, commit 25bb888 (SW v47), verified live. See 8b-2b below |
-| 8b-2c | Owner-run SQL dropping `specials` (backup first), written from the preflight results | Built: supabase-phase8b-drop-specials.sql, awaiting owner dump + run. No SW bump (no frontend file). See 8b-2c below |
-| 8c-1 | `site_settings` table (owner-run SQL) + admin "Content" tab | Built: supabase-phase8c-site-settings.sql + Content tab, **awaiting owner SQL run + test/commit**. No SW bump (no precached file). See 8c-1 below |
+| 8b-2c | Owner-run SQL dropping `specials` (backup first), written from the preflight results | Built: supabase/applied/supabase-phase8b-drop-specials.sql, awaiting owner dump + run. No SW bump (no frontend file). See 8b-2c below |
+| 8c-1 | `site_settings` table (owner-run SQL) + admin "Content" tab | Built: supabase/applied/supabase-phase8c-site-settings.sql + Content tab, **awaiting owner SQL run + test/commit**. No SW bump (no precached file). See 8c-1 below |
 | 8c-2 | Storefront flash sale bar (SW v48) | Built, **awaiting owner test/commit** (SW v48). See 8c-2 below |
 | 8c-3 | Fact row + about block removed + Content tab tidy (SW v49); **no deals row** (owner) | Built, **awaiting owner test/commit** (SW v49). See 8c-3 below |
 
@@ -182,7 +182,7 @@ photography sourced.
   cleared, chip pressed) and calls `revealCatalogue`, like the "See deals"
   link. Without it, the SPA would re-swap the page and land back on the
   hero with the filtered grid off-screen. Any other href behaves normally.
-- **CTA targets (data, owner-run SQL `supabase-a2c-hero-cta.sql`):** the
+- **CTA targets (data, owner-run SQL `supabase/applied/supabase-a2c-hero-cta.sql`):** the
   3 dummy rows pointed at `/menu.html`, `/specials.html` (both retired in
   8b) and `/order.html` (a dead end on an empty cart). Now:
   slide 0 "Shop Now" → `index.html?category=cakes`; slide 1 →
@@ -924,8 +924,8 @@ touched. Nothing written to production.
   save → open-tab refresh round trip (needs a live save).
 
 ### 8c-1. Phase 8c-1: what was built (awaiting owner SQL run + test/commit)
-Files: supabase-phase8c-preflight.sql (read-only, already committed),
-supabase-phase8c-site-settings.sql (new, owner runs it), admin-panel.html,
+Files: supabase/applied/supabase-phase8c-preflight.sql (read-only, already committed),
+supabase/applied/supabase-phase8c-site-settings.sql (new, owner runs it), admin-panel.html,
 scripts/admin.js, this file. **No precached file changed, so SW stays
 v47** (admin-panel.html and admin.js are not precached; admin.js is
 network-first since v45). No storefront file touched. No storage key, cart
@@ -952,7 +952,7 @@ changed. Nothing written to production.
     (`specials_public_read`, `set_updated_at_specials`,
     `trg_specials_update_signal`).
 
-**supabase-phase8c-site-settings.sql** (additive, re-runnable, in one
+**supabase/applied/supabase-phase8c-site-settings.sql** (additive, re-runnable, in one
 transaction):
 - **The table:** `public.site_settings`, one row (`id smallint PK
   DEFAULT 1`, `CHECK (id = 1)`).
@@ -1039,7 +1039,7 @@ between Hero Carousel and Themes):
   live save.
 
 ### 8b-1. Phase 8b-1: what was built (awaiting owner SQL run + test/commit)
-Files: supabase-phase8b-migrate-specials.sql (new, owner runs it),
+Files: supabase/applied/supabase-phase8b-migrate-specials.sql (new, owner runs it),
 scripts/script.js, index.html, product.html (comment), api/p.js,
 styles/product-card.css, styles/style.css, service-worker.js (v45 → v46),
 this file. **No admin file touched.** No storage key renamed or removed, no
@@ -1124,7 +1124,7 @@ cart shape change, no RLS change.
 
 ### 8b-2a. Phase 8b-2a: what was built (awaiting owner test/commit + preflight run)
 Files: scripts/admin.js, admin-panel.html, styles/admin.css,
-supabase-phase8b-preflight-specials.sql (new, read-only), this file. **No
+supabase/applied/supabase-phase8b-preflight-specials.sql (new, read-only), this file. **No
 precached file changed, so SW stays v46.** admin.js, admin.css and
 admin-panel.html are not precached; admin.js/admin.css are network-first
 since v45. No storage key renamed or removed, no RLS change, nothing
@@ -1178,7 +1178,7 @@ written to production.
 - **Known side effect:** deleting a migrated menu item leaves its image in
   the `specials` bucket. `extractStoragePath` only matches the menu
   bucket, so the image is orphaned silently. It is not an error.
-- **supabase-phase8b-preflight-specials.sql (read-only):**
+- **supabase/applied/supabase-phase8b-preflight-specials.sql (read-only):**
   - Query A lists, in one result set:
     1. functions whose source mentions specials;
     2. views and matviews whose definition mentions specials;
@@ -1247,7 +1247,7 @@ shape, RLS or sync change. Nothing written to production.
 t.js are precached).
 
 ### 8b-2c. Phase 8b-2c: what was built (awaiting owner dump + run)
-File: **supabase-phase8b-drop-specials.sql** (new; the owner runs it after
+File: **supabase/applied/supabase-phase8b-drop-specials.sql** (new; the owner runs it after
 saving `SELECT * FROM public.specials`). No frontend file changed, so no SW
 bump. Reviewed, not executed (no local Postgres).
 - **One transaction:** `BEGIN … COMMIT`. Any error rolls everything back,
@@ -1371,7 +1371,7 @@ bump. Reviewed, not executed (no local Postgres).
    persists with `prefix` present.
 
 ### 8a. Phase 8a: what was built (awaiting owner SQL run + test/commit)
-Files: supabase-phase8a-menu-discount-lead-time.sql (new, owner runs it),
+Files: supabase/applied/supabase-phase8a-menu-discount-lead-time.sql (new, owner runs it),
 scripts/script.js, scripts/admin.js, admin-panel.html (menu form only),
 styles/product-card.css, styles/style.css, service-worker.js (v43 → v44),
 this file. No storage keys, no cart shape change, no RLS change.
@@ -3393,7 +3393,7 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
         Read states from the registration instead.
 
 13. **SEED PRODUCTS: DELETE BEFORE LAUNCH (added 2026-12-20, owner).**
-    `supabase-seed-dummy-products.sql` adds 12 dummy products to
+    `supabase/applied/supabase-seed-dummy-products.sql` adds 12 dummy products to
     `menu_items` (owner-run, SQL editor). That takes the catalogue to 19, so
     the card redesign (Visual B) and the search phase (S-1/S-2) can be
     judged against a realistic grid. **Delete them before launch with
@@ -3493,6 +3493,29 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       pay for it. Replace the refusal in `compressImage` and
       `attachImagePreviewHandler` (`isHeicImageFile` is already the
       detection). Not built now, by the owner's decision.
+15. **Repo housekeeping (owner, 2026-12-20).**
+    - **.gitignore added** (the repo is public): `.env`, `.env.*`, `*.log`,
+      `*.pid`, `node_modules/`, `.DS_Store`, `scratchpad/`. A stray `.env`
+      plus `git add -A` would otherwise publish the service-role key.
+    - **Applied SQL moved to `supabase/applied/`.** All eight were
+      confirmed live on 2026-12-20 by read-only REST checks: a2c hero CTA
+      links set, 8a columns present, 8b migrate done and `specials` gone
+      (so 8b-drop ran), 8c `site_settings` row present, and the seed
+      products live (19 products). Only pending files stay in the root:
+      `supabase-seed-dummy-products-delete.sql` (run before launch, loose
+      end 13). References in this plan, the admin's "Site content isn't
+      set up yet" message and the delete file's header now name the
+      new paths. New migrations go in the root until they've been run,
+      then move to `supabase/applied/`.
+    - **test.txt** (empty scratch file) deleted.
+    - **Open: the reset file move is for the owner.** The destructive
+      reset SQL is to move to
+      `archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt`, with a first line
+      saying what it destroys, and its path updated in CLAUDE.md,
+      `.claude/settings.json` and this plan. Claude's sessions can't
+      touch that file (any command naming it is denied, and reading it
+      was refused), so the owner runs the move. Until then it stays in
+      the root, and every reference still names the old path.
 
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed

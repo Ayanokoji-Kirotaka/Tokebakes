@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Toke Bakes: DELETE the 12 seed products (run before launch)
 -- =====================================================================
--- Removes exactly the rows added by supabase-seed-dummy-products.sql and
+-- Removes exactly the rows added by supabase/applied/supabase-seed-dummy-products.sql and
 -- nothing else. The DELETE names the 12 seed ids one by one AND requires
 -- the 5eed5eed- prefix, so it can't match any other product.
 --

@@ -1199,7 +1199,7 @@ const SITE_SETTINGS_FACT_MAX = 80;
 const SITE_SETTINGS_LINK_PATTERN =
   /^(https:\/\/[^\/\s][^\s]*|\/[^\/\s][^\s]*|[A-Za-z0-9_-]+\.html([?#][^\s]*)?)$/;
 const SITE_SETTINGS_MISSING_MESSAGE =
-  "Site content isn't set up yet. Run supabase-phase8c-site-settings.sql in Supabase, then reload this page.";
+  "Site content isn't set up yet. Run supabase/applied/supabase-phase8c-site-settings.sql in Supabase, then reload this page.";
 
 function setSiteSettingsStatus(message) {
   const status = document.getElementById("site-settings-status");
