@@ -3248,8 +3248,8 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
    Re-measure the logo, h2 (≥3:1 large), lead (≥4.5:1) and the buttons
    over the real photos, not the stand-ins. The "required, not
    decoration" rule still applies to whatever replaces it.
-9. ~~Light-mode contrast failures.~~ **Fixed 2026-12-21, SW v62 (not yet
-   committed; owner to review the Christmas and Ramadan fill changes below).**
+9. ~~Light-mode contrast failures.~~ **Fixed 2026-12-21, SW v62 (commit b4c3d5e,
+   not pushed; owner to review the Christmas and Ramadan fill changes below).**
    Re-measured first (the 2026-12-16 table predated the hero-card removal
    and the admin card fix): headless Chromium, writes to Supabase blocked,
    theme forced by mocking the `website_themes` read, a mocked featured row
