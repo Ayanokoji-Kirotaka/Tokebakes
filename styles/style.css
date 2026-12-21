@@ -59,6 +59,22 @@
      fixed brand art). Header band now; Visual B's second brand colour. */
   --brand-deep: #033421;
   --on-brand-deep: #ffffff;
+  /* Contrast tokens (loose end 9, 2026-12-21). Each seasonal theme sets its
+     own; these are the default theme's. Text on a filled control is
+     measured against the fill's worst gradient stop (bar 4.5).
+     --on-primary: text on --primary fills (.btn, .btn-admin, Order Now,
+       qty "+", cart badge). Black: white on caramel is 4.03, black 5.21.
+     --primary-fill-end: end of the .btn/.btn-admin gradient. Solid caramel
+       here, because black on the brown --primary-strong is 3.12.
+     --accent-text: text in the theme's own colour (prices, breadcrumb,
+       links, privacy/terms h1, footer brand). --primary on the page is 3.49.
+     --on-action-secondary: text on the configurator "Add to Cart" fill.
+     Visual Pass B must keep using these, never a hardcoded fill/text. */
+  --on-primary: #000000;
+  --primary-fill-end: var(--primary);
+  --accent-text: var(--primary-strong);
+  --on-action-secondary: #ffffff;
+  --tb-card-on-accent: var(--on-primary); /* card CTA + discount chip */
   --bg-primary: #1d130d;
   --bg-secondary: #2f1f18;
   --bg-card: rgba(33, 23, 16, 0.96);
@@ -253,7 +269,7 @@ header {
 
 .cart-link #cart-count {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   border-radius: 50%;
   font-size: 0.7rem;
   padding: 2px 6px;
@@ -613,8 +629,8 @@ header {
 
 /* ================== BUTTONS ================== */
 .btn {
-  background: linear-gradient(135deg, var(--primary), var(--primary-strong, var(--primary)));
-  color: #fff;
+  background: linear-gradient(135deg, var(--primary), var(--primary-fill-end));
+  color: var(--on-primary);
   padding: 0.95rem 1.9rem;
   border-radius: 999px;
   transition: all 0.35s ease;
@@ -702,7 +718,7 @@ header {
   display: none;
 }
 
-.featured h3 {
+.featured > h3 {
   font-size: clamp(2.3rem, 4vw, 3rem);
   margin-bottom: 0.6rem;
   color: var(--text);
@@ -883,7 +899,7 @@ header {
 .qty-controls button {
   border: none;
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   border-radius: 50%;
   width: 1.75rem;
   height: 1.75rem;
@@ -973,7 +989,7 @@ header {
 .content-wrapper h1 {
   margin-bottom: 1rem;
   font-size: 2rem;
-  color: var(--primary);
+  color: var(--accent-text);
 }
 
 /* --heading-accent: a theme may set it when its --secondary isn't a text
@@ -1512,9 +1528,9 @@ html {
   background: linear-gradient(
     135deg,
     var(--primary),
-    var(--primary-strong, var(--primary))
+    var(--primary-fill-end)
   );
-  color: #fff;
+  color: var(--on-primary);
   padding: 0.875rem 1.75rem;
   border-radius: 12px;
   border: none;
@@ -1844,7 +1860,7 @@ html {
 #sync-status-indicator.updated {
   display: flex;
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);
   border-color: var(--primary);
   opacity: 1;
   transform: translateY(0);
@@ -2408,7 +2424,7 @@ select {
 
 input::placeholder,
 textarea::placeholder {
-  color: color-mix(in srgb, var(--text-light) 82%, transparent);
+  color: var(--text-light);
   opacity: 1;
 }
 
@@ -2499,12 +2515,12 @@ header {
 
 #cart-count {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   font-weight: 600;
 }
 
 .btn {
-  background: linear-gradient(135deg, var(--primary), var(--primary-strong));
+  background: linear-gradient(135deg, var(--primary), var(--primary-fill-end));
   border-radius: var(--radius-pill);
   padding: 0.85rem 1.9rem;
   font-weight: 700;
@@ -2651,7 +2667,7 @@ header {
 }
 
 .footer-brand h3 {
-  color: var(--primary);
+  color: var(--accent-text);
   text-shadow: none;
   letter-spacing: 0.02em;
 }
@@ -2931,13 +2947,16 @@ main h2 {
   color: rgba(255, 255, 255, 0.96);
 }
 
-.featured h3,
+/* ".featured > h3": the section heading only. ".featured h3" also matched
+   every featured card's h3 title and painted it in --secondary (amber in
+   Ramadan: 2.91). Card titles keep --tb-product-title, like menu cards. */
+.featured > h3,
 .menu-section h2,
 .order-section h2 {
   color: var(--heading-accent, var(--secondary));
 }
 
-.featured h3 {
+.featured > h3 {
   font-size: clamp(2.05rem, 3.9vw, 2.75rem);
   margin-bottom: 0.75rem;
 }
@@ -2970,7 +2989,7 @@ main h2 {
   --tb-product-title: #2a1f1a;
   --tb-product-desc: #4a3b33;
   --tb-product-was: rgba(75, 60, 52, 0.78);
-  --tb-product-now: #e06a1e;
+  --tb-product-now: var(--accent-text); /* was #e06a1e: 2.98 (loose end 9) */
   --tb-product-chip-dark: rgba(40, 30, 24, 0.78);
   --tb-product-badge-text: #f8a229;
   --tb-product-discount-start: #f39b31;
@@ -3614,7 +3633,7 @@ html[data-page-header="hero"] .storefront-catalogue {
 }
 
 .pdp-breadcrumb a {
-  color: var(--primary);
+  color: var(--accent-text);
   text-decoration: none;
   font-weight: 600;
 }
@@ -3677,7 +3696,7 @@ html[data-page-header="hero"] .storefront-catalogue {
   margin: 0;
   font-size: 1.35rem;
   font-weight: 700;
-  color: var(--primary-strong);
+  color: var(--accent-text);
 }
 
 .pdp-price-was {
@@ -3762,7 +3781,7 @@ html[data-page-header="hero"] .storefront-catalogue {
 
 .pdp-added a,
 .pdp-back-link {
-  color: var(--primary);
+  color: var(--accent-text);
   font-weight: 700;
 }
 
@@ -4349,7 +4368,7 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 
 #site-header .header-search-input::placeholder {
   color: var(--text-light);
-  opacity: 0.85;
+  opacity: 1;
 }
 
 #site-header .header-search-input:focus-visible {

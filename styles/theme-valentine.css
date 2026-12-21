@@ -38,6 +38,15 @@
   --primary-color: var(--primary);
   --secondary-color: var(--primary-strong);
 
+  /* Contrast (loose end 9; text measured on each fill's worst stop).
+     White can't reach 4.5 on any Valentine fill (best 4.10) without changing
+     the palette, and --text #2b1a1f gives 4.03, so text on fills is black
+     (5.12 worst). Text in the theme colour is the magenta --secondary
+     (5.49; owner's decision): no pink here passes (--primary 3.84). */
+  --on-primary: #000000;
+  --primary-fill-end: var(--primary-strong);
+  --accent-text: var(--secondary);
+
   /* Product cards follow this theme (defaults: token block in style.css).
      */
   --tb-card-accent-base: var(--primary);
@@ -53,7 +62,7 @@
   --tb-product-title: var(--text);
   --tb-product-desc: var(--text-light);
   --tb-product-was: var(--text-light);
-  --tb-product-now: var(--primary);
+  --tb-product-now: var(--accent-text);
   --tb-product-badge-text: var(--accent);
   --tb-product-discount-start: var(--primary);
   --tb-product-discount-end: var(--primary-strong);

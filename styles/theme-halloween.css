@@ -42,6 +42,15 @@
   --primary-color: var(--primary);
   --secondary-color: var(--primary-strong);
 
+  /* Contrast (loose end 9; text measured on each fill's worst stop).
+     White fails on every orange (2.33-2.87); --text passes (6.06-7.47), so
+     fills and gradients stay. Text in the theme colour is the purple
+     --secondary (10.72; owner's decision, option B): orange as text is
+     2.15-2.74 and the palette is not darkened. */
+  --on-primary: var(--text);
+  --primary-fill-end: var(--primary-strong);
+  --accent-text: var(--secondary);
+
   /* Product cards follow this theme (defaults: token block in style.css).
      */
   --tb-card-accent-base: var(--primary);
@@ -57,7 +66,7 @@
   --tb-product-title: var(--text);
   --tb-product-desc: var(--text-light);
   --tb-product-was: var(--text-light);
-  --tb-product-now: var(--primary);
+  --tb-product-now: var(--accent-text);
   --tb-product-badge-text: var(--accent);
   --tb-product-discount-start: var(--primary);
   --tb-product-discount-end: var(--primary-strong);

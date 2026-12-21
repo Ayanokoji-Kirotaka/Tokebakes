@@ -2651,6 +2651,26 @@ white logo legible over a pale hero photo.** It is not optional styling.
   line, same size on every card).
 - ~~Decide whether "Fully Customizable" returns as a small badge.~~
   Decided in the card spec below: product page only, never on cards.
+- **Keep the loose-end-9 contrast tokens (owner, 2026-12-21).** The
+  redesigned card's Add to cart, its discount chip and every other
+  primary-filled control must use `--on-primary`, `--tb-card-on-accent`,
+  `--tb-card-cta-start` / `--tb-card-cta-end` (and `--accent-text` for
+  prices and links), never a hardcoded fill or text colour. B restyles the
+  same button, and a hardcoded fill would silently undo loose end 9. If B
+  changes a fill, re-measure that theme's text against the fill's worst
+  gradient stop (bar 4.5) in all 6 themes. Independence Day is the tightest
+  (4.58).
+- **One title size for featured and menu cards (owner, 2026-12-21).**
+  Featured card titles are still sized by `.storefront-featured h3`
+  (style.css:3247, `clamp(1.5rem, 3vw, 2.2rem)`). That rule is meant for
+  the "Featured Creations" heading, but it also matches each card's
+  `h3.product-card-title` and outranks `.product-card-title`
+  (product-card.css, `clamp(1.24rem, 2.4vw, 1.62rem)`). Menu cards use
+  1.35rem (`.product-card--menu .product-card-title`). Loose end 9 narrowed
+  the colour rule (`.featured > h3`) but deliberately left this size rule
+  alone, to avoid a visual change. No contrast impact. When B builds the one
+  card spec for both, narrow this selector too (e.g. `.storefront-featured
+  > h3`) so the card's own title size applies everywhere.
 
 *Card spec (owner, 2026-12-13, approved from a mockup).* This is the
 target for every catalogue card (menu grid, product rows, featured).
@@ -3213,10 +3233,12 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
    - After: Independence Day light 9.7-10, dark 4.58 (Add to Cart) to 19;
      default dark privacy/terms h2 16.8. Measured on all 6 themes, light
      and dark.
-7. **Search placeholder below 4.5** (`--text-light` at 0.85 opacity on the
-   field). Re-measured light-only 2026-12-16: default **4.38**, Christmas
-   **4.36**; Halloween 5.35, Independence Day 5.10, Ramadan 4.80,
-   Valentine 4.97 pass. Raise the opacity to 1 in a tidy-up.
+7. ~~Search placeholder below 4.5.~~ **Fixed with loose end 9
+   (2026-12-21, SW v62):** the header search placeholder's opacity 0.85 -> 1
+   and the generic `input/textarea::placeholder` colour mix (82%) -> plain
+   `--text-light`. Was default 4.28-4.38, Christmas ~4.36 (plus the
+   configurator note and admin email/password at 4.29-4.33); now >= 6.1 in
+   all 6 themes.
 8. **Hero wash: localised scrim once real photos exist (owner,
    2026-12-16; not now).** The full-image wash (80/68/66%) keeps the
    white logo and text legible over any photo, but it also mutes the
@@ -3226,43 +3248,84 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
    Re-measure the logo, h2 (≥3:1 large), lead (≥4.5:1) and the buttons
    over the real photos, not the stand-ins. The "required, not
    decoration" rule still applies to whatever replaces it.
-9. **NEXT PRIORITY: light-mode contrast failures (re-scoped 2026-12-16,
-   after dark mode was removed).** Measured light-only: every visible text
-   element on the 5 pages + admin login, 6 themes, 390 and 1280, plus the
-   cart page with an item and the add-to-cart toast. Background composited
-   up the ancestor chain; over gradients the **worst stop** is used, so a
-   button on a gradient may read slightly better in the middle. Bar: 4.5,
-   or 3 for large text (>= 24px, or >= 18.66px bold).
-   a. **White on `--primary` (the core of the old item 9).** Catalogue
-      "Add to cart" (`.product-card-cta--add`), "Proceed to Order"
-      (`#proceed-order.btn`), admin "Login" (`.btn-admin`): Halloween
-      **2.33**, Valentine 2.47, Independence Day 3.08, Christmas 3.85,
-      default 4.03-4.12; Ramadan passes. "Order Now"
-      (`.pc-action-btn.order`, PDP and popup) and the cart "+"
-      (`.qty-btn.increase`): Halloween **2.87**, default 4.03, Valentine
-      4.10. Fix as planned: an `--on-primary` token per theme (one value now,
-      not one per mode), used by every white-on-primary control.
-   b. *(Dropped 2026-12-20: the hero cards and their labels were removed,
-      not fixed. Letter kept so references to 9c-9h stay valid.)*
-   c. **Halloween `--primary-strong` / heading text:** discounted price on
-      the PDP (`.pdp-price`, large) 2.15 (Valentine 2.31); privacy/terms h1
-      2.65; footer "Toke Bakes" h3 2.71; card "Now" price
-      (`.product-card-now`) 2.74 (Independence Day 4.47); breadcrumb "Shop"
-      and the toast's "View cart" link 2.65 (default 3.49, Valentine 3.84).
-   d. **Ramadan "Add to Cart"** (`.pc-action-btn.add`, white on
-      `--action-secondary`/`--secondary`): 3.19. Old item 10 in light mode;
-      set `--action-secondary` in Ramadan.
-   e. **Ramadan featured card title** (`.product-card-link`, large) 2.91.
-   f. **Cart "Remove"** (`.remove-item`): default 4.37, Independence Day
-      4.44. Nit.
-   g. ~~Admin login card~~ **Fixed 2026-12-20 (loose end 14):** the dark
-      card came from the inline `#admin-critical-shell` style (fixed dark
-      colours left from dark mode, an ID selector that beat admin.css's
-      `--surface`). It now uses theme tokens, so the card is light: title
-      and labels 15.1, subtitle and help 6.6.
-   h. Search placeholder: loose end 7 (default 4.38, Christmas 4.36).
-   Exempt, not counted: the cart "−" at quantity 1 is `:disabled`
-   (opacity 0.5).
+9. ~~Light-mode contrast failures.~~ **Fixed 2026-12-21, SW v62 (not yet
+   committed; owner to review the Christmas and Ramadan fill changes below).**
+   Re-measured first (the 2026-12-16 table predated the hero-card removal
+   and the admin card fix): headless Chromium, writes to Supabase blocked,
+   theme forced by mocking the `website_themes` read, a mocked featured row
+   so the hidden featured section renders; 6 themes x 390/1280, home, menu,
+   product, product + add toast, order empty and with an item,
+   privacy, terms, admin login. Every visible text node; background
+   composited up the ancestors; **worst gradient stop**; placeholder
+   opacity counted. Bar 4.5, or 3 for large text.
+   - Before -> after (worst ratio; "ok" = already passing):
+
+     | Item | Def | Xmas | Hall | Indep | Ram | Val |
+     |---|---|---|---|---|---|---|
+     | A1 card "Add to cart" | 1.93 -> 5.10 | 3.74 -> 4.98 | 2.33 -> 6.06 | 3.08 -> 4.58 | ok (4.96) | 2.47 -> 5.12 |
+     | A2 discount chip | 2.20 -> 5.49 | 3.85 -> 4.98 | 2.33 -> 6.06 | 3.08 -> 4.58 | ok | 2.47 -> 5.12 |
+     | A3 Proceed to Order, admin Login | 4.03 -> 5.21 | 3.85 -> 4.98 | 2.33 -> 6.06 | 3.08 -> 4.58 | ok | 2.47 -> 5.12 |
+     | A4 Order Now, cart "+" | 4.03 -> 5.21 | ok | 2.87 -> 6.06 | ok (4.58) | ok | 4.10 -> 5.12 |
+     | B1 card "Now" price | 2.98 -> 5.95 | ok | 2.69 -> 10.9 | 4.47 -> 9.75 | ok | 3.88 -> 5.56 |
+     | B2 breadcrumb, "View cart" | 3.49 -> 5.82 | ok | 2.65 -> 10.7 | ok | ok | 3.84 -> 5.49 |
+     | B3 PDP price (large) | ok | ok | 2.15 -> 7.77 | ok | ok | 2.31 -> 5.49 |
+     | B4 privacy/terms h1 (large) | ok | ok | 2.65 -> 10.7 | ok | ok | ok |
+     | B5 footer brand h3 (large) | ok | ok | 2.71 -> 11.0 | ok | ok | ok |
+     | C1 configurator "Add to Cart" | ok | ok | ok | ok | 3.19 -> 5.02 | ok |
+     | C2 featured card title | ok | ok | ok | ok | 2.91 -> 14.6 | ok |
+     | D1/D2 placeholders | 4.28 -> 6.16 | 4.29 -> 6.12 | ok | ok | ok | ok |
+
+   - **Tokens** (style.css `:root` holds the default theme's; each seasonal
+     theme sets its own): `--on-primary` (text on `--primary` fills: .btn,
+     .btn-admin, Order Now, qty "+", cart badge, sync "updated"),
+     `--primary-fill-end` (.btn/.btn-admin gradient end), `--accent-text`
+     (text in the theme colour: prices incl. `--tb-product-now`, breadcrumb,
+     "View cart"/back link, privacy/terms h1, footer brand),
+     `--tb-card-on-accent` (card CTA + discount chip),
+     `--tb-card-cta-start/-end` (optional, pin the card CTA fill; fallback is
+     the card's own accent gradient), `--on-action-secondary` (configurator
+     Add to Cart). **Visual Pass B must keep using them** (see VISUAL B).
+   - **Why not a foreground token alone:** where a gradient's two ends sit
+     on either side of the white/black crossover, no text colour passes on
+     both (default .btn: white 4.03 / black 3.12; Christmas: white 3.85 /
+     black 4.22). There the fill end moved to another of the theme's own
+     colours.
+   - **Per theme (owner decisions 2026-12-21):**
+     - Default: text on fills `#000000` (tinted near-blacks fail: `#0d0703`
+       4.86 on the menu CTA end). .btn/.btn-admin solid caramel (black on
+       the brown end is 3.12); card palette gradients kept. Accent text
+       `--primary-strong` `#8b4b1f`.
+     - **Christmas: white; .btn/.btn-admin, card CTA and discount chip lose
+       the red->bright-red gradient and are solid `#d32f2f`.** Awaiting
+       owner review before December. Accent text unchanged (`--primary`).
+     - Halloween: text on fills `--text`, gradients kept. Accent text
+       purple `--secondary` `#4b2a63` (option B). Option A (darken the
+       palette) rejected: the hardcoded `rgba(255,106,0,...)` borders and
+       focus ring would stay bright against darker fills.
+     - **Independence Day: black, gradients kept. 4.58 (black on `#008751`)
+       is the tightest margin on the site;** it needs pure `#000` (`--text`
+       gives 4.17). Re-measure after any change to this theme's colours.
+       Accent text `--heading-accent` `#004d2e`.
+     - Ramadan: white (as before). **`--tb-card-accent-featured` changed
+       from the 72%-white mix to full `--primary`** (featured CTA start was
+       2.96); invisible on the live site while there are no featured items,
+       owner to review. Configurator Add to Cart keeps amber with `--text`.
+     - Valentine: black on fills; **white can't reach 4.5 on any Valentine
+       fill without changing its palette** (best 4.10; `--text` 4.03).
+       Accent text magenta `--secondary` `#b5179e` (no pink passes).
+   - C2 cause: `.featured h3` also matched every featured card's title and
+     painted it `--secondary`. Narrowed to `.featured > h3` (both rules);
+     featured card titles now use `--tb-product-title`, like menu cards.
+     Not changed: `.storefront-featured h3` still sizes the card titles
+     (font-size only, so not a contrast issue).
+   - Left on purpose: cart "Remove" (hardcoded `#c94b4b`): default 4.37,
+     Independence Day 4.44 (owner). The toast's "ok" badge (2.6, all
+     themes) is `aria-hidden` decoration; the message carries the meaning.
+   - Found, pre-existing, not changed: `.btn-danger` never draws its red
+     gradient (the later `.btn` rule at the same specificity overrides it),
+     so the admin reset/delete buttons use the theme's primary fill. Their
+     text now follows `--on-primary` like other .btn, so it passes. Logged
+     as loose end 17 (admin work).
 10. ~~Add to Cart fill below 4.5:1 in some dark modes.~~ **Closed with dark
     mode (2026-12-16).** The light-mode remainder (Ramadan 3.19) is 9d.
 11. ~~Four live-site fixes (owner, 2026-12-16, SW v54).~~ **Fixed:**
@@ -3566,6 +3629,30 @@ Small follow-ups that belong to no phase (owner, 2026-12-15).
       "2x ₦29 = ₦57". That can't happen with whole-naira prices. **The
       owner re-enters real prices for these in the admin** (or deletes
       them) before launch. Nothing was written to the database.
+17. **Admin destructive buttons aren't red (owner, 2026-12-21; logged, not
+    fixed).** Admin work, not a storefront phase: it needs the same
+    explicit approval as other admin work (section 4 "Out of scope").
+    - **What:** `.btn-danger` (style.css:1558, red gradient
+      `#ff6b6b`->`#e64a4a`; hover at 1563) never shows its red. The second
+      `.btn` rule (style.css:2522, `linear-gradient(135deg, var(--primary),
+      var(--primary-fill-end))`) has the same specificity and comes later, so
+      it overrides the danger fill. (The first `.btn` at 631 comes before it
+      and doesn't.) Only the red box-shadow survives.
+    - **Where it shows:** the admin's "Reset data" button
+      (admin-panel.html:1829, `#reset-data`), "Remove value" on option rows
+      (admin.js:5649, `.remove-option-value-row`) and "Delete option group"
+      (admin.js:5744, `.delete-option-group`). They look identical to the
+      ordinary Save/Add buttons around them.
+    - **Why it matters:** destructive controls in the admin should be
+      visually distinct. This is the same class of problem as the reset SQL
+      sitting among the migration files (loose end 15): a dangerous thing
+      that looks like the safe things next to it.
+    - **Fix when approved:** raise the danger rule above the later `.btn`
+      (e.g. `.btn.btn-danger`, or move it after 2522). Then give it its own
+      text token (white on `#ff6b6b` is 2.78, on `#e64a4a` 3.86, so the red needs
+      darkening or dark text) and measure it in all 6 themes. Since loose
+      end 9, its text follows `--on-primary`, which is right only while it
+      wrongly draws the primary fill.
 
 ### Blocked on the owner
 Nothing below can be built well until the owner supplies it. Listed

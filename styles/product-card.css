@@ -317,7 +317,7 @@
 
 .product-chip--discount {
   left: 0.75rem;
-  color: #fff;
+  color: var(--tb-card-on-accent);
   background: linear-gradient(
     90deg,
     var(--tb-product-discount-start),
@@ -508,15 +508,19 @@ html:root .product-card-desc {
   align-self: center;
   border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 999px;
-  color: #fff;
+  color: var(--tb-card-on-accent);
   font-weight: 800;
   font-size: 0.96rem;
   letter-spacing: 0.01em;
   cursor: pointer;
+  /* Loose end 9: text is --tb-card-on-accent, measured on the worst stop.
+     A theme sets --tb-card-cta-start/-end (in :root) to pin the fill where
+     the lightened start or the strong end would drop that text below 4.5
+     (Christmas). Unset, the fill is the card's own accent gradient. */
   background: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--tb-card-accent) 80%, white 20%),
-    var(--tb-card-accent-strong)
+    var(--tb-card-cta-start, color-mix(in srgb, var(--tb-card-accent) 80%, white 20%)),
+    var(--tb-card-cta-end, var(--tb-card-accent-strong))
   );
   background-size: 180% 180%;
   background-position: 0% 0%;

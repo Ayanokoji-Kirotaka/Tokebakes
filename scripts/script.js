@@ -5946,11 +5946,11 @@ function ensureProductConfiguratorStyles() {
     }
     .pc-action-btn.add {
       background: var(--action-secondary, var(--secondary));
-      color: #fff;
+      color: var(--on-action-secondary, #fff);
     }
     .pc-action-btn.order {
       background: var(--primary);
-      color: #fff;
+      color: var(--on-primary, #fff);
     }
     .pc-error-note {
       min-height: 1.05rem;

@@ -39,11 +39,21 @@
   --primary-color: var(--primary);
   --secondary-color: var(--secondary);
 
+  /* Contrast (loose end 9; text measured on each fill's worst stop).
+     White on indigo passes (>=4.98). The featured accent is full --primary:
+     the 72%-white mix put the featured CTA's lightened start at 2.96.
+     The configurator "Add to Cart" keeps its amber --secondary fill with
+     --text on it (5.02; white was 3.19). */
+  --on-primary: #ffffff;
+  --primary-fill-end: var(--primary-strong);
+  --accent-text: var(--primary);
+  --on-action-secondary: var(--text);
+
   /* Product cards follow this theme (defaults: token block in style.css).
      */
   --tb-card-accent-base: var(--primary);
   --tb-card-accent-base-strong: var(--primary-strong);
-  --tb-card-accent-featured: color-mix(in srgb, var(--primary) 72%, white);
+  --tb-card-accent-featured: var(--primary); /* loose end 9, see above */
   --tb-card-accent-featured-strong: var(--primary);
   --tb-card-accent-menu: var(--primary);
   --tb-card-accent-menu-strong: var(--primary-strong);
@@ -54,7 +64,7 @@
   --tb-product-title: var(--text);
   --tb-product-desc: var(--text-light);
   --tb-product-was: var(--text-light);
-  --tb-product-now: var(--primary);
+  --tb-product-now: var(--accent-text);
   --tb-product-badge-text: var(--accent);
   --tb-product-discount-start: var(--primary);
   --tb-product-discount-end: var(--primary-strong);
