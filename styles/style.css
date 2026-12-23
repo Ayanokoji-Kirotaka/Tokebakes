@@ -4333,8 +4333,10 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   flex-wrap: nowrap;
   gap: 0.75rem;
   min-height: var(--site-header-h);
-  padding-top: 0.5rem;
-  padding-bottom: 0.5rem;
+  /* 0.25rem so the 72px desktop logo fits the 80px band. Phones set their
+     own padding below. */
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
 }
 
 #site-header .brand-home {
@@ -4358,11 +4360,12 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 }
 
 /* No display here (the <picture> is a flex item, so it is blockified).
-   60px (44px on phones): at 48px the name and strapline were too small
-   (owner, 2026-12-15). Keep #logo-critical on each page in step. */
+   72px on desktop (owner, 2026-12-23: bigger, with a readable "CAKES"; was
+   60px, and 48px before that), 44px on phones. Keep #logo-critical on each
+   page in step. */
 #site-header .brand-lockup img {
   width: auto;
-  height: 60px;
+  height: 72px;
   border-radius: 0;
   object-fit: contain;
   transition: none;
