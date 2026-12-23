@@ -1206,6 +1206,58 @@ function readMenuOptionsFromLocalCache() {
   }
 }
 
+// Option groups with their values embedded: one request instead of two
+// (C-1; PostgREST follows product_option_values.group_id). Flattened back
+// into the same two arrays, so buildMenuOptionMap (which sorts values within
+// each group) and the local cache see what the two requests returned. If
+// the embed is refused (400: relationship not found), the two plain
+// requests run, for this page view and the rest of it.
+let menuOptionEmbedUnsupported = false;
+const MENU_OPTION_GROUP_COLUMNS =
+  "id,product_id,name,type,required,max_selections,created_at,updated_at";
+const MENU_OPTION_VALUE_COLUMNS =
+  "id,group_id,name,price_adjustment,created_at,updated_at";
+
+async function fetchMenuOptionRows(forceRefresh) {
+  const groupEndpoint = getMenuOptionGroupsEndpoint();
+  if (!menuOptionEmbedUnsupported) {
+    try {
+      const rows = toArray(
+        await loadFromSupabase(
+          groupEndpoint,
+          `?select=${MENU_OPTION_GROUP_COLUMNS},product_option_values(${MENU_OPTION_VALUE_COLUMNS})&order=created_at.asc`,
+          { forceRefresh },
+        ),
+      );
+      const groups = [];
+      const values = [];
+      rows.forEach((row) => {
+        if (!row || typeof row !== "object") return;
+        const { product_option_values: nested, ...group } = row;
+        groups.push(group);
+        toArray(nested).forEach((value) => values.push(value));
+      });
+      return { groups, values };
+    } catch (error) {
+      if (!/\(400\)/.test(toSafeString(error?.message))) throw error;
+      menuOptionEmbedUnsupported = true;
+    }
+  }
+  const [groupsRaw, valuesRaw] = await Promise.all([
+    loadFromSupabase(
+      groupEndpoint,
+      `?select=${MENU_OPTION_GROUP_COLUMNS}&order=created_at.asc`,
+      { forceRefresh },
+    ),
+    loadFromSupabase(
+      getMenuOptionValuesEndpoint(),
+      `?select=${MENU_OPTION_VALUE_COLUMNS}&order=created_at.asc`,
+      { forceRefresh },
+    ),
+  ]);
+  return { groups: toArray(groupsRaw), values: toArray(valuesRaw) };
+}
+
 async function getMenuOptionMap(forceRefresh = false, reportErrors = false) {
   const now = Date.now();
   if (
@@ -1222,20 +1274,7 @@ async function getMenuOptionMap(forceRefresh = false, reportErrors = false) {
 
   const requestPromise = (async () => {
     try {
-      const groupEndpoint = getMenuOptionGroupsEndpoint();
-      const valueEndpoint = getMenuOptionValuesEndpoint();
-      const groupsQuery =
-        "?select=id,product_id,name,type,required,max_selections,created_at,updated_at&order=created_at.asc";
-      const valuesQuery =
-        "?select=id,group_id,name,price_adjustment,created_at,updated_at&order=created_at.asc";
-
-      const [groupsRaw, valuesRaw] = await Promise.all([
-        loadFromSupabase(groupEndpoint, groupsQuery, { forceRefresh }),
-        loadFromSupabase(valueEndpoint, valuesQuery, { forceRefresh }),
-      ]);
-
-      const groups = toArray(groupsRaw);
-      const values = toArray(valuesRaw);
+      const { groups, values } = await fetchMenuOptionRows(forceRefresh);
       const optionMap = buildMenuOptionMap(groups, values);
       cachedMenuOptionMap = optionMap;
       menuOptionsCacheTimestamp = Date.now();
@@ -5516,6 +5555,21 @@ window.TBProductPage = (function createProductPage() {
     return normalizeMenuItems(rows).filter(isMenuItemAvailable)[0] || null;
   }
 
+  // First load without a cached copy (C-1): fetch the whole menu once and
+  // take the product from it. "You might also like" needs that list anyway,
+  // so this is one request where the row + list were two. A product that
+  // isn't in the list still gets its own row request, as before (it then
+  // shows as unavailable). A live refresh (forceRefresh) keeps the single
+  // row request, unchanged.
+  async function fetchMenuItemForPage(id, forceRefresh) {
+    if (forceRefresh) return fetchMenuRow(id, true);
+    const items = await getMenuItems(false);
+    const found = toArray(items).find(
+      (item) => normalizeItemId(item.id) === id && isMenuItemAvailable(item),
+    );
+    return found || fetchMenuRow(id, false);
+  }
+
   async function loadMenuGroups(id, forceRefresh, reportErrors = false) {
     await getMenuOptionMap(forceRefresh, reportErrors);
     return getOptionsForMenuItem(id);
@@ -6074,7 +6128,7 @@ window.TBProductPage = (function createProductPage() {
 
     try {
       const [item, groups] = await Promise.all([
-        fetchMenuRow(id, forceReload),
+        fetchMenuItemForPage(id, forceReload),
         loadMenuGroups(id, forceReload, forceReload && silent),
       ]);
       if (!isCurrent()) return;

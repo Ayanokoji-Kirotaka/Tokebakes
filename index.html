@@ -292,7 +292,9 @@
 
         const applyThemeHref = (cssFile, useStoredVersion = true, cacheBust = false) => {
           const normalized = fixLegacyThemePath(cssFile || DEFAULT_THEME_CSS);
-          const suffix = useStoredVersion && themeVersion
+          // Default theme: the base link's exact URL (no ?v), so the sheet is
+          // reused, not fetched and parsed twice (C-1).
+          const suffix = useStoredVersion && themeVersion && normalized !== DEFAULT_THEME_CSS
             ? `?v=${themeVersion}`
             : cacheBust
               ? `?v=${Date.now()}`

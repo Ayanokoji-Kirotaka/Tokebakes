@@ -198,7 +198,9 @@
           },
           { once: true }
         );
-        link.href = `${savedTheme}${themeVersion ? `?v=${themeVersion}` : ""}`;
+        // Default theme: the exact URL of the base link (no ?v), so the browser
+        // reuses that sheet instead of fetching and parsing style.css twice (C-1).
+        link.href = `${savedTheme}${themeVersion && savedTheme !== "styles/style.css" ? `?v=${themeVersion}` : ""}`;
         document.head.appendChild(link);
         setTimeout(() => {
           document.documentElement.classList.remove("theme-loading");

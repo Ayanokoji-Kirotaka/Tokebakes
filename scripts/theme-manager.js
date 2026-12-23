@@ -29,6 +29,8 @@ const ThemeManager = {
   themeAutoUpdateBound: false,
   themeActivationInFlight: false,
   initialized: false,
+  tabReturnCheck: null,
+  tabReturnCheckAt: 0,
 
   /* ================== INITIALIZATION ================== */
   init() {
@@ -68,23 +70,10 @@ const ThemeManager = {
       this.updateAdminUI(savedTheme);
     }
 
-    // Setup theme auto-update detection
+    // Setup theme auto-update detection. It also aligns with the
+    // database's active theme once at startup (checkForThemeUpdates); init
+    // no longer fetches it a second time (C-1).
     this.setupThemeAutoUpdate();
-
-    // Sync with database active theme on startup
-    this.fetchActiveThemeFromDatabase(true)
-      .then((dbTheme) => {
-        const dbCandidate = this.buildThemeCandidateFromRecord(dbTheme);
-        if (dbCandidate && this.shouldApplyDbCandidate(dbCandidate)) {
-          this.applyTheme(dbCandidate.cssFile, false, false, {
-            logoFile: dbCandidate.logoFile,
-            persist: true,
-            timestampOverride: dbCandidate.timestamp,
-            updatedAt: dbTheme.updated_at,
-          });
-        }
-      })
-      .catch(() => {});
   },
 
   /* ================== NEW: THEME AUTO-UPDATE SYSTEM ================== */
@@ -130,15 +119,28 @@ const ThemeManager = {
       this.themeVisibilityBound = true;
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) return;
-        this.checkForThemeUpdates(true).catch(() => {});
+        this.checkOnTabReturn();
       });
       window.addEventListener("focus", () => {
-        this.checkForThemeUpdates(true).catch(() => {});
+        this.checkOnTabReturn();
       });
     }
 
     // No polling timer (Phase 6c): update-sync's leader-tab poll delivers
     // "theme" changes to every tab through the handler above.
+  },
+
+  // A tab return fires both visibilitychange and focus: one check for both
+  // (C-1). Only these two listeners share it; the update-sync handler and
+  // the startup check call checkForThemeUpdates directly.
+  checkOnTabReturn() {
+    const now = Date.now();
+    if (this.tabReturnCheck && now - this.tabReturnCheckAt < 2000) {
+      return this.tabReturnCheck;
+    }
+    this.tabReturnCheckAt = now;
+    this.tabReturnCheck = this.checkForThemeUpdates(true).catch(() => false);
+    return this.tabReturnCheck;
   },
 
   // reportErrors (content sync only): throw when the database could not be
@@ -281,7 +283,12 @@ const ThemeManager = {
     try {
       const link = document.getElementById("theme-stylesheet");
       if (link) {
-        const cacheSuffix = timestamp ? `?v=${timestamp}` : "";
+        // The default theme uses the base link's exact URL (no ?v), the same
+        // href the page bootstrap gives it, so the sheet is reused (C-1).
+        const cacheSuffix =
+          timestamp && normalizedCssFile !== "styles/style.css"
+            ? `?v=${timestamp}`
+            : "";
         const nextHref = `${normalizedCssFile}${cacheSuffix}`;
         const currentHref = (link.getAttribute("href") || "").trim();
         const appliedCssFile = this.fixLegacyThemePath(
@@ -1040,7 +1047,10 @@ const ThemeManager = {
           candidate.order
         );
         answered = true;
-        if (row) return row;
+        // An answer settles it: the other candidates only differ in
+        // columns/order (for older schemas), so with no active row they
+        // can't find one either (C-1: was up to three requests).
+        return row;
       } catch (error) {
         lastError = error;
       }
