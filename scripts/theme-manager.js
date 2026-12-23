@@ -112,7 +112,7 @@ const ThemeManager = {
           if (changeType !== "theme" && changeType !== "all") {
             return false;
           }
-          return this.checkForThemeUpdates(true);
+          return this.checkForThemeUpdates(true, { reportErrors: true });
         },
         {
           id: "theme-manager-refresh",
@@ -141,11 +141,15 @@ const ThemeManager = {
     // "theme" changes to every tab through the handler above.
   },
 
-  async checkForThemeUpdates(force = false) {
+  // reportErrors (content sync only): throw when the database could not be
+  // read, so update-sync retries.
+  async checkForThemeUpdates(force = false, { reportErrors = false } = {}) {
     if (!force && document.hidden) return false;
 
     // DB remains the source of truth for active theme.
-    const dbTheme = await this.fetchActiveThemeFromDatabase(force);
+    const dbTheme = await this.fetchActiveThemeFromDatabase(force, {
+      reportErrors,
+    });
     const dbCandidate = this.buildThemeCandidateFromRecord(dbTheme);
     if (dbCandidate) {
       if (this.shouldApplyDbCandidate(dbCandidate)) {
@@ -995,7 +999,7 @@ const ThemeManager = {
     }
   },
 
-  async fetchActiveThemeFromDatabase(force = false) {
+  async fetchActiveThemeFromDatabase(force = false, { reportErrors = false } = {}) {
     if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) {
       return null;
     }
@@ -1006,6 +1010,7 @@ const ThemeManager = {
     }
 
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      if (reportErrors) throw new Error("Offline");
       return null;
     }
 
@@ -1027,12 +1032,14 @@ const ThemeManager = {
     ];
 
     let lastError = null;
+    let answered = false;
     for (const candidate of restCandidates) {
       try {
         const row = await this.fetchActiveThemeViaRest(
           candidate.select,
           candidate.order
         );
+        answered = true;
         if (row) return row;
       } catch (error) {
         lastError = error;
@@ -1041,6 +1048,7 @@ const ThemeManager = {
 
     if (lastError) {
       themeDebugWarn("Theme DB fetch failed:", lastError);
+      if (reportErrors && !answered) throw lastError;
     }
     return null;
   },
@@ -1072,6 +1080,10 @@ const ThemeManager = {
 
     if (!response.ok) {
       throw new Error(`Theme REST fetch failed (${response.status})`);
+    }
+    // Offline, the service worker answers "[]" with status 200.
+    if (response.headers.get("x-sw-fallback")) {
+      throw new Error("Theme REST fetch failed (offline)");
     }
 
     const data = await response.json();

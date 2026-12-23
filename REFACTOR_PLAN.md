@@ -47,6 +47,7 @@ than pages.
 | V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Built (owner unblocked it 2026-12-17: mechanics, not looks). **Committed locally, awaiting owner review/push** (SW v56; pause fix + placeholder note SW v57). Owner runs supabase/applied/supabase-a2c-hero-cta.sql **before** pushing. **Slide images and copy are placeholders** pending the owner. See V-A2c below |
 | V-A3 | Fact band restyle (weight, not containment) | Not started |
 | V-H | Themed hero slides: five shipped art slides in `images/hero/`, wash off for them only (SW v63) | Built, **committed locally, awaiting owner review/push**. Owner runs supabase-hero-themed-slides.sql **after** the push is live. See V-H below |
+| — | Content sync fix: updates that needed a manual refresh, "New updates are now live" never shown (outside the phases, update-sync.js) | Built, **committed locally, awaiting owner review/push**. Same SW v63 as V-H. See "Content sync fix" below |
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
 | S-2 | Search redesign, stage 2: dedicated results view with its own URL; the home page's `?q=` filtered state removed | Not started. After S-1. See "Search redesign" in section 2 |
@@ -148,6 +149,67 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### Content sync fix (2026-12-23, SW v63 shared with V-H)
+Content sometimes needed a manual refresh, and "New updates are now live"
+never showed. Reproduced on the old code in headless Chrome (network stubbed,
+nothing sent to production) before fixing:
+- **A. Signal before the handler.** update-sync.js loads before script.js,
+  so its first server check can answer before WebsiteAutoUpdater registers.
+  runRefreshHandlers returned early with no handler, the version was still
+  marked applied, and nothing refreshed (old: price stayed ₦22,000, version
+  6). Also true with only the theme handler registered.
+- **B. One failure blocks the version.** A handler that throws once: later
+  polls build the same event id and shouldEmit dropped them for its 2-minute
+  TTL, and persistPayload had already stored the new version, so a reload
+  started there too (old: handler ran once, stored 6, applied stayed 5).
+- **Also found:**
+  - The loaders swallowed failed fetches, so a sync "succeeded" with an
+    error box or stale data and still showed the toast (old: menu 503 left
+    an empty grid, version 6 and the toast). The same happened with the
+    product page, theme, slides, site settings and the cart check.
+  - **Admin in the same browser:** admin.js writes toke_bakes_content_version
+    on every save. A shop tab opened afterwards started at that version and
+    never refreshed (old: ₦22,000 at version 6), and a version made up by
+    admin.js's fallback put the shop ahead of the server.
+  - **beforeunload closed the bus for good**, so after a mailto:/tel: tap or
+    a back/forward-cache return the page never synced again.
+  - A cart page with items threw on the second render (the clear-cart button
+    reference was stale), so a price change could never be applied there.
+- **Fix (update-sync.js, script.js, theme-manager.js; no storage key renamed
+  or removed):**
+  - A version is stored as applied only by updateAppliedState, after the
+    page's content handler (one that handles "menu": website or admin) ran
+    without error. persistPayload no longer stores the version or type.
+  - A signal with no content handler is held (pendingPayload) and run when
+    one registers.
+  - A failure is retried: 5 s doubling to 5 min, at once on focus, visible or
+    online. A repeat poll of the same version is no longer dropped. Handlers
+    that already succeeded for that version are skipped on the retry; a
+    handler that hangs times out after 90 s.
+  - The storefront keeps its applied version in a NEW key,
+    toke_bakes_storefront_applied_version, which the admin never writes.
+    toke_bakes_content_version is still written as before. A storage event on
+    that key now only triggers a server check. If the server is behind the
+    applied version, the tab falls back to the server's version.
+  - If versions were skipped the refresh is "all" (the signal names only the
+    last change type).
+  - Loaders throw only on the sync path (force + silent); a normal page load
+    still shows its fallback.
+  - pagehide/pageshow replace beforeunload.
+- **Tested** (new code): A and B fixed; failing menu, featured, options,
+  slides, site settings or theme keeps the page as it was with no toast,
+  then applies on recovery; product page and cart page the same; SPA to the
+  cart page; two changes inside one poll; admin save before and while a shop
+  tab is open; made-up admin version; beforeunload; first visit (no toast).
+  **End to end** with the real service worker and the real 35 s poll, no
+  reload: content changed on the mock server, the page showed the new price
+  and "New updates are now live." 27.6 s later; with one failed menu fetch
+  first, 35.5 s later. Old code with that failure: toast shown over an empty
+  grid.
+- **Known, not changed:** a logged-out admin page holds signals (its handler
+  registers at admin init and returns without refreshing). Realtime stays
+  off (no supabase-js on any page).
 
 ### V-H Themed hero slides (SW v63)
 - **What:** `images/hero/<name>-desktop.webp` (2000x720) plus a phone crop

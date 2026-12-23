@@ -475,9 +475,16 @@ Mechanisms:
     .createClient. NO page loads supabase-js, so this always returns false
     and realtime is never active. [VERIFIED by grep: no supabase-js script
     tag anywhere.]
-  - Version gating: appliedVersion is persisted in "toke_bakes_content_
-    version". Payloads with version <= applied are ignored. Concurrent
-    payloads are queued (only the highest pending version is kept).
+  - Version gating: a version counts as applied only after the page's
+    content handler (website or admin) has refreshed without error. The
+    storefront keeps it in "toke_bakes_storefront_applied_version" (the
+    admin also writes "toke_bakes_content_version", so that key can be
+    ahead of what a shop tab has shown). A signal that arrives before the
+    handler registers is held until it does. A failed refresh is retried
+    (5 s, doubling, up to 5 min; at once on focus/visible/online), and the
+    loaders throw on a forced silent refresh instead of hiding the failure.
+    Skipped versions refresh everything. Concurrent payloads are queued
+    (only the highest pending version is kept).
   - runRefreshHandlers: handlers registered with registerRefreshHandler(fn,
     {id, priority, changeTypes}) run in descending priority order.
   - Emits the window events tb:update-syncing, tb:update-applied and
@@ -1510,7 +1517,10 @@ localStorage
   toke_bakes_css_theme, toke_bakes_theme_logo, toke_bakes_theme_last_update
                                      legacy mirrors of the three above
   my_theme_check                     offline theme fallback marker
-  toke_bakes_content_version         last applied content version
+  toke_bakes_content_version         latest known content version (written by
+                                     the admin on every save and by update-sync)
+  toke_bakes_storefront_applied_version  version the storefront really
+                                     applied (update-sync; admin never writes)
   toke_bakes_last_change_type        last applied change type
   toke_bakes_last_update             legacy update timestamp
   toke_bakes_last_update_payload     last sync payload (JSON)

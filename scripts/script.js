@@ -45,7 +45,7 @@ class WebsiteAutoUpdater {
     this.syncBus = null;
     this.unsubscribeSync = null;
     this.lastAppliedVersion =
-      Number(localStorage.getItem("toke_bakes_content_version") || "0") || 0;
+      Number(window.TokeUpdateSync?.getStatus?.().appliedVersion || 0) || 0;
     this.lastAppliedChangeType =
       localStorage.getItem("toke_bakes_last_change_type") || "all";
     this.lastForcedReloadVersion = (() => {
@@ -79,7 +79,8 @@ class WebsiteAutoUpdater {
             payload?.changeType || "all",
           );
           const incomingVersion = Number(payload?.contentVersion || 0) || 0;
-          const previousVersion = Number(this.lastAppliedVersion || 0) || 0;
+          const previousVersion =
+            Number(payload?.previousVersion ?? this.lastAppliedVersion) || 0;
           const shouldNotifyUser =
             previousVersion > 0 &&
             incomingVersion > previousVersion &&
@@ -112,13 +113,7 @@ class WebsiteAutoUpdater {
       );
     }
 
-    window.addEventListener(
-      "beforeunload",
-      () => {
-        this.destroy();
-      },
-      { once: true },
-    );
+    // No beforeunload clean-up: the page can survive it (see update-sync.js).
   }
 
   destroy() {
@@ -186,6 +181,9 @@ class WebsiteAutoUpdater {
     requestDynamicCacheClearFromServiceWorker();
   }
 
+  // Throws when any part could not be fetched, so update-sync keeps the version
+  // unapplied and retries. The loaders report failures only on this silent
+  // forced path (force + silent); normal page loads still show their fallback.
   async refreshAffectedContent(changeType = "all", payload = {}) {
     const normalizedChangeType = this.normalizeChangeType(changeType);
     const forceReloadVersion = this.shouldForceHardReload(
@@ -241,13 +239,18 @@ class WebsiteAutoUpdater {
       window.ThemeManager &&
       typeof window.ThemeManager.checkForThemeUpdates === "function"
     ) {
-      await window.ThemeManager.checkForThemeUpdates(true);
+      await window.ThemeManager.checkForThemeUpdates(true, {
+        reportErrors: true,
+      });
     }
 
     if (shouldRefreshCarousel) {
       if (window.heroCarousel) {
         if (typeof window.heroCarousel.refresh === "function") {
-          await window.heroCarousel.refresh(true, { showLoading: false });
+          const result = await window.heroCarousel.refresh(true, {
+            showLoading: false,
+          });
+          if (result?.error) throw new Error("Hero slides refresh failed");
         } else if (typeof window.heroCarousel.init === "function") {
           await window.heroCarousel.init();
         }
@@ -266,6 +269,8 @@ class WebsiteAutoUpdater {
         normalizedChangeType === "all" ||
         normalizedChangeType === "theme")
     ) {
+      // Cart validation swallows a failed menu fetch, so fetch it here first.
+      if (readCart().length > 0) await getMenuItems(true);
       await renderCartOnOrderPage(true);
       debugLog("Cart refreshed after content sync");
     }
@@ -1237,7 +1242,7 @@ function readMenuOptionsFromLocalCache() {
   }
 }
 
-async function getMenuOptionMap(forceRefresh = false) {
+async function getMenuOptionMap(forceRefresh = false, reportErrors = false) {
   const now = Date.now();
   if (
     !forceRefresh &&
@@ -1277,6 +1282,7 @@ async function getMenuOptionMap(forceRefresh = false) {
         "Product option fetch failed; using fallback if available:",
         error,
       );
+      if (reportErrors) throw error;
 
       const localCache = readMenuOptionsFromLocalCache();
       if (localCache) {
@@ -1580,7 +1586,8 @@ async function getSiteSettings({ forceRefresh = false } = {}) {
     );
   } catch (error) {
     const message = toSafeString(error?.message);
-    if (/\(4\d\d\)/.test(message)) {
+    // Timeouts and rate limits are failures, not a missing table.
+    if (/\(4\d\d\)/.test(message) && !/\(4(08|29)\)/.test(message)) {
       try {
         localStorage.removeItem(SITE_SETTINGS_CACHE_KEY);
       } catch {}
@@ -1749,6 +1756,9 @@ async function refreshSiteSettings(forceRefresh = false) {
     renderSiteSettingsSurfaces(result.settings);
   } else if (result.missing) {
     renderSiteSettingsSurfaces(null);
+  } else if (forceRefresh && result.error) {
+    // Only a content sync forces: tell it to retry.
+    throw result.error;
   }
   // On a network/server error, keep whatever is showing.
 }
@@ -1873,6 +1883,7 @@ function showMenuEmptyState(container) {
 async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
   const container = document.getElementById("featured-container");
   if (!container) return;
+  const isSync = forceReload && silentRefresh;
 
   // Check if we already have content to prevent flash
   if (
@@ -1958,10 +1969,15 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
       return;
     }
 
+    // In a sync, don't redraw the cards without their prices.
+    if (isSync && menuResult.status === "rejected") throw menuResult.reason;
+
     renderFeaturedItems(container, items, menuItems);
     setContainerLoading(container, false);
   } catch (error) {
     console.error("Error loading featured items:", error);
+    // A failed sync keeps what is on screen and reports it (retried).
+    if (isSync) throw error;
 
     // If error but we have cached data, keep showing it (including empty-state).
     if (cachedData !== null) {
@@ -1987,6 +2003,7 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
 async function loadMenuItems(forceReload = false, silentRefresh = false) {
   const container = document.getElementById("menu-container");
   if (!container) return;
+  const isSync = forceReload && silentRefresh;
 
   // Check if we already have content to prevent flash
   if (
@@ -2062,7 +2079,7 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
     // Try to load fresh data
     const [menuItems] = await Promise.all([
       getMenuItems(forceReload),
-      getMenuOptionMap(forceReload),
+      getMenuOptionMap(forceReload, isSync),
     ]);
     const allItems = normalizeMenuItems(menuItems);
 
@@ -2096,6 +2113,9 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
     if (loadingTimeout) clearTimeout(loadingTimeout);
 
     console.error("Error loading menu items:", error);
+    // A failed sync keeps the products on screen and reports it (retried).
+    // Nothing on screen yet: fall through to the error state, then report.
+    if (isSync && !isContainerPlaceholder(container)) throw error;
 
     const fallback =
       cachedData !== null
@@ -2117,6 +2137,7 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
     } else {
       showMenuErrorState(container);
     }
+    if (isSync) throw error;
   } finally {
     if (shouldShowLoading) {
       setContainerLoading(container, false);
@@ -2127,11 +2148,15 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
 // Storefront: featured row and catalogue load independently, so a slow or
 // failed featured request never holds back the products (and vice versa).
 async function loadStorefrontContent(forceReload = false, silentRefresh = false) {
-  await Promise.allSettled([
+  const results = await Promise.allSettled([
     loadFeaturedItems(forceReload, silentRefresh),
     loadMenuItems(forceReload, silentRefresh),
     refreshFactRow(),
   ]);
+  if (forceReload && silentRefresh) {
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
+  }
 }
 
 // ================== LOAD DYNAMIC CONTENT - FIXED VERSION ==================
@@ -4434,8 +4459,8 @@ window.TBProductPage = (function createProductPage() {
     return normalizeMenuItems(rows).filter(isMenuItemAvailable)[0] || null;
   }
 
-  async function loadMenuGroups(id, forceRefresh) {
-    await getMenuOptionMap(forceRefresh);
+  async function loadMenuGroups(id, forceRefresh, reportErrors = false) {
+    await getMenuOptionMap(forceRefresh, reportErrors);
     return getOptionsForMenuItem(id);
   }
 
@@ -4818,7 +4843,7 @@ window.TBProductPage = (function createProductPage() {
     try {
       const [item, groups] = await Promise.all([
         fetchMenuRow(id, forceReload),
-        loadMenuGroups(id, forceReload),
+        loadMenuGroups(id, forceReload, forceReload && silent),
       ]);
       if (!isCurrent()) return;
       if (!item) {
@@ -4830,8 +4855,11 @@ window.TBProductPage = (function createProductPage() {
       if (!isCurrent()) return;
       console.error("Error loading product:", error);
       // Keep showing what is already on screen (cached copy or last render).
-      if (cached || (silent && renderedSignature)) return;
-      renderLoadError(root, token);
+      if (!cached && !(silent && renderedSignature)) {
+        renderLoadError(root, token);
+      }
+      // A content sync must hear about it, so it retries.
+      if (forceReload && silent) throw error;
     } finally {
       clearTimeout(failsafe);
     }
@@ -7363,13 +7391,15 @@ function initBottomSheet() {
 /* ================== FIXED CART RENDERING WITH CLEAR BUTTON ================== */
 async function renderCartOnOrderPage(shouldValidate = true) {
   const cartContainer = document.getElementById("cart-container");
-  const clearCartBtn = document.getElementById("clear-cart");
 
   if (!cartContainer) return;
 
   let cart = readCart();
 
   const renderCartUI = (currentCart) => {
+    // Looked up on every render: each one replaces the button with a clone, so
+    // a second render (a price changed) would otherwise throw on the old one.
+    const clearCartBtn = document.getElementById("clear-cart");
     // Clear container first
     cartContainer.innerHTML = "";
 

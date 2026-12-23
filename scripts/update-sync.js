@@ -8,6 +8,10 @@
   const LEGACY_LAST_UPDATE_KEY = "toke_bakes_last_update";
   const LAST_UPDATE_PAYLOAD_KEY = "toke_bakes_last_update_payload";
   const CONTENT_VERSION_KEY = "toke_bakes_content_version";
+  // The version the STOREFRONT has really applied. CONTENT_VERSION_KEY is also
+  // written by admin.js on every save, so in the owner's browser it can be
+  // ahead of what any shop tab has shown. Admin pages never write this key.
+  const STOREFRONT_APPLIED_KEY = "toke_bakes_storefront_applied_version";
   const LAST_CHANGE_TYPE_KEY = "toke_bakes_last_change_type";
   const SERVER_LOCK_KEY = "toke_bakes_sync_server_lock";
 
@@ -17,6 +21,9 @@
   const DEFAULT_SERVER_MIN_GAP_MS = 9000;
   const DEFAULT_SERVER_LOCK_LEASE_MS = 25000;
   const DEFAULT_SEEN_EVENT_TTL_MS = 2 * 60 * 1000;
+  const RETRY_BASE_MS = 5000;
+  const RETRY_MAX_MS = 5 * 60 * 1000;
+  const HANDLER_TIMEOUT_MS = 90000;
 
   const safeJsonParse = (value) => {
     if (typeof value !== "string" || !value) return null;
@@ -198,27 +205,26 @@
       this.realtimeChannel = null;
       this.realtimeEnabled = false;
 
-      this.appliedVersion = this.getStoredContentVersion();
+      this.isAdminPage =
+        typeof window !== "undefined" &&
+        window.location.pathname.includes("admin");
+      this.appliedVersion = this.getStoredAppliedVersion();
+      this.lastAppliedAt = 0;
       this.appliedChangeType = this.getStoredLastChangeType();
       this.pendingPayload = null;
       this.applyInFlight = null;
+      this.applyingVersion = 0;
+      // Set while a version has failed: { payload, version, changeType,
+      // attempts, nextAt }. Cleared when that version (or a later one) lands.
+      this.failedApply = null;
+      this.retryTimer = null;
       this.indicatorHideTimer = null;
     }
 
     init() {
       if (this.initialized || typeof window === "undefined") return;
       this.initialized = true;
-
-      if (typeof BroadcastChannel !== "undefined") {
-        try {
-          this.channel = new BroadcastChannel(this.channelName);
-          this.channel.onmessage = (event) => {
-            this.handleIncoming(event && event.data ? event.data : null, "bc");
-          };
-        } catch {
-          this.channel = null;
-        }
-      }
+      this.openChannel();
 
       this.boundStorageHandler = (event) => {
         if (!event || !event.key) return;
@@ -243,19 +249,13 @@
         }
 
         if (event.key === this.contentVersionKey && event.newValue) {
+          // Only a hint. admin.js writes this key too, sometimes with a
+          // version it made up because the server call failed, so ask the
+          // server (which also gives the real change type).
           const version = extractContentVersion(event.newValue);
-          if (!Number.isFinite(version)) return;
-          this.handleIncoming(
-            {
-              type: "DATA_UPDATED",
-              operation: "sync",
-              itemType: "all",
-              timestamp: Date.now(),
-              sourceId: "storage-content-version",
-              contentVersion: version,
-            },
-            "storage"
-          );
+          if (Number.isFinite(version) && version > this.appliedVersion) {
+            this.requestServerCheck("storage-version", true);
+          }
         }
       };
       window.addEventListener("storage", this.boundStorageHandler);
@@ -287,6 +287,41 @@
       this.setupRealtimeSubscription();
       this.requestServerCheck("init", true);
     }
+
+    openChannel() {
+      if (this.channel || typeof BroadcastChannel === "undefined") return;
+      try {
+        this.channel = new BroadcastChannel(this.channelName);
+        this.channel.onmessage = (event) => {
+          this.handleIncoming(event && event.data ? event.data : null, "bc");
+        };
+      } catch {
+        this.channel = null;
+      }
+    }
+
+    closeChannel() {
+      if (!this.channel) return;
+      try {
+        this.channel.close();
+      } catch {}
+      this.channel = null;
+    }
+
+    // The page is being left. It may come back (back/forward cache), so
+    // handlers and listeners stay; resume() picks up where it was.
+    suspend() {
+      this.stopServerSync();
+      this.closeChannel();
+    }
+
+    resume() {
+      if (!this.initialized) return;
+      this.openChannel();
+      this.startServerSync();
+      this.requestServerCheck("pageshow", true);
+    }
+
     createPayload(payload = {}) {
       const timestamp = Number(payload.timestamp) || Date.now();
       const type = payload.type || "DATA_UPDATED";
@@ -348,8 +383,8 @@
     shouldEmit(payload) {
       const key = this.eventKey(payload);
       if (!key) return false;
-      if (this.seenEvents.has(key)) return false;
-      return true;
+      const seenAt = this.seenEvents.get(key);
+      return !seenAt || Date.now() - seenAt >= this.seenEventTtlMs;
     }
 
     markSeen(payload) {
@@ -377,6 +412,15 @@
       } catch {}
     }
 
+    getStoredAppliedVersion() {
+      if (this.isAdminPage) return this.getStoredContentVersion();
+      try {
+        return extractContentVersion(localStorage.getItem(STOREFRONT_APPLIED_KEY)) || 0;
+      } catch {
+        return 0;
+      }
+    }
+
     getStoredLastChangeType() {
       try {
         return normalizeChangeType(localStorage.getItem(this.lastChangeTypeKey) || "all");
@@ -397,10 +441,18 @@
 
       this.appliedVersion = Math.max(this.appliedVersion || 0, normalizedVersion);
       this.appliedChangeType = normalizeChangeType(changeType);
+      this.lastAppliedAt = Date.now();
       this.setStoredContentVersion(this.appliedVersion);
+      if (!this.isAdminPage) {
+        try {
+          localStorage.setItem(STOREFRONT_APPLIED_KEY, String(this.appliedVersion));
+        } catch {}
+      }
       this.setStoredLastChangeType(this.appliedChangeType);
     }
 
+    // Tells other tabs about the event. It does not store the version or change
+    // type: only updateAppliedState does, once a refresh has succeeded.
     persistPayload(payload) {
       try {
         localStorage.setItem(this.lastUpdateKey, String(payload.timestamp));
@@ -409,13 +461,6 @@
       try {
         localStorage.setItem(this.lastPayloadKey, JSON.stringify(payload));
       } catch {}
-
-      if (Number.isFinite(payload.contentVersion)) {
-        this.setStoredContentVersion(payload.contentVersion);
-      }
-      if (payload.lastChangeType) {
-        this.setStoredLastChangeType(payload.lastChangeType);
-      }
     }
 
     getStatus() {
@@ -434,6 +479,8 @@
         lastChangeType: this.getStoredLastChangeType(),
         applying: Boolean(this.applyInFlight),
         pendingVersion: this.pendingPayload?.version || 0,
+        failedVersion: this.failedApply?.version || 0,
+        failedAttempts: this.failedApply?.attempts || 0,
         refreshHandlerCount: this.refreshHandlers.size,
       };
     }
@@ -450,12 +497,17 @@
       const payload = this.createPayload(rawPayload || {});
       payload.transport = payload.transport || transport;
 
-      if (!this.shouldEmit(payload)) return;
-      this.markSeen(payload);
-      this.persistPayload(payload);
-      this.notifyListeners(payload);
+      const isNew = this.shouldEmit(payload);
+      if (isNew) {
+        this.markSeen(payload);
+        this.persistPayload(payload);
+        this.notifyListeners(payload);
+      }
 
-      if (payload.type === "DATA_UPDATED") {
+      if (payload.type !== "DATA_UPDATED") return;
+      // Every poll for one version builds the same event id, so a repeat must
+      // still get here: whether to apply it depends on the version alone.
+      if (isNew || Number.isFinite(payload.contentVersion)) {
         await this.handleVersionedUpdatePayload(payload);
       }
     }
@@ -528,6 +580,7 @@
       });
 
       this.requestServerCheck("handler-registered", true);
+      this.flushPendingPayload();
 
       return () => {
         this.refreshHandlers.delete(handlerId);
@@ -610,19 +663,90 @@
       return handlerEntry.changeTypes.has(normalized);
     }
 
-    async runRefreshHandlers(payload) {
-      if (!this.refreshHandlers.size) return;
+    // The page's own content loader (website or admin), as opposed to a helper
+    // such as the theme handler. Nothing counts as applied until one has run.
+    hasContentHandler() {
+      for (const entry of this.refreshHandlers.values()) {
+        if (!entry.changeTypes || entry.changeTypes.has("menu")) return true;
+      }
+      return false;
+    }
 
+    // Runs every matching handler even if one fails, then throws the first
+    // error. A retry skips the handlers that already handled this version.
+    async runRefreshHandlers(payload) {
       const sortedHandlers = Array.from(this.refreshHandlers.values()).sort(
         (a, b) => b.priority - a.priority
       );
+      const doneKey = `${payload.contentVersion}:${payload.changeType}`;
+      let firstError = null;
 
       for (const entry of sortedHandlers) {
         if (!this.shouldRunHandlerForChangeType(entry, payload.changeType)) {
           continue;
         }
-        await Promise.resolve(entry.fn(payload));
+        if (entry.doneKey === doneKey) continue;
+        let timeoutId = null;
+        try {
+          await Promise.race([
+            Promise.resolve(entry.fn(payload)),
+            new Promise((_, reject) => {
+              timeoutId = setTimeout(
+                () => reject(new Error(`Refresh handler ${entry.id} timed out`)),
+                HANDLER_TIMEOUT_MS
+              );
+            }),
+          ]);
+          entry.doneKey = doneKey;
+        } catch (error) {
+          firstError = firstError || error || new Error("Refresh handler failed");
+        } finally {
+          clearTimeout(timeoutId);
+        }
       }
+
+      if (firstError) throw firstError;
+    }
+
+    flushPendingPayload() {
+      if (this.applyInFlight || !this.hasContentHandler()) return;
+      const queued = this.pendingPayload;
+      this.pendingPayload = null;
+      if (!queued || queued.version <= this.appliedVersion) return;
+      this.applyVersionedPayload(
+        queued.payload,
+        queued.version,
+        queued.payload?.lastChangeType || queued.payload?.itemType || "all"
+      );
+    }
+
+    clearFailedApply() {
+      this.failedApply = null;
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+
+    // 5s, 10s, 20s ... up to 5 minutes. Hidden tabs wait: becoming visible,
+    // focus and coming online all force a check, which retries at once.
+    recordFailedApply(payload, version, changeType) {
+      const previous = this.failedApply;
+      const attempts =
+        previous && previous.version === version ? previous.attempts + 1 : 1;
+      const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (attempts - 1));
+      this.failedApply = {
+        payload,
+        version,
+        changeType,
+        attempts,
+        nextAt: Date.now() + delay,
+      };
+      clearTimeout(this.retryTimer);
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = null;
+        const failed = this.failedApply;
+        if (!failed || document.hidden) return;
+        this.applyVersionedPayload(failed.payload, failed.version, failed.changeType);
+      }, delay);
     }
 
     queuePendingPayload(payload, version) {
@@ -652,16 +776,37 @@
       }
 
       if (this.applyInFlight) {
+        if (normalizedVersion > this.applyingVersion) {
+          this.queuePendingPayload(payload, normalizedVersion);
+        }
+        return false;
+      }
+
+      // Too early: keep it until the page's content handler registers
+      // (registerRefreshHandler flushes it).
+      if (!this.hasContentHandler()) {
         this.queuePendingPayload(payload, normalizedVersion);
         return false;
       }
 
-      const normalizedChangeType = normalizeChangeType(changeType || "all");
+      // The signal names only the LAST change. If versions were skipped, or an
+      // earlier one failed with another type, refresh everything.
+      let normalizedChangeType = normalizeChangeType(changeType || "all");
+      const skippedVersions =
+        !this.isAdminPage &&
+        this.appliedVersion > 0 &&
+        normalizedVersion - this.appliedVersion > 1;
+      const failedOtherType =
+        this.failedApply && this.failedApply.changeType !== normalizedChangeType;
+      if (skippedVersions || failedOtherType) normalizedChangeType = "all";
+
       const applyPayload = {
         ...payload,
         contentVersion: normalizedVersion,
+        previousVersion: this.appliedVersion || 0,
         changeType: normalizedChangeType,
       };
+      this.applyingVersion = normalizedVersion;
 
       this.applyInFlight = (async () => {
         try {
@@ -682,6 +827,7 @@
 
           await this.runRefreshHandlers(applyPayload);
           this.updateAppliedState(normalizedVersion, normalizedChangeType);
+          this.clearFailedApply();
           this.hideIndicator();
 
           try {
@@ -697,7 +843,9 @@
           } catch {}
 
           return true;
-        } catch {
+        } catch (error) {
+          console.warn("Content update failed, will retry:", error);
+          this.recordFailedApply(payload, normalizedVersion, normalizedChangeType);
           if (this.shouldRenderIndicator()) {
             this.showIndicator("error");
           }
@@ -715,16 +863,8 @@
           return false;
         } finally {
           this.applyInFlight = null;
-
-          const queued = this.pendingPayload;
-          this.pendingPayload = null;
-          if (queued && queued.version > this.appliedVersion) {
-            this.applyVersionedPayload(
-              queued.payload,
-              queued.version,
-              queued.payload?.lastChangeType || queued.payload?.itemType || "all"
-            );
-          }
+          this.applyingVersion = 0;
+          this.flushPendingPayload();
         }
       })();
 
@@ -1066,7 +1206,13 @@
         return this.serverCheckInFlight;
       }
 
-      this.lastServerCheckAt = Date.now();
+      // The regular poll respects the retry delay of a failing version.
+      if (reason === "interval" && this.failedApply?.nextAt > Date.now()) {
+        return false;
+      }
+
+      const checkStartedAt = Date.now();
+      this.lastServerCheckAt = checkStartedAt;
       this.lastServerCheckReason = String(reason || "");
 
       this.serverCheckInFlight = (async () => {
@@ -1081,6 +1227,14 @@
             : Date.now();
 
         this.lastServerCheckOkAt = Date.now();
+
+        // Applied is ahead of the server: that version never existed there
+        // (see the storage handler). Fall back, or the next real change would
+        // look old. Not if something was applied while this check was running.
+        if (version < this.appliedVersion && this.lastAppliedAt < checkStartedAt) {
+          this.appliedVersion = version;
+          this.updateAppliedState(version, changeType);
+        }
 
         if (version <= this.appliedVersion) {
           this.setStoredContentVersion(Math.max(version, this.appliedVersion));
@@ -1131,13 +1285,8 @@
         this.boundOnlineHandler = null;
       }
 
-      if (this.channel) {
-        try {
-          this.channel.close();
-        } catch {}
-        this.channel = null;
-      }
-
+      this.closeChannel();
+      this.clearFailedApply();
       this.clearIndicatorTimers();
       this.listeners.clear();
       this.refreshHandlers.clear();
@@ -1152,15 +1301,13 @@
   syncBus.init();
 
   if (typeof window !== "undefined") {
-    window.addEventListener(
-      "beforeunload",
-      () => {
-        try {
-          syncBus.close();
-        } catch {}
-      },
-      { once: true }
-    );
+    // Not beforeunload: it also fires when the page then stays (a mailto: or
+    // tel: tap, a cancelled leave) or comes back with the Back button, and
+    // sync was dead from then on.
+    window.addEventListener("pagehide", () => syncBus.suspend());
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) syncBus.resume();
+    });
   }
 
   global.TokeUpdateSync = syncBus;
