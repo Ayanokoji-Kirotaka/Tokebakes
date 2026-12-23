@@ -1486,8 +1486,12 @@ async function getMenuItems(forceRefresh = false) {
 
     cachedMenuItems = freshItems;
     cacheTimestamp = now;
-    // The header category links come from the menu (TBHeaderNav).
+    // The header category links and open search suggestions come from the
+    // menu (TBHeaderNav, TBSearchSuggest).
     if (window.TBHeaderNav) setTimeout(() => window.TBHeaderNav.refresh(), 0);
+    if (window.TBSearchSuggest) {
+      setTimeout(() => window.TBSearchSuggest.refresh(), 0);
+    }
     return cachedMenuItems;
   } catch (error) {
     debugWarn("Menu fetch failed; using cached data if available:", error);
@@ -3466,7 +3470,8 @@ window.TBStorefront = (function createStorefront() {
       const category = state.categories.find(({ key }) => key === state.category);
       if (category) return category.label;
     }
-    if (state.query.trim() && state.view !== VIEW_ALL) return "Search results";
+    // The results page (?q=): "Results for 'brownie'".
+    if (state.query.trim()) return `Results for '${state.query.trim()}'`;
     return "All products";
   }
 
@@ -3579,7 +3584,9 @@ window.TBStorefront = (function createStorefront() {
 
   // The ranking arrived after the rows were drawn: redraw "Most loved".
   window.TBPopular.onChange(() => {
-    if (hasData() && getShopView() === "home") renderHome();
+    if (!hasData()) return;
+    if (getShopView() === "home") renderHome();
+    else if (state.query.trim()) render(); // "Most loved" under no results
   });
 
   // ---------- No results ----------
@@ -3652,6 +3659,41 @@ window.TBStorefront = (function createStorefront() {
     return box;
   }
 
+  // Results page with nothing found (search redesign): the message only; the
+  // "Most loved" row follows it (getSearchEmptyRow).
+  function buildSearchEmpty(query) {
+    const box = document.createElement("div");
+    box.className = "empty-state storefront-empty storefront-empty--search";
+    const message = document.createElement("p");
+    message.className = "storefront-empty-message";
+    message.textContent = `No products match '${query}'.`;
+    const hint = document.createElement("p");
+    hint.className = "storefront-empty-hint";
+    hint.textContent = "Try another word, or pick something loved by others.";
+    box.append(tbIcon("search"), message, hint);
+    return box;
+  }
+
+  // One "Most loved" row per grid, reused across renders so its cards don't
+  // flicker when the results page redraws (content sync, Back).
+  let searchEmptyRow = null;
+  function getSearchEmptyRow() {
+    if (!searchEmptyRow || searchEmptyRow.__tbGrid !== state.container) {
+      searchEmptyRow = createProductRow({
+        title: "Most loved",
+        className: "search-empty-row",
+      });
+      searchEmptyRow.__tbGrid = state.container;
+    }
+    if (!window.TBPopular.isSettled()) window.TBPopular.load();
+    fillProductRow(
+      searchEmptyRow,
+      getMostLovedEntries().map((entry) => entry.item),
+      "menu",
+    );
+    return searchEmptyRow;
+  }
+
   function buildCustomOrderPrompt(query) {
     const box = document.createElement("div");
     box.className = "storefront-custom-order";
@@ -3706,11 +3748,8 @@ window.TBStorefront = (function createStorefront() {
     }
     const status = section.querySelector("[data-storefront-status]");
     if (status) {
-      const query = state.query.trim();
-      if (query) {
-        const noun = filteredCount === 1 ? "result" : "results";
-        status.textContent = `${filteredCount} ${noun} for '${query}'`;
-      } else if (isDealsView()) {
+      // A search says its query in the heading; the count is products.
+      if (isDealsView() && !state.query.trim()) {
         const noun = filteredCount === 1 ? "deal" : "deals";
         status.textContent = `${filteredCount} ${noun}`;
       } else {
@@ -3731,10 +3770,11 @@ window.TBStorefront = (function createStorefront() {
         ? null
         : state.categories.find(({ key }) => key === state.category) || null;
     const deals = isDealsView();
-    // Category and deals pages are picked from the header links, so a pill
-    // only appears with a search (and then the page's own pill too, to widen
-    // the search).
-    if (!query) {
+    // Category and deals pages are picked from the header links, and a plain
+    // search names its query in the heading, so pills only appear for a
+    // search inside a category or Deals (old ?q=&category= links), to widen
+    // it.
+    if (!query || (!category && !deals)) {
       box.replaceChildren();
       box.hidden = true;
       return;
@@ -3859,8 +3899,14 @@ window.TBStorefront = (function createStorefront() {
       return;
     }
     const filtered = getFiltered();
-    if (filtered.length === 0) {
-      const query = state.query.trim();
+    const query = state.query.trim();
+    if (filtered.length === 0 && query && !isDealsView() && state.category === ALL) {
+      // Results page with no matches: a short message, then "Most loved".
+      reconcileCards(container, [], {
+        before: [buildSearchEmpty(query), getSearchEmptyRow()],
+        after: [buildCustomOrderPrompt(query)],
+      });
+    } else if (filtered.length === 0) {
       reconcileCards(container, getFallbackRows(), {
         before: [buildNoResults(query)],
         after: query ? [buildCustomOrderPrompt(query)] : [],
@@ -3953,11 +3999,12 @@ window.TBStorefront = (function createStorefront() {
   }
 
   // ---------- Header search + URL state (?q=&category=) ----------
-  // The search field lives in the header on every page. On the storefront it
-  // filters the grid live; elsewhere it submits to index.html?q=... The
-  // filters are mirrored into the URL: typing uses a debounced replaceState,
-  // chip clicks use pushState, and Back/Forward between them is claimed via
-  // SPAManager's "spa:sameroute" event so the page is not re-swapped.
+  // The search field lives in the header on every page. Typing shows
+  // suggestions only (HEADER SEARCH SUGGESTIONS); Enter or "See all results"
+  // opens the results page, index.html?q=..., with pushState (in place on the
+  // storefront, through SPAManager elsewhere). Back/Forward between shop
+  // pages is claimed via SPAManager's "spa:sameroute" event so the page is
+  // not re-swapped.
 
   function isStorefrontPage() {
     return Boolean(
@@ -4083,13 +4130,14 @@ window.TBStorefront = (function createStorefront() {
     scheduleNoResultsLog();
   }
 
-  // Filters for a new storefront view (cold load or SPA navigation): text the
-  // shopper already typed while the grid was loading wins over the URL.
+  // Filters for a new storefront view (cold load or SPA navigation), from the
+  // URL. Typing only shows suggestions (search redesign), so text typed while
+  // the grid was loading stays in the field but doesn't change the page.
   function restoreFilters() {
     const fromUrl = readUrlState();
     const input = getHeaderInput();
     const typed = input ? input.value : "";
-    state.query = typed.trim() ? typed : fromUrl.query;
+    state.query = fromUrl.query;
     state.category = fromUrl.category;
     state.view = fromUrl.view;
     // The list views have no hero above the grid, so nothing to reveal.
@@ -4193,33 +4241,59 @@ window.TBStorefront = (function createStorefront() {
     return Boolean(state.container && state.container.isConnected);
   }
 
+  // Typing shows suggestions only (HEADER SEARCH SUGGESTIONS); the page
+  // changes when a search is submitted or a suggestion picked.
   document.addEventListener("input", (event) => {
     const input = event.target.closest?.("[data-header-search-input]");
     if (!input) return;
     syncClearButton(input);
-    if (isStorefrontPage()) applyQuery(input.value);
   });
 
-  document.addEventListener("submit", (event) => {
-    const form = event.target.closest?.("[data-header-search]");
-    if (!form) return;
-    const input = form.querySelector("[data-header-search-input]");
-    const query = input ? input.value.trim() : "";
-    event.preventDefault();
-    // Drop the on-screen keyboard so the results are visible.
-    if (input) input.blur();
-    if (isStorefrontPage()) {
-      writeUrl("replace");
-      logNoResultsNow();
+  // Open a shop URL: in place on the storefront once the menu is here,
+  // otherwise through SPAManager (or a plain load).
+  function openUrl(href) {
+    let url;
+    try {
+      url = new URL(href, window.location.href);
+    } catch {
       return;
     }
-    const target = query
-      ? `index.html?q=${encodeURIComponent(query)}`
-      : "index.html";
+    const page = url.pathname.split("/").pop();
+    const isShop = page === "" || page === "index.html" || page === "index";
+    if (isShop && url.origin === window.location.origin && isStorefrontPage() && hasData()) {
+      routeInPlace(url);
+      return;
+    }
+    const target = `${url.pathname.split("/").pop() || "index.html"}${url.search}`;
     if (window.spaManager && typeof window.spaManager.navigateTo === "function") {
       window.spaManager.navigateTo(target);
     } else {
       window.location.href = target;
+    }
+  }
+
+  // Enter / the keyboard's search key: the results page (?q=), its own URL.
+  // The suggestions code (capture phase) handles Enter on a highlighted
+  // suggestion and closes the phone view before this runs the search.
+  function submitSearch(query) {
+    const text = toSafeString(query).trim();
+    if (!text) return;
+    openUrl(`index.html?q=${encodeURIComponent(text)}`);
+  }
+
+  document.addEventListener("submit", (event) => {
+    const form = event.target.closest?.("[data-header-search]");
+    if (!form) return;
+    event.preventDefault();
+    const input = form.querySelector("[data-header-search-input]");
+    const query = input ? input.value.trim() : "";
+    if (!query) return;
+    // Drop the on-screen keyboard so the results are visible.
+    if (input) input.blur();
+    if (window.TBSearchSuggest) {
+      window.TBSearchSuggest.closeThen(() => submitSearch(query));
+    } else {
+      submitSearch(query);
     }
   });
 
@@ -4230,10 +4304,11 @@ window.TBStorefront = (function createStorefront() {
         .closest("[data-header-search]")
         ?.querySelector("[data-header-search-input]");
       if (!input) return;
+      // Clears the field only: the page (results included) stays.
       input.value = "";
       syncClearButton(input);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
       input.focus();
-      if (isStorefrontPage()) applyQuery("");
       return;
     }
     if (!hasData()) return;
@@ -4461,7 +4536,50 @@ window.TBStorefront = (function createStorefront() {
     return buildCategories(buildEntries(toArray(items)));
   }
 
-  return { setItems, clear, labelForCategory, foldKey: fold, categoriesFor };
+  // Header suggestions (search redesign): the same matching and ranking as
+  // the results page, over the menu already loaded (no request). Entries are
+  // rebuilt only when the menu array changes (content sync swaps it).
+  let suggestSource = null;
+  let suggestEntries = [];
+  let suggestCategories = [];
+  function searchItems(items, query, limit) {
+    const list = toArray(items);
+    if (list !== suggestSource) {
+      suggestSource = list;
+      suggestEntries = buildEntries(list.filter(isMenuItemAvailable));
+      suggestCategories = buildCategories(suggestEntries);
+    }
+    const tokens = fold(query).split(" ").filter(Boolean);
+    if (tokens.length === 0) {
+      return { products: [], total: 0, categories: [], allCategories: suggestCategories };
+    }
+    const rows = [];
+    suggestEntries.forEach((entry) => {
+      const match = matchEntry(entry, tokens);
+      if (match) rows.push({ item: entry.item, entry, score: match.score });
+    });
+    rows.sort((a, b) => a.score - b.score || a.entry.order - b.entry.order);
+    // Categories whose name matches every word ("cup" -> Cupcakes).
+    const categories = suggestCategories.filter(({ key, label }) =>
+      tokens.every((token) => matchField(fold(label), token) || matchField(key, token)),
+    );
+    return {
+      products: rows.slice(0, limit > 0 ? limit : rows.length),
+      total: rows.length,
+      categories,
+      allCategories: suggestCategories,
+    };
+  }
+
+  return {
+    setItems,
+    clear,
+    labelForCategory,
+    foldKey: fold,
+    categoriesFor,
+    searchItems,
+    openUrl,
+  };
 })();
 
 // ================== HEADER CATEGORIES (home layout round) ==================
@@ -4776,71 +4894,552 @@ window.TBHeaderNav = (function createHeaderNav() {
   return { refresh, syncActive, measure, close: closeMenu };
 })();
 
-// ================== HEADER SEARCH OVERLAY (Visual A-1) ==================
-// Phones (<=768px) show a search icon; tapping it overlays the 4a search
-// form across the band (.header-inner.is-search-open). From 769px the field
-// is inline and the toggle is hidden, so none of this fires there (and the
-// open class is inert in CSS). The form, its submit, search-as-you-type and
-// clear button are the 4a code above, unchanged.
-// Delegated listeners only: the header's innerHTML is swapped on SPA
-// navigation, which also drops the open class. No top-level names.
-(function initHeaderSearchOverlay() {
+// ================== HEADER SEARCH SUGGESTIONS (search redesign) ==================
+// Typing in the header search shows suggestions; the page itself changes
+// only when a search is submitted (the results page, ?q=, TBStorefront) or a
+// suggestion is picked.
+// PC (769px and up): a soft panel drops under the field from the first
+// letter: up to 6 products (thumbnail, name, category, price), matching
+// categories, then "See all results for 'x'".
+// Phones (768px and down): the search icon opens the form as a full-screen
+// view (.header-inner.is-search-open) with the field focused and the same
+// suggestions under it. Opening it pushes a history entry, so Back closes
+// it; the close button, Escape and picking something close it too (and take
+// that entry back off first, so Back never lands on a closed search).
+// Matching is TBStorefront.searchItems over the menu already loaded (no
+// request per keystroke), debounced. ARIA combobox + listbox: the input
+// keeps focus, aria-activedescendant follows the highlighted option, and a
+// polite status line announces the count. Database text: textContent only.
+// The header is swapped on SPA navigation, so listeners are delegated and
+// state is reset on spa:navigated. No top-level names other than
+// window.TBSearchSuggest.
+window.TBSearchSuggest = (function createSearchSuggest() {
+  const DEBOUNCE_MS = 150;
+  const PRODUCT_LIMIT = 6;
+  const PHONE_QUERY = "(max-width: 768px)";
   const OPEN_CLASS = "is-search-open";
+  const BODY_CLASS = "tb-search-open";
+  const HISTORY_FLAG = "tbSearchView";
+  let timer = 0;
+  let activeIndex = -1;
+  let shownQuery = ""; // the query the panel was drawn for
+  let optionCounter = 0;
+  let pendingPop = null; // { then } while history.back() for the view runs
+  let popFallback = 0;
+  let lastPopAt = 0;
+  let fetchStarted = false;
+  let inertNodes = [];
 
-  const getInner = () => document.querySelector("#site-header .header-inner");
-  const getToggle = () =>
-    document.querySelector("#site-header [data-header-search-toggle]");
-  const getInput = () =>
-    document.querySelector("#site-header [data-header-search-input]");
-  const isOpen = () => Boolean(getInner()?.classList.contains(OPEN_CLASS));
+  const header = () => document.getElementById("site-header");
+  const find = (selector) => header()?.querySelector(selector) || null;
+  const getForm = () => find("[data-header-search]");
+  const getInput = () => find("[data-header-search-input]");
+  const getPanel = () => find("[data-header-search-panel]");
+  const getList = () => find("[data-header-search-list]");
+  const getInner = () => find(".header-inner");
+  const getToggle = () => find("[data-header-search-toggle]");
+  const isPhone = () => {
+    try {
+      return window.matchMedia(PHONE_QUERY).matches;
+    } catch {
+      return window.innerWidth <= 768;
+    }
+  };
+  const isViewOpen = () => Boolean(getInner()?.classList.contains(OPEN_CLASS));
+  const isPanelOpen = () => {
+    const panel = getPanel();
+    return Boolean(panel && !panel.hidden);
+  };
+  const getOptions = () =>
+    Array.from(getList()?.querySelectorAll('[role="option"]') || []);
 
-  function open({ focus = true } = {}) {
+  // ---------- Drawing ----------
+  function nextOptionId() {
+    optionCounter += 1;
+    return `site-search-option-${optionCounter}`;
+  }
+
+  function makeOption(href, className) {
+    const li = document.createElement("li");
+    li.setAttribute("role", "presentation");
+    const option = document.createElement("a");
+    option.className = `header-search-option ${className}`;
+    option.id = nextOptionId();
+    option.href = href;
+    option.tabIndex = -1;
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    li.appendChild(option);
+    return { li, option };
+  }
+
+  function productOption(item) {
+    const href =
+      getProductPageHref(item?.id) ||
+      `index.html?q=${encodeURIComponent(toSafeString(item?.title))}`;
+    const { li, option } = makeOption(href, "header-search-option--product");
+    const placeholder = PUBLIC_IMAGE_PLACEHOLDERS.menu;
+    const thumb = document.createElement("img");
+    thumb.className = "header-search-thumb";
+    thumb.src = item?.image || placeholder;
+    thumb.alt = "";
+    thumb.width = 48;
+    thumb.height = 48;
+    thumb.loading = "lazy";
+    thumb.decoding = "async";
+    thumb.addEventListener("error", () => {
+      if (thumb.src !== placeholder) thumb.src = placeholder;
+    });
+    const text = document.createElement("span");
+    text.className = "header-search-option-text";
+    const name = document.createElement("span");
+    name.className = "header-search-option-name";
+    name.textContent = toSafeString(item?.title, "Product");
+    text.appendChild(name);
+    const categoryLabel = formatCategoryLabel(item?.category);
+    if (categoryLabel) {
+      const meta = document.createElement("span");
+      meta.className = "header-search-option-meta";
+      meta.textContent = categoryLabel;
+      text.appendChild(meta);
+    }
+    option.append(thumb, text);
+    const price = Math.max(0, toMoney(item?.price, 0));
+    if (price > 0) {
+      const discount = getComputedDiscount(item?.original_price, item?.price);
+      const priceEl = document.createElement("span");
+      priceEl.className = "header-search-option-price";
+      priceEl.textContent = formatNairaValue(
+        discount ? discount.currentPrice : price,
+      );
+      option.appendChild(priceEl);
+    }
+    return li;
+  }
+
+  function categoryOption({ key, label }) {
+    const { li, option } = makeOption(
+      `index.html?category=${encodeURIComponent(key)}`,
+      "header-search-option--category",
+    );
+    const name = document.createElement("span");
+    name.className = "header-search-option-name";
+    name.textContent = label;
+    const meta = document.createElement("span");
+    meta.className = "header-search-option-kind";
+    meta.textContent = "Category";
+    option.append(name, meta);
+    return li;
+  }
+
+  function seeAllOption(query) {
+    const { li, option } = makeOption(
+      `index.html?q=${encodeURIComponent(query)}`,
+      "header-search-option--all",
+    );
+    option.append(tbIcon("search"));
+    const label = document.createElement("span");
+    label.className = "header-search-option-name";
+    label.textContent = `See all results for '${query}'`;
+    option.appendChild(label);
+    return li;
+  }
+
+  function groupLabel(text) {
+    const li = document.createElement("li");
+    li.setAttribute("role", "presentation");
+    li.className = "header-search-group";
+    li.textContent = text;
+    return li;
+  }
+
+  function setStatus(text) {
+    const status = find("[data-header-search-status]");
+    if (status && status.textContent !== text) status.textContent = text;
+  }
+
+  function showPanel() {
+    const panel = getPanel();
+    if (!panel) return;
+    panel.hidden = false;
+    getInput()?.setAttribute("aria-expanded", "true");
+    getForm()?.classList.add("has-suggestions");
+  }
+
+  function hidePanel() {
+    clearTimeout(timer);
+    timer = 0;
+    const panel = getPanel();
+    if (panel) panel.hidden = true;
+    setActive(-1);
+    getInput()?.setAttribute("aria-expanded", "false");
+    getForm()?.classList.remove("has-suggestions");
+  }
+
+  // No menu here yet (first visit to a page that doesn't load it): fetch it
+  // once, then redraw. Until then the panel offers the results page.
+  function ensureMenu() {
+    if (fetchStarted || typeof getMenuItems !== "function") return;
+    fetchStarted = true;
+    Promise.resolve(getMenuItems())
+      .then(() => refresh())
+      .catch(() => {});
+  }
+
+  function render(rawQuery) {
+    clearTimeout(timer);
+    timer = 0;
+    const list = getList();
+    const empty = find("[data-header-search-empty]");
+    if (!list || !empty) return;
+    const query = toSafeString(rawQuery).trim();
+    shownQuery = query;
+    setActive(-1);
+    if (!query) {
+      list.replaceChildren();
+      empty.hidden = true;
+      hidePanel();
+      setStatus("");
+      return;
+    }
+    const items = readMenuItemsSnapshot();
+    if (items.length === 0) ensureMenu();
+    const result =
+      items.length > 0 && window.TBStorefront?.searchItems
+        ? window.TBStorefront.searchItems(items, query, PRODUCT_LIMIT)
+        : null;
+    const fragment = document.createDocumentFragment();
+    if (!result) {
+      // Menu not here yet: Enter (or this row) still opens the results.
+      empty.hidden = true;
+      fragment.appendChild(seeAllOption(query));
+      setStatus("");
+    } else if (result.total === 0) {
+      empty.textContent = `No products match '${query}'`;
+      empty.hidden = false;
+      if (result.allCategories.length) {
+        fragment.appendChild(groupLabel("Browse a category"));
+        result.allCategories.forEach((category) =>
+          fragment.appendChild(categoryOption(category)),
+        );
+      }
+      setStatus(`No products match '${query}'`);
+    } else {
+      empty.hidden = true;
+      result.products.forEach(({ item }) =>
+        fragment.appendChild(productOption(item)),
+      );
+      if (result.categories.length) {
+        fragment.appendChild(groupLabel("Categories"));
+        result.categories.forEach((category) =>
+          fragment.appendChild(categoryOption(category)),
+        );
+      }
+      fragment.appendChild(seeAllOption(query));
+      const noun = result.total === 1 ? "product" : "products";
+      setStatus(
+        `${result.total} ${noun} found. Use the up and down arrows to browse suggestions.`,
+      );
+    }
+    list.replaceChildren(fragment);
+    showPanel();
+  }
+
+  function schedule(value) {
+    clearTimeout(timer);
+    if (!toSafeString(value).trim()) {
+      render("");
+      return;
+    }
+    timer = setTimeout(() => render(value), DEBOUNCE_MS);
+  }
+
+  // Content sync (or the first menu load) changed the products: redraw an
+  // open panel for the same query.
+  function refresh() {
+    if (!isPanelOpen() || !shownQuery) return;
+    const input = getInput();
+    render(input && input.value.trim() ? input.value : shownQuery);
+  }
+
+  // ---------- Highlight ----------
+  function setActive(index) {
+    const options = getOptions();
+    const input = getInput();
+    activeIndex = index >= 0 && index < options.length ? index : -1;
+    options.forEach((option, i) => {
+      const on = i === activeIndex;
+      option.setAttribute("aria-selected", on ? "true" : "false");
+      option.classList.toggle("is-active", on);
+    });
+    if (!input) return;
+    if (activeIndex >= 0) {
+      const option = options[activeIndex];
+      input.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({ block: "nearest" });
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  function move(step) {
+    const count = getOptions().length;
+    if (count === 0) return;
+    if (activeIndex < 0) {
+      setActive(step > 0 ? 0 : count - 1);
+      return;
+    }
+    const next = activeIndex + step;
+    // Past either end: back to the field (no highlight).
+    setActive(next < 0 || next >= count ? -1 : next);
+  }
+
+  // ---------- Phone view ----------
+  function backgroundNodes() {
+    const nodes = [
+      find(".brand-home"),
+      find("[data-header-cats]"),
+      find(".navbar"),
+      find("[data-header-menu-toggle]"),
+      document.getElementById("main-content"),
+      document.getElementById("site-footer"),
+      document.querySelector(".flash-bar"),
+      document.getElementById("tb-chat-widget-root"),
+    ];
+    return nodes.filter(Boolean);
+  }
+
+  function setBackgroundInert(on) {
+    inertNodes.forEach((node) => node.removeAttribute("inert"));
+    inertNodes = [];
+    if (!on) return;
+    inertNodes = backgroundNodes().filter((node) => !node.hasAttribute("inert"));
+    inertNodes.forEach((node) => node.setAttribute("inert", ""));
+  }
+
+  function openView() {
     const inner = getInner();
-    if (!inner) return;
+    if (!inner || isViewOpen()) return;
     inner.classList.add(OPEN_CLASS);
+    document.body.classList.add(BODY_CLASS);
     getToggle()?.setAttribute("aria-expanded", "true");
-    if (focus) getInput()?.focus();
+    setBackgroundInert(true);
+    try {
+      window.history.pushState(
+        { ...(window.history.state || {}), [HISTORY_FLAG]: true },
+        "",
+        window.location.href,
+      );
+    } catch {}
+    const input = getInput();
+    if (input) {
+      input.focus();
+      if (input.value.trim()) render(input.value);
+    }
   }
 
-  // The query stays in the field: closing only hides the overlay.
-  function close({ returnFocus = true } = {}) {
-    const inner = getInner();
-    if (!inner || !inner.classList.contains(OPEN_CLASS)) return;
-    inner.classList.remove(OPEN_CLASS);
-    const toggle = getToggle();
-    toggle?.setAttribute("aria-expanded", "false");
-    if (returnFocus) toggle?.focus();
+  function finishPop() {
+    clearTimeout(popFallback);
+    popFallback = 0;
+    const pending = pendingPop;
+    pendingPop = null;
+    if (pending && typeof pending.then === "function") pending.then();
   }
 
-  document.addEventListener("click", (event) => {
+  // options.then runs once the view is closed and its history entry is gone
+  // (navigation must not leave that entry behind).
+  function closeView({ returnFocus = true, then = null, fromPop = false } = {}) {
+    if (!isViewOpen()) {
+      if (then) then();
+      return;
+    }
+    getInner()?.classList.remove(OPEN_CLASS);
+    document.body.classList.remove(BODY_CLASS);
+    getToggle()?.setAttribute("aria-expanded", "false");
+    setBackgroundInert(false);
+    hidePanel();
+    if (returnFocus && !then) getToggle()?.focus();
+    if (!fromPop && window.history.state && window.history.state[HISTORY_FLAG]) {
+      pendingPop = { then };
+      try {
+        window.history.back();
+      } catch {
+        finishPop();
+        return;
+      }
+      // If the browser never reports the Back (it should), carry on anyway.
+      popFallback = setTimeout(finishPop, 700);
+      return;
+    }
+    if (then) then();
+  }
+
+  // Close whatever is open, then run fn (open a page, run a search).
+  function closeThen(fn) {
+    if (isViewOpen()) {
+      closeView({ returnFocus: false, then: fn });
+      return;
+    }
+    hidePanel();
+    fn();
+  }
+
+  function pick(option) {
+    const href = option?.getAttribute("href");
+    if (!href) return;
+    getInput()?.blur();
+    closeThen(() => {
+      if (window.TBStorefront?.openUrl) window.TBStorefront.openUrl(href);
+      else window.location.href = href;
+    });
+  }
+
+  // Back while the view is open (or the Back we started to close it).
+  // Capture phase on window runs before SPAManager's own popstate listener,
+  // which would otherwise treat it as a same-page navigation.
+  window.addEventListener(
+    "popstate",
+    (event) => {
+      if (!pendingPop && !isViewOpen()) return;
+      event.stopImmediatePropagation();
+      lastPopAt = Date.now();
+      if (pendingPop) finishPop();
+      else closeView({ returnFocus: true, fromPop: true });
+    },
+    true,
+  );
+  // Belt and braces: if SPAManager saw that Back anyway, claim its
+  // same-route event so the page is not reloaded.
+  window.addEventListener(
+    "spa:sameroute",
+    (event) => {
+      if (Date.now() - lastPopAt > 50) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },
+    true,
+  );
+
+  // ---------- Events ----------
+  document.addEventListener("input", (event) => {
+    if (!event.target.closest?.("#site-header [data-header-search-input]")) return;
+    schedule(event.target.value);
+  });
+
+  document.addEventListener("focusin", (event) => {
     const target = event.target;
-    if (target.closest?.("[data-header-search-toggle]")) {
-      event.preventDefault();
-      open();
+    const form = getForm();
+    if (!form) return;
+    if (target.matches?.("#site-header [data-header-search-input]")) {
+      if (target.value.trim() && !isPanelOpen()) render(target.value);
       return;
     }
-    if (target.closest?.("[data-header-search-close]")) {
-      event.preventDefault();
-      close();
-      return;
-    }
-    if (!isOpen() || target.closest?.("[data-header-search]")) return;
-    // Outside tap: close, and move focus back only if it was in the field
-    // (never pull focus away from whatever was tapped).
-    const form = getInner()?.querySelector("[data-header-search]");
-    close({ returnFocus: Boolean(form?.contains(document.activeElement)) });
+    // Focus left the search (Tab, or a click elsewhere): fold the panel.
+    if (!form.contains(target) && isPanelOpen() && !isViewOpen()) hidePanel();
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !isOpen()) return;
-    if (!event.target.closest?.("#site-header")) return;
-    event.preventDefault();
-    close();
+    const input = event.target.closest?.("#site-header [data-header-search-input]");
+    if (!input) {
+      if (event.key === "Escape" && isViewOpen() && event.target.closest?.("#site-header")) {
+        event.preventDefault();
+        closeView();
+      }
+      return;
+    }
+    if (event.isComposing) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!isPanelOpen() || shownQuery !== input.value.trim()) {
+        if (!input.value.trim()) return;
+        render(input.value);
+      }
+      move(event.key === "ArrowDown" ? 1 : -1);
+      return;
+    }
+    if (event.key === "Enter") {
+      const options = getOptions();
+      if (isPanelOpen() && activeIndex >= 0 && options[activeIndex]) {
+        event.preventDefault();
+        pick(options[activeIndex]);
+      }
+      // Otherwise the form submits: the results page (TBStorefront).
+      return;
+    }
+    if (event.key === "Escape") {
+      if (isPanelOpen() && !isViewOpen()) {
+        event.preventDefault();
+        hidePanel();
+        return;
+      }
+      if (isViewOpen()) {
+        event.preventDefault();
+        closeView();
+      }
+    }
   });
 
-  // No ?q= auto-open: on desktop the field is already visible (and filled
-  // by the 4a URL state); on phones the overlay starts closed so it doesn't
-  // cover the logo and the cart.
+  // Window capture: before SPAManager's link handler and the storefront's
+  // in-place router, so the phone view can close (and drop its history
+  // entry) before the page changes.
+  window.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target;
+      if (!target.closest) return;
+      const option = target.closest("#site-header .header-search-option");
+      if (option) {
+        if (
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return; // new tab / window
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        pick(option);
+        return;
+      }
+      if (target.closest("#site-header [data-header-search-toggle]")) {
+        event.preventDefault();
+        openView();
+        return;
+      }
+      if (target.closest("#site-header [data-header-search-close]")) {
+        event.preventDefault();
+        closeView();
+        return;
+      }
+      const form = getForm();
+      if (isPanelOpen() && !isViewOpen() && form && !form.contains(target)) {
+        hidePanel();
+      }
+    },
+    true,
+  );
+
+  window.addEventListener(
+    "resize",
+    () => {
+      if (isViewOpen() && !isPhone()) closeView({ returnFocus: false });
+    },
+    { passive: true },
+  );
+
+  // The header was swapped: its open state went with it.
+  window.addEventListener("spa:navigated", () => {
+    clearTimeout(timer);
+    timer = 0;
+    activeIndex = -1;
+    shownQuery = "";
+    document.body.classList.remove(BODY_CLASS);
+    setBackgroundInert(false);
+  });
+
+  return { refresh, closeThen, close: () => closeThen(() => {}) };
 })();
 
 // ================== HOME HEADER STATE (Visual A-2b) ==================

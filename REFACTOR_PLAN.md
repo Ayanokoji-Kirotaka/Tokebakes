@@ -56,8 +56,8 @@ than pages.
 | A-1 | Admin round: "Most loved" checkbox replaces the Featured tab, Products naming, Calories and Fact row out of the forms, Developer info sections, bug fixes (SW v68) | Built, **committed locally, awaiting owner review/push**. `supabase-most-loved.sql` run 2026-12-23 (now in supabase/applied/). **The checkbox and badge were taken out again in H-1**; `is_featured` stays in the table, unused. See "A-1" below |
 | H-1 | Home layout (Most loved / one row per category / Deals / Browse all), header category links + phone menu, automatic "Most loved" from site events, category/deals/all list pages, Ramadan + contrast (SW v69) | Built, **committed locally, awaiting owner review/push**. **Run `supabase-popular-items.sql` before pushing** (storefront tolerates either order). See "H-1" below |
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
-| S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
-| S-2 | Search redesign, stage 2: dedicated results view with its own URL; the home page's `?q=` filtered state removed | Not started. After S-1. See "Search redesign" in section 2 |
+| S-1 | Search redesign, stage 1: suggestions under the header search field (PC), full-screen search view (phones) | Built with S-2 in one round (owner asked for both, 2026-12-23), **committed locally, awaiting owner review/push** (SW v70). See "S Search redesign" below |
+| S-2 | Search redesign, stage 2: results page `?q=` with its own URL; typing no longer filters the home page | Built with S-1, same commit (SW v70). See "S Search redesign" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -156,6 +156,74 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### S Search redesign: suggestions + results page (2026-12-23, SW v70)
+No SQL. No storage key, cart shape or sync change. Owner spec of
+2026-12-23 (both stages in one round); it replaces the "Search redesign"
+plan in section 2 where they differ (see "Differences" below).
+- **Header markup** (all 5 pages, identical): the form now holds
+  `.header-search-bar` (label, icon, input, clear, close) and
+  `.header-search-panel[data-header-search-panel]` with
+  `p[data-header-search-empty]` and `ul#site-search-listbox[role=listbox]`,
+  plus a polite `role=status` line. The input is `role="combobox"`,
+  `aria-autocomplete="list"`, `aria-controls="site-search-listbox"`.
+- **`window.TBSearchSuggest`** (script.js, "HEADER SEARCH SUGGESTIONS",
+  replaces the V-A1 overlay IIFE): 150ms debounce, from the first letter,
+  over `readMenuItemsSnapshot()` (the menu already loaded; on a page with no
+  cached menu it calls `getMenuItems()` once). Up to 6 products (48px
+  thumbnail, name, category, price via `formatNairaValue`), matching
+  categories ("Categories" group), then "See all results for 'x'". No match:
+  "No products match 'x'" and every category as a link. Arrow keys move
+  `aria-activedescendant` (past either end returns to the field; Up from the
+  field goes to the last), Enter opens the highlighted option or submits,
+  Escape closes. Status line: "N products found…" / "No products match…".
+  Options are `a[role=option][tabindex=-1]` so a modified click still opens
+  a new tab. Content sync: `getMenuItems` calls `TBSearchSuggest.refresh()`,
+  which redraws an open panel.
+- **Matching:** `TBStorefront.searchItems(items, query, limit)`, the 4b
+  matcher and ranking (title word-start 1, title substring 4+ chars 2,
+  category/tag 3, description 4; ties keep display order), so suggestions
+  and the results page always agree. Categories match when every word
+  matches the label or key.
+- **PC:** the panel hangs under the field (opaque: `--surface` laid on
+  `--background`, since `--surface` is translucent and the hero photo
+  showed through), works in the band, over the hero and in the slim bar.
+  It folds on Escape, outside click, or focus leaving the form.
+- **Phones (<=768px):** the search icon opens the form as a full-screen
+  view (`.header-inner.is-search-open`, `body.tb-search-open`), green bar on
+  top, suggestions below on `--background`; everything behind is `inert`,
+  the chat widget hidden. Opening pushes a same-URL history entry
+  (`history.state.tbSearchView`); Back closes the view (a capture-phase
+  popstate listener stops SPAManager's, plus a `spa:sameroute` claim as a
+  fallback). Closing any other way (close button, Escape, picking something,
+  Enter) first does `history.back()` and waits for that popstate before
+  navigating, so Back never lands on a closed search view.
+- **Results page** (`?q=`): heading "Results for 'x'", "N products", the
+  grid with the 4b description snippets, title "Results for 'x' | Toke
+  Bakes", the field shows the query. Pushed (its own history entry), in
+  place on the storefront (`TBStorefront.openUrl` → `routeInPlace`) or
+  through SPAManager from other pages. No matches: "No products match 'x'."
+  plus a hint, then a "Most loved" row (same picks as home), then the
+  existing "Ask about a custom order" WhatsApp prompt (kept).
+- **Behaviour changes:** typing no longer filters the home page or writes
+  the URL; the × clears the field only (the page stays). Active-filter pills
+  only show for old `?q=&category=` / `?q=&view=specials` links.
+  `search_no_results` is now logged from the results page only (no longer
+  from typing on the storefront).
+- **Differences from the section 2 plan:** categories are offered in the
+  panel; phones get a full-screen view instead of a panel under the overlay
+  field; no "Recent searches"; no price filter (owner: not yet).
+- **Checked** with Supabase fully mocked (scratchpad search.js, scon.js,
+  slimprobe.js; home.js, rowmode.js, cart.js, sync.js regressions), nothing
+  reaching production: 360, 390, 768, 1024, 1366, 1920. Typing (first
+  letter, word-start ranking, accents, tags/description), keyboard, a
+  search with matches, one with only a description match (snippet), one
+  with none (message + Most loved), category suggestion, Back through
+  results pages, Back from a product opened from results (same scroll) and
+  from one opened from a suggestion, phone Back/close/Escape, slim bar,
+  content sync updating open suggestions, suggestions + Enter from the order
+  and product pages. Suggestion text ≥5:1 in all six themes (highlighted
+  rows included).
 
 ### H-1 Home layout + header categories + automatic "Most loved" (2026-12-23, SW v69)
 Every section is a view over `menu_items`; no new product lists.
@@ -3091,7 +3159,7 @@ two-up phone grid: https://claude.ai/artifact/6SGj1KQKsWeX76N8f1TxRX
   (≈5615) is near-white, written for a photo hero, and loses to it. Revisit
   the colour in Visual A once the hero has photos and the dark wash.
 
-**Search redesign (owner, 2026-12-16; after Visual Pass B)**
+**Search redesign (owner, 2026-12-16; after Visual Pass B)** (built 2026-12-23 as "S Search redesign" in section 1, which wins where they differ)
 
 Search stops being a filtered state of the home page and becomes its own
 surface, in two stages. Stop for approval after each.

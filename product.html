@@ -306,35 +306,55 @@
           method="get"
           data-header-search
         >
-          <label class="storefront-sr-only" for="site-search">Search products</label>
-          <svg class="tb-icon header-search-icon" aria-hidden="true"><use href="#tb-i-search"></use></svg>
-          <input
-            id="site-search"
-            class="header-search-input"
-            type="search"
-            name="q"
-            placeholder="Search cakes, brownies..."
-            autocomplete="off"
-            enterkeyhint="search"
-            data-header-search-input
-          />
-          <button
-            type="button"
-            class="header-search-clear"
-            aria-label="Clear search"
-            data-header-search-clear
-            hidden
-          >
-            <svg class="tb-icon tb-icon--w75" aria-hidden="true"><use href="#tb-i-xmark"></use></svg>
-          </button>
-          <button
-            type="button"
-            class="header-search-close"
-            aria-label="Close search"
-            data-header-search-close
-          >
-            <svg class="tb-icon tb-icon--w75" aria-hidden="true"><use href="#tb-i-xmark"></use></svg>
-          </button>
+          <!-- Search (search redesign): the bar, then the suggestions panel
+               (script.js, HEADER SEARCH SUGGESTIONS). PC: the panel drops
+               under the field. Phones: the form opens as a full-screen view. -->
+          <div class="header-search-bar">
+            <label class="storefront-sr-only" for="site-search">Search products</label>
+            <svg class="tb-icon header-search-icon" aria-hidden="true"><use href="#tb-i-search"></use></svg>
+            <input
+              id="site-search"
+              class="header-search-input"
+              type="search"
+              name="q"
+              placeholder="Search cakes, brownies..."
+              autocomplete="off"
+              enterkeyhint="search"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="site-search-listbox"
+              data-header-search-input
+            />
+            <button
+              type="button"
+              class="header-search-clear"
+              aria-label="Clear search"
+              data-header-search-clear
+              hidden
+            >
+              <svg class="tb-icon tb-icon--w75" aria-hidden="true"><use href="#tb-i-xmark"></use></svg>
+            </button>
+            <button
+              type="button"
+              class="header-search-close"
+              aria-label="Close search"
+              data-header-search-close
+            >
+              <svg class="tb-icon tb-icon--w75" aria-hidden="true"><use href="#tb-i-xmark"></use></svg>
+            </button>
+          </div>
+          <div class="header-search-panel" data-header-search-panel hidden>
+            <p class="header-search-empty" data-header-search-empty hidden></p>
+            <ul
+              class="header-search-list"
+              id="site-search-listbox"
+              role="listbox"
+              aria-label="Search suggestions"
+              data-header-search-list
+            ></ul>
+          </div>
+          <p class="storefront-sr-only" role="status" aria-live="polite" data-header-search-status></p>
         </form>
         <nav class="navbar" aria-label="Cart and display">
           <button
