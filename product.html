@@ -263,17 +263,6 @@
     </svg>
     <header id="site-header">
       <div class="header-inner">
-        <button
-          type="button"
-          class="header-menu-toggle"
-          aria-label="Menu"
-          aria-expanded="false"
-          aria-controls="header-menu-panel"
-          data-header-menu-toggle
-          hidden
-        >
-          <svg class="tb-icon" aria-hidden="true"><use href="#tb-i-bars"></use></svg>
-        </button>
         <a class="brand brand-home" href="index.html" aria-label="Toke Bakes shop home">
           <!-- Fixed brand art (not swapped per seasonal theme). Replace the
                files in images/brand/ to update it; see REFACTOR_PLAN "Brand assets". -->
@@ -371,6 +360,17 @@
             <svg class="tb-icon tb-icon--w1125" aria-hidden="true"><use href="#tb-i-cart"></use></svg>
             <span id="cart-count"></span>
           </a>
+          <button
+            type="button"
+            class="header-menu-toggle"
+            aria-label="Menu"
+            aria-expanded="false"
+            aria-controls="header-menu-panel"
+            data-header-menu-toggle
+            hidden
+          >
+            <svg class="tb-icon" aria-hidden="true"><use href="#tb-i-bars"></use></svg>
+          </button>
         </nav>
       </div>
       <!-- Phone menu panel (TBHeaderNav). Outside .header-inner, whose

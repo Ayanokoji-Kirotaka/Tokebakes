@@ -197,16 +197,14 @@ class WebsiteAutoUpdater {
       normalizedChangeType === "carousel" || normalizedChangeType === "all";
 
     const runContentRefresh = async (target) => {
-      if (target === "featured" && typeof loadFeaturedItems === "function") {
-        await loadFeaturedItems(true, true);
+      if (target === "featured") {
+        // Nothing public reads featured_items any more (the featured row
+        // went in the home layout round). The change type stays so the
+        // sync contract doesn't change.
         return;
       }
       if (target === "menu" && typeof loadMenuItems === "function") {
         await loadMenuItems(true, true);
-        // Featured cards show their linked menu item's price.
-        if (document.getElementById("featured-container")) {
-          await loadFeaturedItems(true, true);
-        }
         if (window.TBProductPage) await window.TBProductPage.refresh("menu");
         return;
       }
@@ -486,6 +484,34 @@ function tbIcon(name, extraClass = "") {
   return svg;
 }
 
+// Quick-add glyph: a small cart with a "+" badge (24x24, inline so it needs
+// no sprite symbol). Strokes and the badge use currentColor; the "+" uses
+// the button's own background token (product-card.css), so every theme
+// colours it.
+function cartPlusIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "tb-cart-plus");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const add = (tag, attrs) => {
+    const el = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, value));
+    svg.appendChild(el);
+    return el;
+  };
+  add("path", {
+    class: "tb-cart-plus-cart",
+    d: "M1.8 3.2h2.5l2.4 11.3c.15.7.8 1.2 1.5 1.2h8.6c.7 0 1.3-.45 1.5-1.1l1.2-4.4M5.4 7.6h5.8",
+  });
+  add("circle", { cx: "9", cy: "20", r: "1.7", class: "tb-cart-plus-wheel" });
+  add("circle", { cx: "17", cy: "20", r: "1.7", class: "tb-cart-plus-wheel" });
+  add("circle", { cx: "17.6", cy: "6.2", r: "5.2", class: "tb-cart-plus-badge" });
+  add("path", { class: "tb-cart-plus-mark", d: "M17.6 3.8v4.8M15.2 6.2h4.8" });
+  return svg;
+}
+
 function tbIconMarkup(name, extraClass = "") {
   return `<svg class="${tbIconClassName(name, extraClass)}" aria-hidden="true" focusable="false"><use href="#tb-i-${name}"></use></svg>`;
 }
@@ -507,7 +533,6 @@ const SPECIALS_CACHE_KEY = "toke_bakes_specials_cache_v1";
 const MENU_OPTIONS_CACHE_KEY = "toke_bakes_menu_options_cache_v1";
 const MENU_OPTIONS_CACHE_DURATION = 60 * 1000;
 const CONTENT_CONTAINER_IDS = [
-  "featured-container",
   "menu-container",
   "specials-container",
 ];
@@ -596,9 +621,6 @@ function warmCachedContentImages() {
       });
   };
 
-  const featuredKey = `${API_ENDPOINTS.FEATURED}_data`;
-
-  warmFromRows(readCachedDatasetRows(featuredKey), 8, 2);
   warmFromRows(readCachedDatasetRows(MENU_CACHE_KEY), 14, 3);
   warmFromRows(readCachedDatasetRows("hero_carousel_data"), 5, 2);
 }
@@ -979,16 +1001,6 @@ function parseBoolean(value, fallback = true) {
   return fallback;
 }
 
-function normalizeDateOnly(value) {
-  if (value === null || value === undefined || value === "") return null;
-  const text = String(value).trim();
-  if (!text) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
-  const parsed = Date.parse(text);
-  if (Number.isNaN(parsed)) return null;
-  return new Date(parsed).toISOString().split("T")[0];
-}
-
 function sortByDisplayAndCreated(items) {
   return [...items].sort((a, b) => {
     const aOrder = parseNumber(a.display_order, 0);
@@ -1022,34 +1034,6 @@ function formatLeadTimeLabel(value) {
   const days = normalizeLeadTimeDays(value);
   if (!days) return "";
   return days === 1 ? "Needs 1 day's notice" : `Needs ${days} days' notice`;
-}
-
-function normalizeFeaturedItem(rawItem = {}, index = 0) {
-  return {
-    id: rawItem.id ?? `featured-${index}`,
-    title: toSafeString(rawItem.title || rawItem.name, "Featured Item"),
-    description: toSafeString(
-      rawItem.description || rawItem.subtitle || rawItem.summary,
-      "",
-    ),
-    image: resolveImageForDisplay(
-      rawItem.image || rawItem.image_url || rawItem.src,
-      PUBLIC_IMAGE_PLACEHOLDERS.featured,
-    ),
-    price: toMoney(
-      parseNumber(rawItem.price ?? rawItem.amount ?? rawItem.cost, 0),
-      0,
-    ),
-    original_price: normalizeOriginalPrice(
-      rawItem.original_price ?? rawItem.old_price ?? rawItem.previous_price,
-    ),
-    menu_item_id: normalizeItemId(rawItem.menu_item_id ?? rawItem.menuItemId) || null,
-    display_order: parseNumber(rawItem.display_order, index),
-    is_active: parseBoolean(rawItem.is_active ?? rawItem.active, true),
-    start_date: normalizeDateOnly(rawItem.start_date || rawItem.startDate),
-    end_date: normalizeDateOnly(rawItem.end_date || rawItem.endDate),
-    created_at: rawItem.created_at || rawItem.createdAt || null,
-  };
 }
 
 function normalizeMenuItem(rawItem = {}, index = 0) {
@@ -1092,13 +1076,6 @@ function normalizeMenuItem(rawItem = {}, index = 0) {
         ? null
         : parseNumber(rawItem.calories, null),
   };
-}
-
-function normalizeFeaturedItems(items) {
-  const normalized = toArray(items).map((item, index) =>
-    normalizeFeaturedItem(item, index),
-  );
-  return sortByDisplayAndCreated(normalized);
 }
 
 function normalizeMenuItems(items) {
@@ -1349,35 +1326,8 @@ function normalizeQuery(query) {
   return query.startsWith("?") ? query : `?${query}`;
 }
 
-function todayISO() {
-  return new Date().toISOString().split("T")[0];
-}
-
-function buildFeaturedQuery() {
-  return `?select=*&order=display_order.asc,created_at.desc`;
-}
-
 function buildMenuQuery() {
   return `?select=*&order=display_order.asc,created_at.desc`;
-}
-
-function isFeaturedActive(item) {
-  if (!parseBoolean(item?.is_active, true)) {
-    return false;
-  }
-
-  const today = todayISO();
-  const startDate = normalizeDateOnly(item?.start_date);
-  const endDate = normalizeDateOnly(item?.end_date);
-
-  if (startDate && startDate > today) {
-    return false;
-  }
-  if (endDate && endDate < today) {
-    return false;
-  }
-
-  return true;
 }
 
 // Load from Supabase with caching
@@ -1793,19 +1743,6 @@ function isContainerPlaceholder(container) {
 // ================== PUBLIC EMPTY STATES ==================
 // Customers see these. Never put admin or developer instructions here.
 
-// The featured row is merchandising: when there is nothing to feature, hide the
-// whole section instead of telling customers it is empty.
-function setFeaturedSectionVisible(container, visible) {
-  const section = container?.closest("section");
-  if (section) section.hidden = !visible;
-}
-
-function showFeaturedEmptyState(container) {
-  if (!container) return;
-  container.replaceChildren();
-  setFeaturedSectionVisible(container, false);
-}
-
 // The catalogue could not load and there is nothing cached to show.
 function showMenuErrorState(container) {
   if (!container) return;
@@ -1843,126 +1780,6 @@ function showMenuEmptyState(container) {
   `;
   if (container.dataset.catalogue === "true" && window.TBStorefront) {
     window.TBStorefront.clear(container);
-  }
-}
-
-// ================== LOAD FEATURED ITEMS - FIXED VERSION ==================
-async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
-  const container = document.getElementById("featured-container");
-  if (!container) return;
-  const isSync = forceReload && silentRefresh;
-
-  // Check if we already have content to prevent flash
-  if (
-    container.children.length > 0 &&
-    !isContainerPlaceholder(container) &&
-    !forceReload
-  ) {
-    debugLog("Featured items already loaded, skipping");
-    return;
-  }
-
-  // Check cache first - don't show loading if we have cached data
-  const dataCacheKey = `${API_ENDPOINTS.FEATURED}_data`;
-  let cachedData = null;
-
-  const allowCachedView = !forceReload || silentRefresh;
-  if (allowCachedView) {
-    const cached = localStorage.getItem(dataCacheKey);
-    try {
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Date.now() - parsed.timestamp < CACHE_DURATION_GENERAL) {
-          cachedData = normalizeFeaturedItems(parsed.data);
-          debugLog("Using cached featured items");
-        }
-      }
-    } catch (e) {}
-  }
-
-  if (cachedData !== null) {
-    const cachedActive = cachedData.filter(isFeaturedActive);
-    if (cachedActive.length > 0) {
-      renderFeaturedItems(container, cachedActive);
-    } else {
-      showFeaturedEmptyState(container);
-    }
-    setContainerLoading(container, false);
-    if (!forceReload) return;
-  }
-
-  const shouldShowLoading = cachedData === null && !silentRefresh;
-
-  // No skeletons for this row: it is optional and may well be empty, so the
-  // section stays hidden (index.html ships it hidden) until there are cards
-  // to show. A heading plus skeletons that then vanish reads as broken.
-
-  try {
-    // Featured cards take their price (and later their product link) from the
-    // linked menu item, so fetch the menu in parallel. A failed menu fetch must
-    // not block featured cards: they just render without a price.
-    const [featuredResult, menuResult] = await Promise.allSettled([
-      loadFromSupabase(API_ENDPOINTS.FEATURED, buildFeaturedQuery(), {
-        forceRefresh: forceReload,
-      }),
-      getMenuItems(forceReload),
-    ]);
-    if (featuredResult.status === "rejected") throw featuredResult.reason;
-    const freshItems = normalizeFeaturedItems(featuredResult.value);
-    const menuItems =
-      menuResult.status === "fulfilled" ? menuResult.value : undefined;
-    if (menuItems) {
-      try {
-        localStorage.setItem(
-          MENU_CACHE_KEY,
-          JSON.stringify({ data: menuItems, timestamp: Date.now() }),
-        );
-      } catch {}
-    }
-
-    // Cache successful response (even if empty) so stale content doesn't linger.
-    try {
-      localStorage.setItem(
-        dataCacheKey,
-        JSON.stringify({ data: freshItems, timestamp: Date.now() }),
-      );
-    } catch (e) {}
-
-    const items = freshItems.filter(isFeaturedActive);
-
-    if (!items || items.length === 0) {
-      showFeaturedEmptyState(container);
-      setContainerLoading(container, false);
-      return;
-    }
-
-    // In a sync, don't redraw the cards without their prices.
-    if (isSync && menuResult.status === "rejected") throw menuResult.reason;
-
-    renderFeaturedItems(container, items, menuItems);
-    setContainerLoading(container, false);
-  } catch (error) {
-    console.error("Error loading featured items:", error);
-    // A failed sync keeps what is on screen and reports it (retried).
-    if (isSync) throw error;
-
-    // If error but we have cached data, keep showing it (including empty-state).
-    if (cachedData !== null) {
-      const cachedActive = cachedData.filter(isFeaturedActive);
-      if (cachedActive.length > 0) {
-        renderFeaturedItems(container, cachedActive);
-      } else {
-        showFeaturedEmptyState(container);
-      }
-    } else {
-      // The catalogue below shows its own error if the connection is down; a
-      // second error box above it adds nothing, so drop the optional row.
-      showFeaturedEmptyState(container);
-    }
-  } finally {
-    if (shouldShowLoading) {
-      setContainerLoading(container, false);
-    }
   }
 }
 
@@ -2112,17 +1929,10 @@ async function loadMenuItems(forceReload = false, silentRefresh = false) {
   }
 }
 
-// Storefront: featured row and catalogue load independently, so a slow or
-// failed featured request never holds back the products (and vice versa).
+// Storefront: the products (home rows and the list pages both come from
+// them). A sync refresh (forceReload + silentRefresh) rethrows a failure.
 async function loadStorefrontContent(forceReload = false, silentRefresh = false) {
-  const results = await Promise.allSettled([
-    loadFeaturedItems(forceReload, silentRefresh),
-    loadMenuItems(forceReload, silentRefresh),
-  ]);
-  if (forceReload && silentRefresh) {
-    const failed = results.find((result) => result.status === "rejected");
-    if (failed) throw failed.reason;
-  }
+  await loadMenuItems(forceReload, silentRefresh);
 }
 
 // ================== LOAD DYNAMIC CONTENT - FIXED VERSION ==================
@@ -2440,41 +2250,6 @@ function readFeaturedMenuIds() {
   return window.TBPopular ? window.TBPopular.getIds() : [];
 }
 
-// Featured rows have no price of their own: take price and product link from
-// the menu item they point at (menu_item_id), else from an exact title match.
-// Unmatched featured items stay view-only, with no price and no link.
-function resolveFeaturedMenuLinks(featuredItems, menuItems) {
-  const menuList = Array.isArray(menuItems) ? menuItems : readMenuItemsSnapshot();
-  const byId = new Map();
-  const byName = new Map();
-  menuList.filter(isMenuItemAvailable).forEach((menuItem) => {
-    const id = normalizeItemId(menuItem.id);
-    if (id) byId.set(id, menuItem);
-    const name = normalizeItemName(menuItem.title);
-    if (name && !byName.has(name)) byName.set(name, menuItem);
-  });
-
-  return toArray(featuredItems).map((item) => {
-    const linked =
-      byId.get(normalizeItemId(item.menu_item_id)) ||
-      byName.get(normalizeItemName(item.title)) ||
-      null;
-    if (!linked) {
-      return { ...item, linked_menu_item_id: null };
-    }
-    return {
-      ...item,
-      linked_menu_item_id: normalizeItemId(linked.id),
-      price: toMoney(linked.price, 0),
-      // Phase 8a: a discount and a lead time belong to the product, so the
-      // featured card shows the linked menu item's, never its own.
-      original_price: normalizeOriginalPrice(linked.original_price),
-      lead_time_days: normalizeLeadTimeDays(linked.lead_time_days),
-      category: linked.category,
-    };
-  });
-}
-
 const PRODUCT_CARD_MODIFIERS = {
   menu: "product-card--menu",
   featured: "product-card--featured",
@@ -2656,7 +2431,7 @@ function renderProductCard(
     add.className = "product-card-add";
     add.dataset.quickAdd = "true";
     add.setAttribute("aria-label", `Add ${titleText} to cart`);
-    add.appendChild(tbIcon("plus"));
+    add.appendChild(cartPlusIcon());
     foot.appendChild(add);
   } else if (showAskLink) {
     const ask = document.createElement("a");
@@ -2805,8 +2580,10 @@ function enhanceProductRow(section) {
     frame = 0;
     const maxScroll = track.scrollWidth - track.clientWidth;
     nav.hidden = maxScroll <= 1;
-    prev.disabled = track.scrollLeft <= 1;
-    next.disabled = track.scrollLeft >= maxScroll - 1;
+    // Within the track's 4px inline padding counts as the end: scroll
+    // snapping can settle a couple of pixels off after a layout change.
+    prev.disabled = track.scrollLeft <= 4;
+    next.disabled = track.scrollLeft >= maxScroll - 4;
   };
   // Scrolling is throttled to a frame; setup, resize and refills update now.
   const onScroll = () => {
@@ -2822,24 +2599,6 @@ function enhanceProductRow(section) {
   }
   section.dataset.rowNav = "true";
   update();
-}
-
-function renderFeaturedItems(container, items, menuItems) {
-  const safeItems = resolveFeaturedMenuLinks(
-    normalizeFeaturedItems(items).filter(isFeaturedActive),
-    menuItems,
-  );
-  if (safeItems.length === 0) {
-    showFeaturedEmptyState(container);
-    return;
-  }
-  setFeaturedSectionVisible(container, true);
-  const signature = buildItemsRenderSignature(safeItems);
-  if (shouldSkipRenderForSignature(container, "featured", signature)) {
-    return;
-  }
-  renderProductCards(container, safeItems, "featured");
-  warmImagesFromItems(safeItems, 8);
 }
 
 function renderMenuItems(container, items) {
@@ -5465,8 +5224,8 @@ window.TBSearchSuggest = (function createSearchSuggest() {
 // the hero resizes (ResizeObserver: slides, fonts, viewport), a direct
 // child of <body> is added or removed (the flash bar above the header),
 // resize, pageshow (bfcache Back) and spa:navigated (new hero element).
-// The public pages scroll inside <body>, so window.scrollY stays 0
-// (REFACTOR_PLAN 6.1); scrollPos() reads both.
+// The window scrolls (polish round, 2026-12-23; <body> used to be the
+// scroller); scrollPos() still reads <body> too, in case that comes back.
 // No top-level names other than window.TBHomeHeader.
 (function initHomeHeaderState() {
   const ATTR = "data-header-slim";
@@ -5476,6 +5235,11 @@ window.TBSearchSuggest = (function createSearchSuggest() {
   const root = document.documentElement;
 
   let hero = null;
+  let observedHeader = null;
+  let bandTop = 0; // header (+ hero) band, document coordinates
+  let bandBottom = 0;
+  let slimHeight = 0;
+  let gutterSignature = "";
   let heroEnd = null; // scroll offset at which the slim bar comes in
   let dirty = true;
   let lastPos = null;
@@ -5510,6 +5274,15 @@ window.TBSearchSuggest = (function createSearchSuggest() {
       hero = next;
       lastPos = null;
     }
+    // The header's height changes too (category links on a second row).
+    const header = document.getElementById("site-header");
+    if (header !== observedHeader) {
+      if (heroObserver) {
+        if (observedHeader) heroObserver.unobserve(observedHeader);
+        if (header) heroObserver.observe(header);
+      }
+      observedHeader = header;
+    }
     const slimBarH =
       parseFloat(getComputedStyle(root).getPropertyValue("--slim-bar-h")) || 0;
     // Floored: the "Shop now" jump lands exactly on this offset, and the
@@ -5517,9 +5290,62 @@ window.TBSearchSuggest = (function createSearchSuggest() {
     heroEnd = hero
       ? Math.floor(hero.getBoundingClientRect().bottom + scrollPos() - slimBarH)
       : null;
+    measureBand();
+    if (root.hasAttribute(ATTR)) measureSlimBar();
+  }
+
+  // Where the green header (and the hero on home) sits, in document
+  // coordinates, for the scrollbar track band (paintGutter).
+  function measureBand() {
+    const header = document.getElementById("site-header");
+    if (!header) {
+      bandTop = 0;
+      bandBottom = 0;
+      return;
+    }
+    const pos = scrollPos();
+    const box = header.getBoundingClientRect();
+    bandTop = box.top + pos;
+    bandBottom = Math.max(box.bottom, hero ? hero.getBoundingClientRect().bottom : 0) + pos;
+  }
+
+  // The window's scrollbar is beside the page, and nothing can paint under a
+  // classic (non-overlay) one: its transparent track showed a cream strip
+  // next to the green header. style.css (body::-webkit-scrollbar-track)
+  // paints green on the track from these three offsets: the fixed slim bar
+  // (0 to --tb-gutter-slim) and the header/hero band where it is on screen.
+  // Only while there is a gutter (desktop), and only when a value changes.
+  function paintGutter() {
+    const gutter = window.innerWidth - root.clientWidth;
+    if (gutter <= 0) {
+      if (gutterSignature) {
+        root.style.removeProperty("--tb-gutter-slim");
+        root.style.removeProperty("--tb-gutter-top");
+        root.style.removeProperty("--tb-gutter-bottom");
+        gutterSignature = "";
+      }
+      return;
+    }
+    const height = window.innerHeight;
+    const clamp = (value) => Math.min(height, Math.max(0, Math.round(value)));
+    const pos = scrollPos();
+    const slim = root.hasAttribute(ATTR) ? clamp(slimHeight) : 0;
+    const top = Math.max(slim, clamp(bandTop - pos));
+    const bottom = Math.max(top, clamp(bandBottom - pos));
+    const signature = `${slim}|${top}|${bottom}`;
+    if (signature === gutterSignature) return;
+    gutterSignature = signature;
+    root.style.setProperty("--tb-gutter-slim", `${slim}px`);
+    root.style.setProperty("--tb-gutter-top", `${top}px`);
+    root.style.setProperty("--tb-gutter-bottom", `${bottom}px`);
   }
 
   function sync(animate) {
+    syncSlimBar(animate);
+    paintGutter();
+  }
+
+  function syncSlimBar(animate) {
     if (dirty) measure();
     if (heroEnd === null) {
       if (root.hasAttribute(ATTR)) root.removeAttribute(ATTR);
@@ -5538,7 +5364,16 @@ window.TBSearchSuggest = (function createSearchSuggest() {
         ATTR,
         animate === true && step <= MAX_ANIMATED_STEP ? "in" : "on"
       );
+      measureSlimBar();
     }
+  }
+
+  // The slim bar's real height (links can make it taller than
+  // --slim-bar-h), for its green on the scrollbar track.
+  function measureSlimBar() {
+    const inner = document.querySelector("#site-header .header-inner");
+    const height = inner ? inner.getBoundingClientRect().height : 0;
+    if (height > 0) slimHeight = height;
   }
 
   function refresh() {
@@ -5548,9 +5383,9 @@ window.TBSearchSuggest = (function createSearchSuggest() {
 
   window.TBHomeHeader = { sync, refresh };
 
-  // Passive capture on document: <body> is the scroller and element scroll
-  // events don't bubble. Scrolls of inner scrollers (cart drawer, carousel
-  // track, chat) are ignored.
+  // Passive capture on document: the window's scroll events arrive with
+  // the document as target (and a <body> scroller's would too). Scrolls of
+  // inner scrollers (cart drawer, carousel track, chat) are ignored.
   document.addEventListener(
     "scroll",
     (event) => {
@@ -8923,7 +8758,6 @@ function ensureHomeEnhancementStyles() {
     .item-card {
       height: 100%;
     }
-    #featured-container .product-card,
     #menu-container .product-card {
       content-visibility: auto;
       contain-intrinsic-size: auto 330px;
@@ -8966,91 +8800,10 @@ function ensureHomeEnhancementStyles() {
   document.head.appendChild(style);
 }
 
-function isHomePageRuntime() {
-  const page = window.location.pathname.split("/").pop() || "index.html";
-  return (
-    page === "" || page === "/" || page === "index.html" || page === "index"
-  );
-}
-
 function refreshHomeEnhancements() {
   ensureHomeEnhancementStyles();
 }
 
-let homeScrollEffectRaf = 0;
-let homeScrollEffectBound = false;
-let homeScrollLastY = -1;
-
-function resetHomeScrollEffect() {
-  const hero = document.querySelector(".hero");
-  const content = document.querySelector(".hero-content");
-  if (hero) {
-    hero.style.removeProperty("--tb-hero-scroll-shift");
-  }
-  if (content) {
-    content.style.removeProperty("transform");
-    content.style.removeProperty("opacity");
-  }
-  homeScrollLastY = -1;
-}
-
-function applyHomeScrollEffect() {
-  homeScrollEffectRaf = 0;
-
-  if (!isHomePageRuntime()) {
-    resetHomeScrollEffect();
-    return;
-  }
-
-  const prefersReducedMotion =
-    window.matchMedia &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (prefersReducedMotion) {
-    resetHomeScrollEffect();
-    return;
-  }
-  const liteMotion = shouldUseConservativePerfMode();
-
-  const hero = document.querySelector(".hero");
-  const content =
-    document.querySelector(".hero-content") ||
-    document.querySelector(".hero-inner");
-  if (!hero || !content) return;
-
-  const y = Math.max(0, window.scrollY || window.pageYOffset || 0);
-  if (Math.abs(y - homeScrollLastY) < 1) return;
-  homeScrollLastY = y;
-
-  const clamped = Math.min(y, liteMotion ? 240 : 320);
-  const contentShift = Math.round(clamped * (liteMotion ? 0.085 : 0.11));
-  const overlayShift = Math.round(clamped * (liteMotion ? 0.045 : 0.06));
-  const opacity = Math.max(liteMotion ? 0.82 : 0.74, 1 - clamped / 900);
-
-  content.style.transform = `translate3d(0, calc(-1vh - ${contentShift}px), 0)`;
-  content.style.opacity = opacity.toFixed(3);
-  hero.style.setProperty("--tb-hero-scroll-shift", `${overlayShift}px`);
-}
-
-function scheduleHomeScrollEffect() {
-  if (homeScrollEffectRaf) return;
-  homeScrollEffectRaf = requestAnimationFrame(applyHomeScrollEffect);
-}
-
-function initHomeScrollEffect() {
-  if (!homeScrollEffectBound) {
-    homeScrollEffectBound = true;
-    window.addEventListener("scroll", scheduleHomeScrollEffect, {
-      passive: true,
-    });
-    window.addEventListener("resize", scheduleHomeScrollEffect, {
-      passive: true,
-    });
-    window.addEventListener("orientationchange", scheduleHomeScrollEffect, {
-      passive: true,
-    });
-  }
-  scheduleHomeScrollEffect();
-}
 
 let postRenderEnhanceRaf = 0;
 function schedulePostRenderEnhancements() {
@@ -9062,7 +8815,6 @@ function schedulePostRenderEnhancements() {
   postRenderEnhanceRaf = requestAnimationFrame(() => {
     postRenderEnhanceRaf = 0;
     refreshHomeEnhancements();
-    initHomeScrollEffect();
   });
 }
 

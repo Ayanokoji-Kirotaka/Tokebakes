@@ -58,6 +58,7 @@ than pages.
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: suggestions under the header search field (PC), full-screen search view (phones) | Built with S-2 in one round (owner asked for both, 2026-12-23), **committed locally, awaiting owner review/push** (SW v70). See "S Search redesign" below |
 | S-2 | Search redesign, stage 2: results page `?q=` with its own URL; typing no longer filters the home page | Built with S-1, same commit (SW v70). See "S Search redesign" below |
+| P-1 | Final polish: the window scrolls (not `<body>`), strip under the header removed, dead featured loader + unused card tokens deleted; phone header order logo / search / cart / menu with the panel from the right; card price row never under the add button, 38px cart-plus button (SW v71) | Built, **committed locally, awaiting owner review/push**. No SQL. See "P Final polish" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -156,6 +157,99 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### P Final polish (2026-12-23, SW v71)
+No SQL. No storage key, cart shape, `configuration_key` or sync change.
+- **The window scrolls.** Before, `html, body { height: 100%;
+  overflow-x: hidden }` made `<body>` the scroller, so the browser's own
+  scrollbar never appeared and `window.scrollY` was always 0. Now
+  `html { min-height: 100%; overflow-x: hidden; scrollbar-gutter: stable }`
+  and `body { min-height: 100%; overflow-x: clip }`. `clip`, not `hidden`,
+  on body: `hidden` would make body a scroll container again. The scroll
+  helpers (`getPageScrollTop`, `SPAManager.getPageScroll` /
+  `restorePageScroll` / `resetPageScroll`) already read the largest of
+  body/html/window and write all of them, so they did not change; the
+  restore now keeps retrying for up to 5s (was 2s) while a swapped page
+  fills in.
+- **Scrollbar.** Still thin and quiet: the webkit rules (Chrome, Edge,
+  Safari) with a solid thumb (`color-mix` of `--text` into
+  `--background`, 24%, 42% on hover), and `scrollbar-width: thin` +
+  `scrollbar-color` only where `::-webkit-scrollbar` is unsupported
+  (Firefox). Don't put `scrollbar-color` on html/body for Chrome too:
+  it is inherited, and Chrome drops the webkit rules on any element that
+  sets it. Only `body::-webkit-scrollbar*` (or the bare selector) styles
+  the window scrollbar; `html::` / `:root::` don't.
+- **Green beside the header.** A classic scrollbar can't have content
+  under it, and the gutter shows only the root background colour, never
+  an image. So `body::-webkit-scrollbar-track` paints a gradient from three
+  custom properties, `--tb-gutter-slim/-top/-bottom` on `<html>`, set by
+  `paintGutter()` in TBHomeHeader (script.js): green (`--brand-deep`)
+  beside the slim bar and beside the header/hero band, transparent below.
+  It runs on scroll/resize and only writes when the values change; it
+  clears them where scrollbars take no space (phones, overlay
+  scrollbars). Beside a hero slide the gutter is brand green, not the
+  slide's colour. Overlay scrollbars (phones, Firefox on Linux/macOS
+  defaults) float over the page and need none of this.
+- **Scroll locks** moved to `<html>`: `html:has(> body.tb-menu-open)` and
+  `html:has(> body.tb-search-open)` set `overflow: hidden`
+  (`scrollbar-gutter: stable` keeps the width, so nothing jumps). While
+  the phone menu is open the gutter is painted `--brand-deep` too, so the
+  panel (which ends at the gutter) reaches the edge. Checked with real
+  touch swipes (Chromium, raw touch events) and wheel scrolling
+  (Firefox): the page behind doesn't move and closing returns to the
+  exact spot, so the position:fixed body lock was not needed.
+- **Strip under the header** (non-home pages): the second `body {}` rule
+  painted two hardcoded radial gradients that showed in the 18px gap
+  between the header and `<main>`. Body is now flat `var(--background)`.
+- **Removed (dead):** the storefront featured-row loader in script.js
+  (`loadFeaturedItems`, `renderFeaturedItems`, `resolveFeaturedMenuLinks`,
+  `normalizeFeaturedItem(s)`, `buildFeaturedQuery`, `isFeaturedActive`,
+  `setFeaturedSectionVisible`, `showFeaturedEmptyState`, `todayISO`,
+  `normalizeDateOnly`) and `featured-container` from the SPA/content lists;
+  the `featured` sync change type is still accepted (a no-op), and the
+  featured cache cleanup keys, `API_ENDPOINTS.FEATURED` and the card's
+  `featured` context are kept. The hero scroll effect
+  (`initHomeScrollEffect` and helpers, `--tb-hero-scroll-shift`) went
+  too: it read `window.scrollY`, so it never ran, and would have switched
+  on with window scrolling. 92 unused card colour token declarations went
+  from style.css and the five theme files (`--tb-card-accent-*`,
+  `--tb-card-img-bg-start/-end`, `--tb-card-img-border`, `--tb-card-ink`,
+  `--tb-card-pill-text`, `--tb-product-badge-text`,
+  `--tb-product-card-shadow(-hover)`, `--tb-product-chip-dark`,
+  `--tb-product-discount-start/-end`, `--tb-product-frame-bg`,
+  `--tb-product-now`, `--tb-product-title`, `--tb-product-was`,
+  `--bg-card`); each was grepped first. Still dead but left: the
+  `#featured-container` / `.featured-grid` CSS selectors in style.css
+  (many share rules with live selectors).
+- **Phone header order:** logo left; search, cart, menu (hamburger) right.
+  The menu button moved after the cart inside `.navbar` on all 5 pages
+  (DOM order = visual = tab order); its glyph sits on the right gutter
+  (`margin-right: -10px`, -6px under 360px). An old `.cart-link
+  { order: 2 }` phone rule was removed. The panel opens from the right
+  (`right: 0`, `translateX(100%)`). Checked at 320/360/390/430 on the hero,
+  the slim bar (no logo there, as before) and the solid header.
+- **Card price + add button (product-card.css):** the price takes the room
+  the button leaves (`flex: 1 1 auto; min-width: 0`); each figure is
+  `white-space: nowrap` (beats the injected `overflow-wrap: anywhere`), so
+  "₦85,000" never splits, and on a deal that doesn't fit beside the button
+  the struck price wraps under the new one. The button is 38px visible on
+  phones and PC (was 44/46) with a `::before` (inset -3px) for a 44px tap
+  area, and shows a cart-with-"+" glyph (`cartPlusIcon()` in script.js,
+  inline SVG: strokes and badge `currentColor`, the "+" in the button's
+  `--action-secondary`). aria-label, hover reveal on PC and always-shown on
+  touch unchanged. Checked with ₦85,000 (was ₦95,000), ₦80,000, ₦35,000
+  (was ₦42,000), ₦15,000 (was ₦18,000) in rows, grids, deals and "You
+  might also like" at 360-1920 in all six themes.
+- **Firefox:** checked in headless Firefox 155 via geckodriver with
+  `scripts/config.js` swapped for a local Supabase mock (nothing reached
+  production). Headless Firefox won't size a window under 500px, so 360
+  and 390 ran in a same-origin iframe of that width. Covered: no sideways
+  scroll, window scrolling, thin scrollbar, phone header order and card
+  price/button on home, category, results, product, cart and privacy at
+  360/390/768 and on home/product/cart/privacy at 1366; Back restoring
+  scroll at 768 and 1366; menu and search open/close with the lock at 768.
+  Not covered in Firefox (the test machine ran out of memory): 1024 and
+  1920, Back at 360/390.
 
 ### S Search redesign: suggestions + results page (2026-12-23, SW v70)
 No SQL. No storage key, cart shape or sync change. Owner spec of
@@ -4195,9 +4289,9 @@ image files (section 7).
   `renderSpecialItems` (≈2530-2610) fill the containers. Each keeps a lookup
   map (`renderedMenuItemLookup` and so on) that click handlers use, through
   `getMenuItemFromElement` (≈5096).
-- `resolveFeaturedMenuLinks` (≈2315): a featured row takes its price and link
-  from `menu_item_id`, else from an exact normalised title match, else it
-  stays view-only.
+- `resolveFeaturedMenuLinks` and `renderFeaturedItems` were removed with
+  the storefront featured row (P Final polish); the `featured` card context
+  remains.
 - `TB_PDP_ENABLED = true` since Phase 3 (≈2289). `getProductPageHref` (menu,
   featured) and `getSpecialPageHref` (specials, UUID only) build the links. Links are a stretched `.product-card-link` on the title
   plus an aria-hidden image link. Buttons stay siblings of the links.
@@ -4207,10 +4301,10 @@ image files (section 7).
   phone card and its `[data-catalogue]` rules are gone; see "V-B Visual
   Pass B". script.js's injected `contain-intrinsic-size` for off-screen
   grid cards is now `auto 330px`.
-- The public pages scroll inside `<body>` (both `html` and `body` set
-  `overflow`), not the window. `window.scrollY` / `scrollTo` don't move the
-  page; use `element.scrollIntoView` or `document.body.scrollTop`.
-  This matters for Phase 4's "scroll the grid into view while typing".
+- The window scrolls (since P Final polish, SW v71). Before that the
+  public pages scrolled inside `<body>` and `window.scrollY` was always 0.
+  The scroll helpers read and write body, html and window, so either
+  model works with them.
 
 ### 6.2 Loaders and router (script.js)
 - `loadFeaturedItems` / `loadMenuItems` / `loadSpecialItems` (≈1535 / 1672 /

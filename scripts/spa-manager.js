@@ -210,7 +210,6 @@ class SPAManager {
   primeCmsLoadingState() {
     try {
       [
-        "featured-container",
         "menu-container",
         "specials-container",
       ].forEach(
@@ -650,8 +649,8 @@ SPAManager.LEGACY_ROUTES = Object.freeze({
   "specials.html": "index.html?view=specials",
 });
 
-// Scroll the page to the top, instantly. <body> is the scroller on the
-// public pages; window/<html> are included in case that ever changes.
+// Scroll the page to the top, instantly. The window scrolls (polish round;
+// <body> used to be the scroller, and is still reset in case it ever is).
 // html and body carry scroll-behavior: smooth (style.css), so it is turned
 // off inline for the assignment, then put back.
 SPAManager.resetPageScroll = () => {
@@ -672,7 +671,7 @@ SPAManager.resetPageScroll = () => {
   });
 };
 
-// Current page scroll offset (<body> scrolls on the public pages).
+// Current page scroll offset (the window's; <body>'s read too, see above).
 SPAManager.getPageScroll = () =>
   Math.max(
     document.body ? document.body.scrollTop : 0,
@@ -697,7 +696,7 @@ SPAManager.rememberPageScroll = () => {
 
 // Scroll the page to y instantly. With waitForContent the page is still
 // filling in (a swapped page loading its products), so it keeps trying for
-// up to 2s until the page is tall enough, and gives up as soon as the
+// up to 5s until the page is tall enough (a slow phone can take over 2s), and gives up as soon as the
 // shopper scrolls, taps or types.
 SPAManager.restorePageScroll = (y, { waitForContent = false } = {}) => {
   const target = Math.max(0, Number(y) || 0);
@@ -716,7 +715,7 @@ SPAManager.restorePageScroll = (y, { waitForContent = false } = {}) => {
     return Math.abs(SPAManager.getPageScroll() - target) <= 2;
   };
   if (apply() || !waitForContent) return;
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 5000;
   let cancelled = false;
   const cancel = () => {
     cancelled = true;

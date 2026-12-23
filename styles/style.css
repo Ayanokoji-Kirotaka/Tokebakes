@@ -89,7 +89,6 @@
   --tb-card-on-accent: var(--on-primary); /* card CTA + discount chip */
   --bg-primary: #1d130d;
   --bg-secondary: #2f1f18;
-  --bg-card: rgba(33, 23, 16, 0.96);
   --text-primary: #f9efe6;
   --text-secondary: #d6bda9;
 }
@@ -109,16 +108,31 @@
 
 html,
 body {
-  height: 100%;
   font-family: var(--font-body);
   color: var(--text);
-  scroll-behavior: smooth;
   background: var(--background);
-  overflow-x: hidden;
   transition:
     background-color 0.3s ease,
     color 0.3s ease;
   line-height: 1.6;
+}
+
+/* The window scrolls (2026-12-23; <body> used to be the scroller). Only
+   <html> hides sideways overflow: it passes that to the viewport, which
+   keeps scrolling vertically. <body> must not set overflow-x: hidden, or it
+   becomes a scroll box of its own again; clip trims without scrolling.
+   scrollbar-gutter keeps the width steady when the page gets short or a
+   panel locks scrolling (the html:has(> body.tb-menu-open) rules). */
+html {
+  min-height: 100%;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+}
+
+body {
+  min-height: 100%;
+  overflow-x: clip;
 }
 
 /* The canvas. html's background paints the whole viewport, including the
@@ -463,8 +477,6 @@ header {
     rgba(34, 22, 15, 0.64) 78%,
     rgba(20, 13, 9, 0.88) 100%
   );
-  transform: translate3d(0, var(--tb-hero-scroll-shift, 0px), 0);
-  transition: transform 180ms linear;
 }
 
 .hero-inner,
@@ -1442,12 +1454,12 @@ header {
 }
 
 /* ================== SCROLLBAR ==================
-   Thin and quiet (2026-12-23): transparent track, a faint thumb from --text
-   that firms up on hover. Chrome, Edge and Safari use the ::-webkit-scrollbar
-   rules (they have a hover state). Chrome ignores those on any element that
-   sets scrollbar-color, so the standard pair is only set where
-   ::-webkit-scrollbar isn't supported (Firefox, which has no thumb hover).
+   Thin and quiet (2026-12-23): transparent track, a faint thumb from --text.
    Touch devices draw their own overlay scrollbars. */
+/* Firefox (no ::-webkit-scrollbar): the standard pair. On Linux and macOS
+   it floats an overlay thumb over the page by default. (Not set where the
+   webkit rules work: Chrome ignores those on anything that sets
+   scrollbar-color, and it's inherited.) */
 @supports not selector(::-webkit-scrollbar) {
   html {
     scrollbar-width: thin;
@@ -1466,15 +1478,34 @@ header {
   background: transparent;
 }
 
+/* Solid (mixed with the page colour, not see-through) so the thumb also
+   shows over the green band on the window's track (below). */
 ::-webkit-scrollbar-thumb {
-  background-color: color-mix(in srgb, var(--text) 22%, transparent);
+  background-color: color-mix(in srgb, var(--text) 24%, var(--background));
   background-clip: padding-box;
   border: 3px solid transparent;
   border-radius: var(--radius-pill);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--text) 42%, transparent);
+  background-color: color-mix(in srgb, var(--text) 42%, var(--background));
+}
+
+/* The window's scrollbar (Chrome, Edge, Safari take its style from
+   <body>'s pseudo-elements; body itself no longer scrolls). Content can't
+   paint under a classic scrollbar, so its track carries the header's green
+   where the header (and the hero on home) and the fixed slim bar are on
+   screen: script.js (HOME HEADER STATE) sets the three offsets while there
+   is a scrollbar gutter (desktop). Overlay scrollbars (phones, macOS
+   Firefox) float over the page anyway. */
+body::-webkit-scrollbar-track {
+  background: linear-gradient(
+    to bottom,
+    var(--brand-deep) 0 var(--tb-gutter-slim, 0px),
+    transparent var(--tb-gutter-slim, 0px) var(--tb-gutter-top, 0px),
+    var(--brand-deep) var(--tb-gutter-top, 0px) var(--tb-gutter-bottom, 0px),
+    transparent var(--tb-gutter-bottom, 0px)
+  );
 }
 
 @keyframes syncPulse {
@@ -2150,7 +2181,6 @@ body.spa-navigating button {
   }
 
   .cart-link {
-    order: 2;
     font-size: 1.1rem;
   }
 
@@ -2343,25 +2373,15 @@ body.spa-navigating button {
   --secondary-color: var(--primary-strong);
   --bg-primary: #1d130d;
   --bg-secondary: #2f1f18;
-  --bg-card: rgba(33, 23, 16, 0.96);
   --text-primary: #f9efe6;
   --text-secondary: #d6bda9;
 }
 
+/* One flat page colour: the old radial highlights on <body> showed as a
+   faint lighter strip between the header and <main> on every band page. */
 body {
   color: var(--text);
-  background:
-    radial-gradient(
-      circle at 12% 8%,
-      rgba(255, 214, 170, 0.22),
-      transparent 40%
-    ),
-    radial-gradient(
-      circle at 85% 0%,
-      rgba(255, 230, 200, 0.18),
-      transparent 38%
-    ),
-    var(--background);
+  background: var(--background);
   text-rendering: optimizeLegibility;
   font-size: clamp(16.75px, 1.1vw, 18.25px);
 }
@@ -2947,27 +2967,9 @@ main h2 {
    remap every token here to their own palette (see the end of their
    :root block), so cards follow the active theme. */
 :root {
-  --tb-card-accent-base: #f0a04b;
-  --tb-card-accent-base-strong: #d6601e;
-  --tb-card-accent-featured: #ffb965;
-  --tb-card-accent-featured-strong: #ff8342;
-  --tb-card-accent-menu: #f09563;
-  --tb-card-accent-menu-strong: #c85e2e;
   --tb-card-shell-start: rgba(255, 248, 241, 0.95);
   --tb-card-shell-end: rgba(255, 236, 220, 0.82);
-  --tb-card-ink: #5c2d10;
-  --tb-product-frame-bg: rgba(255, 255, 255, 0.7);
-  --tb-product-title: #2a1f1a;
   --tb-product-desc: #4a3b33;
-  --tb-product-was: rgba(75, 60, 52, 0.78);
-  --tb-product-now: var(--accent-text); /* was #e06a1e: 2.98 (loose end 9) */
-  --tb-product-chip-dark: rgba(40, 30, 24, 0.78);
-  --tb-product-badge-text: #f8a229;
-  --tb-product-discount-start: #f39b31;
-  --tb-product-discount-end: #e9493d;
-  --tb-card-img-bg-start: rgba(255, 255, 255, 0.55);
-  --tb-card-img-bg-end: rgba(255, 255, 255, 0.18);
-  --tb-card-img-border: rgba(255, 255, 255, 0.55);
 }
 
 @keyframes tbCardEnter {
@@ -3032,10 +3034,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 }
 
 /* ================== UI Refresh Overrides ================== */
-:root {
-  --tb-product-card-shadow: 0 12px 28px rgba(28, 18, 12, 0.1);
-  --tb-product-card-shadow-hover: 0 18px 40px rgba(28, 18, 12, 0.16);
-}
 
 .header-inner {
   gap: 1rem 1.35rem;
@@ -5457,7 +5455,9 @@ html[data-shop-view="home"] .storefront-catalogue {
   justify-content: center;
   width: 44px;
   height: 44px;
-  margin: 0 0 0 -10px; /* the glyph, not the 44px box, sits on the gutter */
+  /* Last in the row (logo left; search, cart, menu right): the glyph, not
+     the 44px box, sits on the right gutter. */
+  margin: 0 -10px 0 0;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -5496,7 +5496,7 @@ html[data-shop-view="home"] .storefront-catalogue {
   }
 }
 
-/* Logo steps so the menu button, logo, search and cart share one line
+/* Logo steps so the logo, search, cart and menu button share one line
    (keep #logo-critical on each page in step). */
 @media (max-width: 419px) {
   #site-header .brand-lockup img {
@@ -5516,12 +5516,19 @@ html[data-shop-view="home"] .storefront-catalogue {
   }
 
   #site-header .header-menu-toggle {
-    margin-left: -6px;
+    margin-right: -6px;
   }
 }
 
-body.tb-menu-open {
+/* Scroll lock while the phone menu is open: the window scrolls, so the lock
+   goes on <html> (scrollbar-gutter keeps the width). */
+html:has(> body.tb-menu-open) {
   overflow: hidden;
+  /* Where scrollbars take space (a narrow desktop window), the reserved
+     gutter shows the root background beside the panel, which ends at the
+     gutter: paint it the panel's colour so the panel reaches the edge. */
+  background-color: var(--brand-deep);
+  transition: none;
 }
 
 /* The chat button (z-index 13000) would sit on top of the open panel. */
@@ -5554,8 +5561,8 @@ body.tb-menu-open #tb-chat-widget-root {
 #site-header .header-menu-panel {
   position: absolute;
   top: 0;
+  right: 0; /* opens from the right, where its button is */
   bottom: 0;
-  left: 0;
   display: flex;
   flex-direction: column;
   width: min(86vw, 340px);
@@ -5565,7 +5572,7 @@ body.tb-menu-open #tb-chat-widget-root {
   background: var(--brand-deep);
   color: var(--on-brand-deep);
   box-shadow: var(--shadow-sm);
-  transform: translateX(-100%);
+  transform: translateX(100%);
   transition: transform var(--motion-fast) var(--ease-soft);
 }
 
@@ -5873,7 +5880,7 @@ body.tb-search-open #site-header .header-inner {
   transform: none;
 }
 
-body.tb-search-open {
+html:has(> body.tb-search-open) {
   overflow: hidden;
 }
 

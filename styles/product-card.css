@@ -9,9 +9,10 @@
          .product-chip--discount   top-left, "-26%"
        name (2 lines max), category (muted)
        .product-card-foot        price left (deals: + struck old price),
-                                 .product-card-add right: 44px rounded-
-                                 square + (quick add), or on an unlinked
-                                 featured card a WhatsApp link
+                                 .product-card-add right: 38px rounded-
+                                 square (44px tap area) with a cart-plus
+                                 glyph (quick add), or on an unlinked
+                                 card a WhatsApp link
 
    Mouse/trackpad devices hide the add button until the card is hovered or
    has focus inside it (its space stays reserved); touch always shows it.
@@ -181,7 +182,7 @@
 /* ---------- Bottom row: price + add ---------- */
 .product-card-foot {
   display: flex;
-  align-items: center;
+  align-items: center; /* a two-line price (deals) centres the button on it */
   justify-content: space-between;
   gap: 8px;
   margin-top: auto;
@@ -196,6 +197,10 @@
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: 6px;
+  /* The price takes what the button leaves. Each figure stays whole on
+     one line (below); when both don't fit beside the button, the old price
+     wraps onto its own line under the new one. */
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   font-size: 1.0625rem;
@@ -214,20 +219,32 @@
   font-weight: 500;
 }
 
+/* Never split a figure ("₦85,0 / 00"): beats the overflow-wrap: anywhere
+   that script.js injects for long names and descriptions. */
+.product-card-price .product-card-now,
+.product-card-price .product-card-current,
+.product-card-price .product-card-was {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
 .product-card-add {
+  position: relative;
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  /* 38px visible; the ::before below makes the tap area 44px. */
+  width: 38px;
+  height: 38px;
   margin-left: auto;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: 11px;
   background: var(--action-secondary, var(--secondary));
   color: var(--on-action-secondary);
-  font-size: 1.25rem;
+  font-size: 1.125rem;
   text-decoration: none;
   cursor: pointer;
   transition:
@@ -235,9 +252,42 @@
     transform var(--motion-fast) var(--ease-soft);
 }
 
+.product-card-add::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+
 .product-card-add .tb-icon {
   width: 1em;
   height: 1em;
+}
+
+/* Cart with a "+" badge (cartPlusIcon in script.js). */
+.product-card-add .tb-cart-plus {
+  width: 22px;
+  height: 22px;
+  overflow: visible;
+}
+
+.product-card-add .tb-cart-plus-cart {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.product-card-add .tb-cart-plus-wheel,
+.product-card-add .tb-cart-plus-badge {
+  fill: currentColor;
+}
+
+.product-card-add .tb-cart-plus-mark {
+  fill: none;
+  stroke: var(--action-secondary, var(--secondary));
+  stroke-width: 1.8;
+  stroke-linecap: round;
 }
 
 .product-card-add:active {
@@ -298,11 +348,6 @@ html[data-overlay-ready="0"] .product-card-add {
     left: 10px;
     padding: 4px 10px;
     font-size: 0.8125rem;
-  }
-
-  .product-card-add {
-    width: 46px;
-    height: 46px;
   }
 
   .product-card-body {
