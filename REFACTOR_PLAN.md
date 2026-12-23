@@ -52,7 +52,9 @@ than pages.
 | — | Page layout pass (SW v65): fact row under the hero removed (settings data and admin fields untouched; the fact_* columns now drive nothing on the storefront); product page gets a quiet "Delivery across Abuja · Order on WhatsApp" line under the buttons, with the product's own "Needs N days' notice" moved there from under the price; one gutter for everything below the hero (`--page-gutter` 16/24/32px at <600/600/1024px, `--page-max` 1280px content width, one rule in "PAGE LAYOUT" at the end of style.css; sections set only padding-block); featured row and "Shop all" lose their panel (a panel with no inner padding would hug the cards), cart and legal panels keep theirs with edges on the gutter line; thin quiet scrollbar (webkit rules + scrollbar-width/color where webkit isn't supported) | Built, **committed locally, awaiting owner review/push**. Checked at 360/390/768/1024/1366/1920 on home, product, order (privacy/terms at 360/768/1366): every section and footer row on the same edge (16/16/24/32/43/320px), no sideways scroll, product line 33px clear of the buttons. Also fixed: the legal pages put the panel class on `<main>`, which the SPA never swaps, so after privacy -> home the whole home page (hero included) sat in the 900px panel; the panel is now a section inside main. The featured panel also sat flush left on wide screens (margin 0 instead of auto). The header was put on the gutter in V-B2 (SW v67). |
 | V-B | Visual Pass B: new product cards + product page redesign, from the owner's Design canvas mock "Toke Bakes product page redesign" (SW v66) | **Done.** Built, **committed locally, awaiting owner review/push**. Checked at 360/390/768/1024/1366/1920 on home, deals view, a sale product, a product with a lead time and one without, in all six themes (layout and contrast), plus the cart flow from the + button and from the product page. See "V-B Visual Pass B" below; the admin round it leaves is listed there |
 | V-B2 | Visual Pass B follow-up: header on the page gutter, featured cards capped at the grid's card width, mixed "You might also like" picks (SW v67) | Built, **committed locally, awaiting owner review/push**. See "V-B2" below |
-| H-1 | Home layout: "Most loved" row, one preview row per category with "See all", deals row | Not started. **Next after the admin round.** See "Planned home layout" under V-B2 |
+| V-C | Card tile refinement: one tile, inset photo, price/add bottom row (commit c2af702) | Built, **committed locally, awaiting owner review/push** (SW bump shared with A-1). See "V-C" below |
+| A-1 | Admin round: "Most loved" checkbox replaces the Featured tab, Products naming, Calories and Fact row out of the forms, Developer info sections, bug fixes (SW v68) | Built, **committed locally, awaiting owner review/push**. **Run `supabase-most-loved.sql` before pushing.** See "A-1" below |
+| H-1 | Home layout: "Most loved" row, one preview row per category with "See all", deals row | Not started. **Next.** See "Planned home layout" under V-B2 |
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
 | S-2 | Search redesign, stage 2: dedicated results view with its own URL; the home page's `?q=` filtered state removed | Not started. After S-1. See "Search redesign" in section 2 |
@@ -155,6 +157,60 @@ Owner answers:
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
 
+### A-1 Admin round (2026-12-23, SW v68)
+- **SQL first: `supabase-most-loved.sql`** (repo root; move it to
+  supabase/applied/ once run). Adds `menu_items.is_featured boolean NOT NULL
+  DEFAULT false` and, only when it creates the column, ticks every product
+  linked from an active `featured_items` row (is_active not false, today
+  within start/end dates). Additive and safe to re-run (a re-run never
+  re-ticks a product the owner unticked). `featured_items` is kept, not
+  dropped; RLS unchanged (the existing menu_items policies cover the
+  column). Run it **before** the push: the storefront tolerates either
+  order, but the admin checkbox can't save until the column exists.
+- **Storefront featured row** reads `is_featured` from menu_items
+  (`featuredRowsFromMenu` in script.js, available products only, menu
+  order). If the column is missing (SQL not run) or the menu fetch fails it
+  falls back to `featured_items` as before. Same cache key
+  (`${API_ENDPOINTS.FEATURED}_data`) and heading. Sync: a tick is a menu_items
+  write, so it bumps "menu", and `refreshAffectedContent("menu")` already
+  reloads the menu then the featured row: the row updates without a reload
+  (checked in the browser).
+- **Admin:** Featured tab and pane removed; Products is the first and
+  active tab (UI text only: data-tab, ids, tables and storage keys still say
+  menu). Products form: "Most loved" checkbox (`#menu-featured`), sent with
+  the 8a rule (sent when ticked or when the product was ticked, so unticking
+  sends false and an untouched save of a never-ticked product leaves the
+  column out). Products list: "Most loved" badge. Calories field gone (the
+  column stays and is no longer sent, so stored values are kept). Content
+  tab: Fact row section gone; the fact_* columns are no longer read or sent
+  (their data stays). Stats: the real metrics and Daily Activity stay; the
+  count cards and "State & Sync Debug" moved into a closed `<details
+  class="dev-info">` "Developer info" (all ids kept). Settings: Change
+  Password and Data Management stay; Admin Access Helper and System Info
+  moved into a closed "Developer info".
+- **Bugs fixed:** `.btn-danger` was repainted caramel by the later public
+  `.btn` rule; `.btn.btn-danger` in admin.css now uses new shared tokens
+  `--danger` / `--danger-strong` / `--on-danger` (same red in every theme,
+  white text 6.6:1). Edit (products and carousel) and Add now go through
+  `revealAdminForm`: the form lands below the sticky admin header and its
+  first field takes focus. The old `scrollIntoView` measured the form's
+  slideUpFade entrance offset and left its top under the header (on phones
+  the heading and first field were hidden); a smooth scroll that stalls is
+  finished with an instant one. Carousel previews accept
+  `images/hero/<name>.(webp|jpg|png)` so the new slides show their art.
+- Checked with Supabase fully mocked (scratchpad adm2.js) at 360/390/768/1366:
+  add, edit, untick, delete, the storefront row following each without a
+  reload, carousel edit and save, no page errors.
+
+### V-C Card tile refinement (2026-12-23, commit c2af702)
+One tile per card (card tokens surface, thin border, soft shadow, 20px
+corners, 8px padding) with the photo inset (14px corners) and the discount
+chip on it; name, category, then a bottom row with the price on the left and
+a 44px+ rounded-square + on the right. On mouse/trackpad PCs the + is hidden
+(space kept) until hover or keyboard focus; always shown on touch. Hover lift
+off under reduced motion. Note: Ramadan's + fill against the tile is 2.91:1
+(the glyph itself 5.02:1).
+
 ### V-B2 Visual Pass B follow-up (2026-12-23, SW v67)
 - **Header on the gutter.** `#site-header .header-inner` (and the slim bar)
   pads its sides to `max(--page-gutter, (100% - --page-max) / 2)`, so the
@@ -184,7 +240,7 @@ Owner answers:
   visit; a new visit can differ (5 sessions gave 5 different sets in the
   check). "Popular right now" on the not-found page is unchanged.
 
-**Planned home layout (H-1, next after the admin round, owner 2026-12-23):**
+**Planned home layout (H-1, next, owner 2026-12-23):**
 1. "Most loved" row, driven by the `is_featured` checkbox.
 2. One preview row per category: up to 8 cards, swipeable on phones, 4 with
    arrows on PC, no auto-scroll, and a "See all" link to that category's

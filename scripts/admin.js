@@ -1193,7 +1193,6 @@ async function loadAdminTabData(tabId, force = false) {
 const SITE_SETTINGS_ENDPOINT =
   window.API_ENDPOINTS?.SITE_SETTINGS || "/rest/v1/site_settings";
 const SITE_SETTINGS_FLASH_TEXT_MAX = 160;
-const SITE_SETTINGS_FACT_MAX = 80;
 // Same rule as the site_settings_flash_link_format CHECK: https://…, a site
 // path (/order.html) or a bare page (index.html?view=specials).
 const SITE_SETTINGS_LINK_PATTERN =
@@ -1233,9 +1232,6 @@ function fillSiteSettingsForm(row) {
   setValue("site-flash-text", toSafeString(row?.flash_bar_text));
   setValue("site-flash-link", toSafeString(row?.flash_bar_link));
   setValue("site-flash-ends-at", isoToLocalDateTimeInput(row?.flash_bar_ends_at));
-  setValue("site-fact-delivery", toSafeString(row?.fact_delivery));
-  setValue("site-fact-notice", toSafeString(row?.fact_notice));
-  setValue("site-fact-how", toSafeString(row?.fact_how_to_order));
   updateSiteFlashTextCount();
 }
 
@@ -1282,11 +1278,6 @@ function readSiteSettingsForm() {
   const flashText = getValue("site-flash-text");
   const flashLink = getValue("site-flash-link");
   const endsAtRaw = getValue("site-flash-ends-at");
-  const facts = {
-    fact_delivery: getValue("site-fact-delivery"),
-    fact_notice: getValue("site-fact-notice"),
-    fact_how_to_order: getValue("site-fact-how"),
-  };
 
   if (flashText.length > SITE_SETTINGS_FLASH_TEXT_MAX) {
     return {
@@ -1321,28 +1312,14 @@ function readSiteSettingsForm() {
     endsAtIso = endsAt.toISOString();
   }
 
-  const factLabels = {
-    fact_delivery: "Delivery area",
-    fact_notice: "Notice for custom cakes",
-    fact_how_to_order: "How to order",
-  };
-  for (const [key, value] of Object.entries(facts)) {
-    if (value.length > SITE_SETTINGS_FACT_MAX) {
-      return {
-        error: `${factLabels[key]} must be ${SITE_SETTINGS_FACT_MAX} characters or fewer.`,
-      };
-    }
-  }
-
   return {
     payload: {
       flash_bar_enabled: flashEnabled,
       flash_bar_text: flashText || null,
       flash_bar_link: flashLink || null,
       flash_bar_ends_at: endsAtIso,
-      fact_delivery: facts.fact_delivery || null,
-      fact_notice: facts.fact_notice || null,
-      fact_how_to_order: facts.fact_how_to_order || null,
+      // The Fact row section left the form (admin round). Its fact_* columns
+      // are not sent, so the stored values stay as they are.
     },
   };
 }
@@ -1619,7 +1596,7 @@ async function loadStatsPanel(force = false) {
 
 function getActiveAdminTabId() {
   return (
-    document.querySelector(".admin-tab.active")?.dataset?.tab || "featured"
+    document.querySelector(".admin-tab.active")?.dataset?.tab || "menu"
   );
 }
 
@@ -2498,6 +2475,8 @@ function buildMenuAdminCardElement(item = {}) {
   const orderValue = parseDisplayOrderValue(item.display_order, 0);
   const priceValue = toMoney(item.price, 0);
   const escapedId = escapeHtml(id);
+  const isMostLoved =
+    item.is_featured === true || item.is_featured === "true";
 
   const card = document.createElement("div");
   card.className = "item-card";
@@ -2510,6 +2489,7 @@ function buildMenuAdminCardElement(item = {}) {
          onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.menu}';">
     <div class="item-card-content">
       <h3 class="item-card-title">${escapeHtml(title)}</h3>
+      ${isMostLoved ? '<span class="item-badge-loved"><i class="fas fa-heart" aria-hidden="true"></i> Most loved</span>' : ""}
       <p class="item-card-desc">${escapeHtml(description)}</p>
       <div class="item-card-actions">
         <button class="btn-edit" onclick="editMenuItem('${escapedId}')">
@@ -2879,7 +2859,7 @@ async function deleteItemByType(id, itemType) {
 
   const labels = {
     featured: "Featured item",
-    menu: "Menu item",
+    menu: "Product",
     carousel: "Carousel image",
   };
   const label = labels[itemType] || "Item";
@@ -3098,6 +3078,10 @@ function looksLikeImageSrc(value) {
   if (lower.startsWith("//")) return true;
   if (lower.startsWith("images/") || lower.startsWith("/images/")) {
     const path = lower.replace(/^\/+/, "").split("?")[0].split("#")[0];
+    // Hero slide art shipped in the repo (images/hero/*.webp etc.).
+    if (/^images\/hero\/[a-z0-9][a-z0-9-]*\.(webp|jpe?g|png)$/.test(path)) {
+      return true;
+    }
     const filename = path.split("/").pop();
     return KNOWN_PUBLIC_IMAGE_FILES.has(filename);
   }
@@ -5092,7 +5076,7 @@ async function renderMenuItems(forceRefresh = false) {
       container.innerHTML = `
         <div class="empty-state">
           <i class="fas fa-utensils"></i>
-          <p>No menu items yet. Add your first item!</p>
+          <p>No products yet. Add your first one!</p>
         </div>
       `;
       return;
@@ -5109,7 +5093,7 @@ async function renderMenuItems(forceRefresh = false) {
       container.innerHTML = `
         <div class="empty-state">
           <i class="fas fa-utensils"></i>
-          <p>No menu items yet. Add your first item!</p>
+          <p>No products yet. Add your first one!</p>
         </div>
       `;
       return;
@@ -5124,7 +5108,7 @@ async function renderMenuItems(forceRefresh = false) {
     container.innerHTML = `
       <div class="empty-state error">
         <i class="fas fa-exclamation-triangle"></i>
-        <p>Failed to load menu items. Please check your connection.</p>
+        <p>Failed to load products. Please check your connection.</p>
       </div>
     `;
   }
@@ -5325,7 +5309,7 @@ async function saveMenuItem(e) {
   const tagsField = document.getElementById("menu-tags");
   const availableField = document.getElementById("menu-available");
   const displayOrderField = document.getElementById("menu-display-order");
-  const caloriesField = document.getElementById("menu-calories");
+  const featuredField = document.getElementById("menu-featured");
   const originalPriceField = document.getElementById("menu-original-price");
   const leadTimeField = document.getElementById("menu-lead-time");
   const imageField = document.getElementById("menu-image");
@@ -5342,10 +5326,11 @@ async function saveMenuItem(e) {
   // Set by editMenuItem: did the item being edited already have a value?
   const hadOriginalPrice = form?.dataset.hadOriginalPrice === "true";
   const hadLeadTime = form?.dataset.hadLeadTime === "true";
+  const hadFeatured = form?.dataset.hadFeatured === "true";
+  const isFeatured = Boolean(featuredField?.checked);
   const tagsRaw = toSafeString(tagsField?.value);
   const isAvailable = availableField?.value === "true";
   const displayOrderInput = toSafeString(displayOrderField?.value).trim();
-  const caloriesInput = toSafeString(caloriesField?.value).trim();
   const imageFile = imageField?.files?.[0] || null;
   const itemId = toSafeString(idField?.value).trim();
   const isUpdate = Boolean(itemId);
@@ -5420,8 +5405,8 @@ async function saveMenuItem(e) {
   const actionResult = await runAdminAction({
     actionKey: isUpdate ? `menu-update-${itemId}` : "menu-create",
     controls: [submitBtn],
-    progressTitle: isUpdate ? "Updating menu item" : "Creating menu item",
-    progressText: "Preparing menu data...",
+    progressTitle: isUpdate ? "Updating product" : "Creating product",
+    progressText: "Preparing product data...",
     task: async (progress) => {
       let displayOrder;
       if (displayOrderInput === "" && !isUpdate) {
@@ -5433,13 +5418,6 @@ async function saveMenuItem(e) {
       if (!Number.isFinite(displayOrder) || displayOrder < 0) {
         setFieldError(displayOrderField, "Display order must be 0 or higher.");
         throw new Error("Display order must be 0 or higher");
-      }
-
-      const calories =
-        caloriesInput === "" ? null : parseInt(caloriesInput, 10);
-      if (calories !== null && (!Number.isFinite(calories) || calories < 0)) {
-        setFieldError(caloriesField, "Calories must be a positive number.");
-        throw new Error("Calories must be a positive number");
       }
 
       const upload = imageFile
@@ -5454,8 +5432,9 @@ async function saveMenuItem(e) {
         tags: parseTags(tagsRaw),
         is_available: isAvailable,
         display_order: displayOrder,
-        calories,
       };
+      // Calories left the form (admin round); the column stays and is not
+      // sent, so a stored value is kept.
       // Phase 8a columns come from an owner-run SQL file. Send each one only
       // when it has a value, or when the item being edited already had one
       // (so clearing it sends null). Until the SQL has run, a save that
@@ -5465,6 +5444,11 @@ async function saveMenuItem(e) {
       }
       if (leadTimeDays !== null || hadLeadTime) {
         formData.lead_time_days = leadTimeDays;
+      }
+      // "Most loved" (supabase-most-loved.sql): same rule, so unticking an
+      // item that was ticked sends false.
+      if (isFeatured || hadFeatured) {
+        formData.is_featured = isFeatured;
       }
       if (upload) {
         formData.image = upload.url;
@@ -5476,7 +5460,7 @@ async function saveMenuItem(e) {
 
       if (!result.success) {
         await rollbackUploadedImage(upload);
-        throw new Error(result.message || "Failed to save menu item");
+        throw new Error(result.message || "Failed to save product");
       }
 
       const recordCandidate =
@@ -5510,7 +5494,7 @@ async function saveMenuItem(e) {
         populateFeaturedMenuSelect(null, true),
         updateItemCounts(),
       ]);
-      progress.complete("Menu item saved");
+      progress.complete("Product saved");
       if (!isUpdate && !upload) {
         showNotification(
           "Product saved without a photo. The shop shows a placeholder until you add one.",
@@ -5518,11 +5502,11 @@ async function saveMenuItem(e) {
         );
       } else if (normalization.normalized) {
         showNotification(
-          "Menu item saved and display order normalized successfully.",
+          "Product saved and display order normalized successfully.",
           "success",
         );
       } else {
-        showNotification("Menu item saved successfully!", "success");
+        showNotification("Product saved successfully!", "success");
       }
       dataSync.notifyDataChanged(result.operation, "menu", {
         contentVersion: result.contentVersion,
@@ -5532,9 +5516,9 @@ async function saveMenuItem(e) {
   });
 
   if (!actionResult.ok && !actionResult.skipped) {
-    console.error("Error saving menu item:", actionResult.error);
+    console.error("Error saving product:", actionResult.error);
     showNotification(
-      actionResult.error?.message || "Failed to save menu item",
+      actionResult.error?.message || "Failed to save product",
       "error",
     );
   }
@@ -5545,7 +5529,7 @@ async function editMenuItem(id) {
     const item = await getEditableItem("menu", id);
 
     if (!item) {
-      showNotification("Menu item not found", "error");
+      showNotification("Product not found", "error");
       return;
     }
 
@@ -5562,10 +5546,9 @@ async function editMenuItem(id) {
       : "false";
     document.getElementById("menu-display-order").value =
       item.display_order ?? 0;
-    document.getElementById("menu-calories").value =
-      item.calories !== null && item.calories !== undefined
-        ? item.calories
-        : "";
+    const hasFeatured = item.is_featured === true || item.is_featured === "true";
+    const featuredField = document.getElementById("menu-featured");
+    if (featuredField) featuredField.checked = hasFeatured;
     // Phase 8a columns (absent until the owner runs the SQL file).
     const hasOriginalPrice =
       item.original_price !== null && item.original_price !== undefined;
@@ -5581,6 +5564,7 @@ async function editMenuItem(id) {
     if (menuForm) {
       menuForm.dataset.hadOriginalPrice = hasOriginalPrice ? "true" : "false";
       menuForm.dataset.hadLeadTime = hasLeadTime ? "true" : "false";
+      menuForm.dataset.hadFeatured = hasFeatured ? "true" : "false";
     }
     updateMenuDiscountPreview();
     const imageField = document.getElementById("menu-image");
@@ -5591,16 +5575,12 @@ async function editMenuItem(id) {
 
     renderMenuImagePreview(resolveRecordImage(item));
 
-    document.getElementById("menu-form-container").style.display = "block";
     isEditing = true;
     currentEditId = id;
-
-    document
-      .getElementById("menu-form-container")
-      .scrollIntoView({ behavior: "smooth" });
+    revealAdminForm("menu-form-container", "menu-title");
   } catch (error) {
-    console.error("Error loading menu item for edit:", error);
-    showNotification("Failed to load menu item for editing", "error");
+    console.error("Error loading product for edit:", error);
+    showNotification("Failed to load product for editing", "error");
   }
 }
 
@@ -6429,13 +6409,9 @@ async function editCarouselItem(id) {
     preview.innerHTML = `<img src="${resolveImageForDisplay(resolveRecordImage(item), ADMIN_IMAGE_PLACEHOLDERS.carousel)}" alt="Current image" style="max-height: 150px; border-radius: 8px;" decoding="async"
       onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.carousel}';">`;
 
-    document.getElementById("carousel-form-container").style.display = "block";
     isEditing = true;
     currentEditId = id;
-
-    document
-      .getElementById("carousel-form-container")
-      .scrollIntoView({ behavior: "smooth" });
+    revealAdminForm("carousel-form-container", "carousel-alt");
   } catch (error) {
     console.error("Error loading carousel item for edit:", error);
     showNotification("Failed to load carousel item for editing", "error");
@@ -6969,16 +6945,78 @@ async function importData(file) {
 
 /* ================== RESET FORM FUNCTIONS ================== */
 
+// Show an admin form, bring its top into view below the sticky admin header
+// and focus its first field (admin round). scrollIntoView alone left the
+// form's top under the header (on phones its heading and first field were
+// hidden) and focus on the Edit button.
+function revealAdminForm(containerId, firstFieldId) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  container.style.display = "block";
+  const reduceMotion = Boolean(
+    window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  requestAnimationFrame(() => {
+    const header = document.querySelector(".admin-header");
+    const headerStyle = header ? getComputedStyle(header) : null;
+    const headerHeight =
+      headerStyle &&
+      (headerStyle.position === "sticky" || headerStyle.position === "fixed")
+        ? header.getBoundingClientRect().height
+        : 0;
+    // The container's slideUpFade entrance starts shifted down, and
+    // scrollIntoView measures that shifted box: add the shift back so the
+    // form ends up below the header once the animation settles.
+    let entranceShift = 0;
+    try {
+      const transform = getComputedStyle(container).transform;
+      if (transform && transform !== "none" && typeof DOMMatrix === "function") {
+        entranceShift = new DOMMatrix(transform).m42 || 0;
+      }
+    } catch (_) {
+      entranceShift = 0;
+    }
+    container.style.scrollMarginTop = `${Math.ceil(headerHeight + 12 + entranceShift)}px`;
+    container.scrollIntoView({
+      block: "start",
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+    const field = document.getElementById(firstFieldId);
+    if (field && typeof field.focus === "function") {
+      field.focus({ preventScroll: true });
+    }
+    // A smooth scroll can stall on a busy phone (long list, images still
+    // loading). If the form isn't in place once it should be, jump there.
+    setTimeout(
+      () => {
+        if (container.style.display === "none") return;
+        const top = container.getBoundingClientRect().top;
+        if (top < headerHeight - 1 || top > window.innerHeight * 0.6) {
+          container.style.scrollMarginTop = `${Math.ceil(headerHeight + 12)}px`;
+          container.scrollIntoView({ block: "start", behavior: "auto" });
+        }
+      },
+      reduceMotion ? 50 : 900,
+    );
+  });
+}
+
+// The Featured tab was removed in the admin round ("Most loved" is now a
+// menu_items.is_featured checkbox). Kept null-safe so old call sites are
+// harmless while featured_items stays in the database.
 function resetFeaturedForm() {
   const form = document.getElementById("featured-form");
-  if (form) form.reset();
-  document.getElementById("featured-id").value = "";
+  if (!form) return;
+  form.reset();
+  const idField = document.getElementById("featured-id");
+  if (idField) idField.value = "";
   const imageField = document.getElementById("featured-image");
-  if (imageField) {
-    imageField.required = true;
-  }
-  document.getElementById("featured-image-preview").innerHTML = "";
-  document.getElementById("featured-form-container").style.display = "none";
+  if (imageField) imageField.required = true;
+  const preview = document.getElementById("featured-image-preview");
+  if (preview) preview.innerHTML = "";
+  const container = document.getElementById("featured-form-container");
+  if (container) container.style.display = "none";
   isEditing = false;
   currentEditId = null;
 }
@@ -6989,6 +7027,7 @@ function resetMenuForm() {
     form.reset();
     delete form.dataset.hadOriginalPrice;
     delete form.dataset.hadLeadTime;
+    delete form.dataset.hadFeatured;
   }
   updateMenuDiscountPreview();
   document.getElementById("menu-id").value = "";
@@ -7136,7 +7175,7 @@ async function handleAdminLogin(event) {
 
   try {
     resetLoadedTabs();
-    await loadAdminTabData("featured", true);
+    await loadAdminTabData("menu", true);
     await updateItemCounts();
     preloadAdminTabsInBackground();
   } catch (error) {
@@ -7230,7 +7269,7 @@ async function initAdminPanel() {
 
     if (currentAdmin) {
       try {
-        await loadAdminTabData("featured", true);
+        await loadAdminTabData("menu", true);
         await updateItemCounts();
         preloadAdminTabsInBackground();
       } catch (error) {
@@ -7611,10 +7650,7 @@ function setupEventListeners() {
   if (addMenuBtn) {
     addMenuBtn.addEventListener("click", () => {
       resetMenuForm();
-      document.getElementById("menu-form-container").style.display = "block";
-      document
-        .getElementById("menu-form-container")
-        .scrollIntoView({ behavior: "smooth" });
+      revealAdminForm("menu-form-container", "menu-title");
       Promise.resolve(
         prefillNextDisplayOrder("menu", "menu-display-order"),
       ).catch(() => {});
@@ -7625,11 +7661,7 @@ function setupEventListeners() {
     // Added
     addCarouselBtn.addEventListener("click", () => {
       resetCarouselForm();
-      document.getElementById("carousel-form-container").style.display =
-        "block";
-      document
-        .getElementById("carousel-form-container")
-        .scrollIntoView({ behavior: "smooth" });
+      revealAdminForm("carousel-form-container", "carousel-alt");
       Promise.resolve(
         prefillNextDisplayOrder("carousel", "carousel-display-order"),
       ).catch(() => {});

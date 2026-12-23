@@ -576,11 +576,8 @@
       <main class="admin-main">
         <!-- Dashboard Tabs -->
         <div class="admin-tabs">
-          <button class="admin-tab active" data-tab="featured">
-            <i class="fas fa-star"></i> Featured Items
-          </button>
-          <button class="admin-tab" data-tab="menu">
-            <i class="fas fa-utensils"></i> Menu Items
+          <button class="admin-tab active" data-tab="menu">
+            <i class="fas fa-utensils"></i> Products
           </button>
           <button class="admin-tab" data-tab="carousel">
             <i class="fas fa-images"></i> Hero Carousel
@@ -628,154 +625,16 @@
 
         <!-- Tab Content Containers -->
         <div class="admin-tab-content">
-          <!-- Featured Items Tab -->
-          <div id="featured-tab" class="tab-pane active">
+          <!-- Products Tab (menu_items) -->
+          <div id="menu-tab" class="tab-pane active">
             <div class="admin-section-header">
-              <h2><i class="fas fa-star"></i> Manage Featured Items</h2>
-              <p>These appear on the homepage under "Featured Creations"</p>
-              <button class="btn btn-admin" id="add-featured-btn">
-                <i class="fas fa-plus"></i> Add New Featured Item
-              </button>
-            </div>
-
-            <div
-              class="admin-form-container"
-              id="featured-form-container"
-              style="display: none"
-            >
-              <form id="featured-form" class="admin-form">
-                <input type="hidden" id="featured-id" value="" />
-
-                <div class="form-row">
-                  <div class="form-group">
-                    <label for="featured-title"
-                      ><i class="fas fa-heading"></i> Title</label
-                    >
-                    <input
-                      type="text"
-                      id="featured-title"
-                      placeholder="e.g., Chocolate Fudge Cake"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div class="form-row">
-                  <div class="form-group">
-                    <label for="featured-description"
-                      ><i class="fas fa-align-left"></i> Description</label
-                    >
-                    <textarea
-                      id="featured-description"
-                      rows="3"
-                      placeholder="Describe this item..."
-                      required
-                    ></textarea>
-                  </div>
-                </div>
-
-                <div class="form-row">
-                  <div class="form-group">
-                    <label for="featured-menu-item"
-                      ><i class="fas fa-link"></i> Linked Menu Item
-                      (Optional)</label
-                    >
-                    <select id="featured-menu-item">
-                      <option value="">None</option>
-                    </select>
-                    <small class="form-help"
-                      >Optional: connect to a menu item for quick
-                      updates.</small
-                    >
-                  </div>
-                  <div class="form-group">
-                    <label for="featured-display-order"
-                      ><i class="fas fa-sort-numeric-down"></i> Position</label
-                    >
-                    <input
-                      type="number"
-                      id="featured-display-order"
-                      placeholder="Auto"
-                      min="0"
-                    />
-                    <small class="form-help"
-                      >1 shows first. Leave as it is to add at the end.</small
-                    >
-                  </div>
-                </div>
-
-                <div class="form-row">
-                  <div class="form-group">
-                    <label for="featured-active"
-                      ><i class="fas fa-toggle-on"></i> Status</label
-                    >
-                    <select id="featured-active">
-                      <option value="true">Active</option>
-                      <option value="false">Inactive</option>
-                    </select>
-                  </div>
-                  <div class="form-group">
-                    <label for="featured-start-date"
-                      ><i class="fas fa-calendar-alt"></i> Start Date</label
-                    >
-                    <input type="date" id="featured-start-date" />
-                  </div>
-                  <div class="form-group">
-                    <label for="featured-end-date"
-                      ><i class="fas fa-calendar-check"></i> End Date</label
-                    >
-                    <input type="date" id="featured-end-date" />
-                  </div>
-                </div>
-
-                <div class="form-row">
-                  <div class="form-group">
-                    <label for="featured-image"
-                      ><i class="fas fa-image"></i> Image</label
-                    >
-                    <input type="file" id="featured-image" accept="image/*" />
-                    <small class="form-help"
-                      >Any photo up to 10MB (JPEG, PNG or WebP). It's shrunk
-                      automatically before upload.</small
-                    >
-                    <div
-                      class="image-preview"
-                      id="featured-image-preview"
-                    ></div>
-                  </div>
-                </div>
-
-                <div class="form-actions">
-                  <button type="submit" class="btn btn-admin">
-                    <i class="fas fa-save"></i> Save Item
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-secondary"
-                    id="cancel-featured"
-                  >
-                    <i class="fas fa-times"></i> Cancel
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            <div class="items-list" id="featured-items-list">
-              <!-- Featured items will be loaded here -->
-              <div class="empty-state">
-                <i class="fas fa-star"></i>
-                <p>No featured items yet. Add your first item!</p>
-              </div>
-            </div>
-          </div>
-
-          <!-- Menu Items Tab -->
-          <div id="menu-tab" class="tab-pane">
-            <div class="admin-section-header">
-              <h2><i class="fas fa-utensils"></i> Manage Menu Items</h2>
-              <p>These appear on the menu page with prices</p>
+              <h2><i class="fas fa-utensils"></i> Manage Products</h2>
+              <p>
+                These appear in the shop with prices. Tick "Most loved" to show
+                a product in the home page's featured row.
+              </p>
               <button class="btn btn-admin" id="add-menu-btn">
-                <i class="fas fa-plus"></i> Add New Menu Item
+                <i class="fas fa-plus"></i> Add New Product
               </button>
             </div>
 
@@ -933,17 +792,20 @@
                       >1 shows first. Leave as it is to add at the end.</small
                     >
                   </div>
+                </div>
+
+                <div class="form-row">
                   <div class="form-group">
-                    <label for="menu-calories"
-                      ><i class="fas fa-fire"></i> Calories (optional, not shown
-                      on the shop)</label
+                    <label class="admin-check" for="menu-featured">
+                      <input type="checkbox" id="menu-featured" />
+                      <span
+                        ><i class="fas fa-heart"></i> Most loved</span
+                      >
+                    </label>
+                    <small class="form-help"
+                      >Shows this product in the home page's featured row
+                      (available products only).</small
                     >
-                    <input
-                      type="number"
-                      id="menu-calories"
-                      placeholder="320"
-                      min="0"
-                    />
                   </div>
                 </div>
 
@@ -964,7 +826,7 @@
 
                 <div class="form-actions">
                   <button type="submit" class="btn btn-admin">
-                    <i class="fas fa-save"></i> Save Menu Item
+                    <i class="fas fa-save"></i> Save Product
                   </button>
                   <button
                     type="button"
@@ -978,10 +840,10 @@
             </div>
 
             <div class="items-list" id="menu-items-list">
-              <!-- Menu items will be loaded here -->
+              <!-- Products will be loaded here -->
               <div class="empty-state">
                 <i class="fas fa-utensils"></i>
-                <p>No menu items yet. Add your first item!</p>
+                <p>No products yet. Add your first one!</p>
               </div>
             </div>
           </div>
@@ -1411,8 +1273,8 @@
             <div class="admin-section-header">
               <h2><i class="fas fa-chart-line"></i> Website Stats</h2>
               <p>
-                Live analytics from your website activity and core content
-                counts.
+                Live analytics from your website activity. Content counts and
+                sync diagnostics are under Developer info at the bottom.
               </p>
             </div>
 
@@ -1444,38 +1306,6 @@
             <p class="stats-status" id="stats-status"></p>
 
             <div class="stats-cards-grid">
-              <div class="stats-card">
-                <h3>Menu Items</h3>
-                <div class="value" id="stat-menu-items-total">0</div>
-              </div>
-              <div class="stats-card">
-                <h3>Active Menu</h3>
-                <div class="value" id="stat-menu-items-active">0</div>
-              </div>
-              <div class="stats-card">
-                <h3>Featured Items</h3>
-                <div class="value" id="stat-featured-items-total">0</div>
-              </div>
-              <div class="stats-card">
-                <h3>Carousel Items</h3>
-                <div class="value" id="stat-carousel-items-total">0</div>
-              </div>
-              <div class="stats-card">
-                <h3>Option Groups</h3>
-                <div class="value" id="stat-option-groups-total">0</div>
-              </div>
-              <div class="stats-card">
-                <h3>Option Values</h3>
-                <div class="value" id="stat-option-values-total">0</div>
-              </div>
-              <div class="stats-card">
-                <h3>Unread Messages</h3>
-                <div class="value" id="stat-unread-messages">0</div>
-              </div>
-              <div class="stats-card">
-                <h3>Total Events</h3>
-                <div class="value" id="stat-total-events">0</div>
-              </div>
               <div class="stats-card">
                 <h3>Page Views</h3>
                 <div class="value" id="stat-page-views">0</div>
@@ -1529,141 +1359,182 @@
               </div>
             </div>
 
-            <div class="stats-table-card" id="stats-debug-panel">
-              <h3><i class="fas fa-bug"></i> State & Sync Debug</h3>
-              <p class="stats-status" id="debug-status-line">
-                Collecting diagnostics...
-              </p>
-
-              <div class="stats-cards-grid" id="debug-stats-grid">
+            <details class="dev-info" id="stats-dev-info">
+              <summary>
+                <i class="fas fa-code"></i> Developer info
+                <span class="dev-info-hint">Counts and sync diagnostics</span>
+              </summary>
+              <div class="stats-cards-grid">
                 <div class="stats-card">
-                  <h3>Active Theme</h3>
-                  <div class="value" id="debug-active-theme">-</div>
+                  <h3>Menu Items</h3>
+                  <div class="value" id="stat-menu-items-total">0</div>
                 </div>
                 <div class="stats-card">
-                  <h3>Theme CSS Path</h3>
-                  <div class="value" id="debug-theme-path">-</div>
+                  <h3>Active Menu</h3>
+                  <div class="value" id="stat-menu-items-active">0</div>
                 </div>
                 <div class="stats-card">
-                  <h3>Content Version</h3>
-                  <div class="value" id="debug-content-version">0</div>
+                  <h3>Featured Items</h3>
+                  <div class="value" id="stat-featured-items-total">0</div>
                 </div>
                 <div class="stats-card">
-                  <h3>Last Change Type</h3>
-                  <div class="value" id="debug-last-change-type">all</div>
+                  <h3>Carousel Items</h3>
+                  <div class="value" id="stat-carousel-items-total">0</div>
                 </div>
                 <div class="stats-card">
-                  <h3>Sync Mode</h3>
-                  <div class="value" id="debug-sync-mode">-</div>
+                  <h3>Option Groups</h3>
+                  <div class="value" id="stat-option-groups-total">0</div>
                 </div>
                 <div class="stats-card">
-                  <h3>Poll Interval</h3>
-                  <div class="value" id="debug-poll-interval">-</div>
+                  <h3>Option Values</h3>
+                  <div class="value" id="stat-option-values-total">0</div>
                 </div>
                 <div class="stats-card">
-                  <h3>Last Sync Check</h3>
-                  <div class="value" id="debug-last-sync-check">-</div>
+                  <h3>Unread Messages</h3>
+                  <div class="value" id="stat-unread-messages">0</div>
                 </div>
                 <div class="stats-card">
-                  <h3>SW Status</h3>
-                  <div class="value" id="debug-sw-status">-</div>
-                </div>
-                <div class="stats-card">
-                  <h3>SW Version/Cache</h3>
-                  <div class="value" id="debug-sw-version">-</div>
-                </div>
-                <div class="stats-card">
-                  <h3>SW Last Update</h3>
-                  <div class="value" id="debug-sw-update-time">-</div>
-                </div>
-                <div class="stats-card">
-                  <h3>Local Version</h3>
-                  <div class="value" id="debug-local-version">-</div>
-                </div>
-                <div class="stats-card">
-                  <h3>Mismatch Flags</h3>
-                  <div class="value" id="debug-mismatch-flags">None</div>
+                  <h3>Total Events</h3>
+                  <div class="value" id="stat-total-events">0</div>
                 </div>
               </div>
 
-              <div class="stats-toolbar-actions">
-                <button class="btn btn-secondary" id="debug-force-check-btn">
-                  <i class="fas fa-sync"></i> Force Recheck Version
-                </button>
-                <button class="btn btn-secondary" id="debug-force-refetch-btn">
-                  <i class="fas fa-cloud-download-alt"></i> Force Refetch
-                  Content
-                </button>
-                <button
-                  class="btn btn-secondary"
-                  id="debug-clear-theme-cache-btn"
-                >
-                  <i class="fas fa-paint-roller"></i> Clear Theme Cache
-                </button>
-                <button
-                  class="btn btn-secondary"
-                  id="debug-clear-app-cache-btn"
-                >
-                  <i class="fas fa-broom"></i> Clear App Caches
-                </button>
-                <button class="btn btn-secondary" id="debug-clear-logs-btn">
-                  <i class="fas fa-eraser"></i> Clear Logs
-                </button>
-                <button class="btn btn-secondary" id="debug-soft-reload-btn">
-                  <i class="fas fa-redo-alt"></i> Soft Reload Shell
-                </button>
-              </div>
+              <div class="stats-table-card" id="stats-debug-panel">
+                <h3><i class="fas fa-bug"></i> State & Sync Debug</h3>
+                <p class="stats-status" id="debug-status-line">
+                  Collecting diagnostics...
+                </p>
 
-              <div class="stats-table-wrap" style="margin-top: 1rem">
-                <table class="stats-table">
-                  <thead>
-                    <tr>
-                      <th>Metric</th>
-                      <th>Value</th>
-                    </tr>
-                  </thead>
-                  <tbody id="debug-metrics-body">
-                    <tr>
-                      <td colspan="2">No diagnostics yet.</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+                <div class="stats-cards-grid" id="debug-stats-grid">
+                  <div class="stats-card">
+                    <h3>Active Theme</h3>
+                    <div class="value" id="debug-active-theme">-</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>Theme CSS Path</h3>
+                    <div class="value" id="debug-theme-path">-</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>Content Version</h3>
+                    <div class="value" id="debug-content-version">0</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>Last Change Type</h3>
+                    <div class="value" id="debug-last-change-type">all</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>Sync Mode</h3>
+                    <div class="value" id="debug-sync-mode">-</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>Poll Interval</h3>
+                    <div class="value" id="debug-poll-interval">-</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>Last Sync Check</h3>
+                    <div class="value" id="debug-last-sync-check">-</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>SW Status</h3>
+                    <div class="value" id="debug-sw-status">-</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>SW Version/Cache</h3>
+                    <div class="value" id="debug-sw-version">-</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>SW Last Update</h3>
+                    <div class="value" id="debug-sw-update-time">-</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>Local Version</h3>
+                    <div class="value" id="debug-local-version">-</div>
+                  </div>
+                  <div class="stats-card">
+                    <h3>Mismatch Flags</h3>
+                    <div class="value" id="debug-mismatch-flags">None</div>
+                  </div>
+                </div>
 
-              <div class="stats-table-wrap" style="margin-top: 1rem">
-                <table class="stats-table">
-                  <thead>
-                    <tr>
-                      <th>Time</th>
-                      <th>Type</th>
-                      <th>Message</th>
-                    </tr>
-                  </thead>
-                  <tbody id="debug-logs-body">
-                    <tr>
-                      <td colspan="3">No activity yet.</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+                <div class="stats-toolbar-actions">
+                  <button class="btn btn-secondary" id="debug-force-check-btn">
+                    <i class="fas fa-sync"></i> Force Recheck Version
+                  </button>
+                  <button class="btn btn-secondary" id="debug-force-refetch-btn">
+                    <i class="fas fa-cloud-download-alt"></i> Force Refetch
+                    Content
+                  </button>
+                  <button
+                    class="btn btn-secondary"
+                    id="debug-clear-theme-cache-btn"
+                  >
+                    <i class="fas fa-paint-roller"></i> Clear Theme Cache
+                  </button>
+                  <button
+                    class="btn btn-secondary"
+                    id="debug-clear-app-cache-btn"
+                  >
+                    <i class="fas fa-broom"></i> Clear App Caches
+                  </button>
+                  <button class="btn btn-secondary" id="debug-clear-logs-btn">
+                    <i class="fas fa-eraser"></i> Clear Logs
+                  </button>
+                  <button class="btn btn-secondary" id="debug-soft-reload-btn">
+                    <i class="fas fa-redo-alt"></i> Soft Reload Shell
+                  </button>
+                </div>
 
-              <div class="stats-table-wrap" style="margin-top: 1rem">
-                <table class="stats-table">
-                  <thead>
-                    <tr>
-                      <th>Time</th>
-                      <th>Type</th>
-                      <th>Message</th>
-                    </tr>
-                  </thead>
-                  <tbody id="debug-errors-body">
-                    <tr>
-                      <td colspan="3">No recent errors.</td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div class="stats-table-wrap" style="margin-top: 1rem">
+                  <table class="stats-table">
+                    <thead>
+                      <tr>
+                        <th>Metric</th>
+                        <th>Value</th>
+                      </tr>
+                    </thead>
+                    <tbody id="debug-metrics-body">
+                      <tr>
+                        <td colspan="2">No diagnostics yet.</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="stats-table-wrap" style="margin-top: 1rem">
+                  <table class="stats-table">
+                    <thead>
+                      <tr>
+                        <th>Time</th>
+                        <th>Type</th>
+                        <th>Message</th>
+                      </tr>
+                    </thead>
+                    <tbody id="debug-logs-body">
+                      <tr>
+                        <td colspan="3">No activity yet.</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div class="stats-table-wrap" style="margin-top: 1rem">
+                  <table class="stats-table">
+                    <thead>
+                      <tr>
+                        <th>Time</th>
+                        <th>Type</th>
+                        <th>Message</th>
+                      </tr>
+                    </thead>
+                    <tbody id="debug-errors-body">
+                      <tr>
+                        <td colspan="3">No recent errors.</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            </details>
           </div>
 
           <!-- Content Tab (Phase 8c): site_settings, one row -->
@@ -1731,49 +1602,6 @@
                     >
                   </div>
                 </div>
-
-                <div class="settings-card">
-                  <h3><i class="fas fa-list"></i> Fact row</h3>
-                  <small class="form-help"
-                    >Three short lines on the home page. Each one is hidden
-                    while empty; the whole row is hidden while all three are
-                    empty.</small
-                  >
-                  <div class="form-group">
-                    <label for="site-fact-delivery"
-                      ><i class="fas fa-truck"></i> Delivery area</label
-                    >
-                    <input
-                      type="text"
-                      id="site-fact-delivery"
-                      maxlength="80"
-                      placeholder="e.g. Delivery across Abuja"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <label for="site-fact-notice"
-                      ><i class="fas fa-clock"></i> Notice for custom
-                      cakes</label
-                    >
-                    <input
-                      type="text"
-                      id="site-fact-notice"
-                      maxlength="80"
-                      placeholder="e.g. 3 days' notice for custom cakes"
-                    />
-                  </div>
-                  <div class="form-group">
-                    <label for="site-fact-how"
-                      ><i class="fab fa-whatsapp"></i> How to order</label
-                    >
-                    <input
-                      type="text"
-                      id="site-fact-how"
-                      maxlength="80"
-                      placeholder="e.g. Order on WhatsApp"
-                    />
-                  </div>
-                </div>
               </div>
 
               <div class="form-actions">
@@ -1835,56 +1663,64 @@
                   current data.</small
                 >
               </div>
+            </div>
 
-              <div class="settings-card">
-                <h3><i class="fas fa-user-plus"></i> Admin Access Helper</h3>
-                <p class="form-help">
-                  Add an existing Supabase Auth user to <code>app_admins</code>
-                  by pasting their user ID.
-                </p>
-                <form id="add-admin-form" class="admin-form">
-                  <div class="form-group">
-                    <label for="admin-user-id"
-                      ><i class="fas fa-id-card"></i> Auth User ID</label
-                    >
-                    <input
-                      type="text"
-                      id="admin-user-id"
-                      placeholder="UUID from Supabase Auth Users"
-                      required
-                    />
-                  </div>
-                  <div class="form-actions">
-                    <button type="submit" class="btn btn-admin">
-                      <i class="fas fa-user-shield"></i> Grant Admin Access
-                    </button>
-                  </div>
-                </form>
-                <small class="form-help">
-                  Create the user first in Supabase Auth, then copy their UUID
-                  here.
-                </small>
-              </div>
-
-              <div class="settings-card">
-                <h3><i class="fas fa-info-circle"></i> System Info</h3>
-                <div class="system-info">
-                  <p><strong>Version:</strong> 2.0.0</p>
-                  <p>
-                    <strong>Media Storage:</strong>
-                    <span id="storage-info"
-                      >0.00 MB used / 500 MB total (500.00 MB left)</span
-                    >
+            <details class="dev-info" id="settings-dev-info">
+              <summary>
+                <i class="fas fa-code"></i> Developer info
+                <span class="dev-info-hint">Admin access and system details</span>
+              </summary>
+              <div class="settings-grid">
+                <div class="settings-card">
+                  <h3><i class="fas fa-user-plus"></i> Admin Access Helper</h3>
+                  <p class="form-help">
+                    Add an existing Supabase Auth user to <code>app_admins</code>
+                    by pasting their user ID.
                   </p>
-                  <p><strong>Items Count:</strong></p>
-                  <ul>
-                    <li>Featured: <span id="count-featured">0</span></li>
-                    <li>Menu: <span id="count-menu">0</span></li>
-                    <li>Carousel: <span id="count-carousel">0</span></li>
-                  </ul>
+                  <form id="add-admin-form" class="admin-form">
+                    <div class="form-group">
+                      <label for="admin-user-id"
+                        ><i class="fas fa-id-card"></i> Auth User ID</label
+                      >
+                      <input
+                        type="text"
+                        id="admin-user-id"
+                        placeholder="UUID from Supabase Auth Users"
+                        required
+                      />
+                    </div>
+                    <div class="form-actions">
+                      <button type="submit" class="btn btn-admin">
+                        <i class="fas fa-user-shield"></i> Grant Admin Access
+                      </button>
+                    </div>
+                  </form>
+                  <small class="form-help">
+                    Create the user first in Supabase Auth, then copy their UUID
+                    here.
+                  </small>
+                </div>
+
+                <div class="settings-card">
+                  <h3><i class="fas fa-info-circle"></i> System Info</h3>
+                  <div class="system-info">
+                    <p><strong>Version:</strong> 2.0.0</p>
+                    <p>
+                      <strong>Media Storage:</strong>
+                      <span id="storage-info"
+                        >0.00 MB used / 500 MB total (500.00 MB left)</span
+                      >
+                    </p>
+                    <p><strong>Items Count:</strong></p>
+                    <ul>
+                      <li>Featured: <span id="count-featured">0</span></li>
+                      <li>Products: <span id="count-menu">0</span></li>
+                      <li>Carousel: <span id="count-carousel">0</span></li>
+                    </ul>
+                  </div>
                 </div>
               </div>
-            </div>
+            </details>
           </div>
         </div>
       </main>

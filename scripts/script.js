@@ -1068,6 +1068,13 @@ function normalizeMenuItem(rawItem = {}, index = 0) {
       rawItem.original_price ?? rawItem.old_price ?? rawItem.previous_price,
     ),
     lead_time_days: normalizeLeadTimeDays(rawItem.lead_time_days),
+    // "Most loved" (admin round, 2026-12-23). null = the column isn't there
+    // yet (migration not run), so the featured row falls back to the old
+    // featured_items table. The column itself defaults to false, never null.
+    is_featured:
+      rawItem.is_featured === undefined || rawItem.is_featured === null
+        ? null
+        : parseBoolean(rawItem.is_featured, false),
     image: resolveImageForDisplay(
       rawItem.image || rawItem.image_url || rawItem.src,
       PUBLIC_IMAGE_PLACEHOLDERS.menu,
@@ -1355,6 +1362,29 @@ function todayISO() {
 
 function buildFeaturedQuery() {
   return `?select=*&order=display_order.asc,created_at.desc`;
+}
+
+// The featured row from menu_items.is_featured ("Most loved", admin round
+// 2026-12-23): featured-shaped rows pointing at each ticked, available menu
+// item, in the menu's own order. They go through the same path as the old
+// featured_items rows (resolveFeaturedMenuLinks, the featured cache key,
+// readFeaturedMenuIds). Returns null when the menu rows carry no is_featured
+// (migration not run yet): the caller then reads featured_items as before.
+function featuredRowsFromMenu(menuItems) {
+  const list = normalizeMenuItems(menuItems);
+  if (!list.some((item) => item.is_featured !== null)) return null;
+  return list
+    .filter((item) => item.is_featured === true && isMenuItemAvailable(item))
+    .map((item, index) => ({
+      id: `menu-${normalizeItemId(item.id)}`,
+      title: item.title,
+      description: item.description,
+      image: item.image,
+      menu_item_id: normalizeItemId(item.id),
+      is_active: true,
+      display_order: index,
+      created_at: item.created_at,
+    }));
 }
 
 function buildMenuQuery() {
@@ -1892,17 +1922,29 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
   // to show. A heading plus skeletons that then vanish reads as broken.
 
   try {
-    // Featured cards take their price (and later their product link) from the
-    // linked menu item, so fetch the menu in parallel. A failed menu fetch must
-    // not block featured cards: they just render without a price.
-    const [featuredResult, menuResult] = await Promise.allSettled([
-      loadFromSupabase(API_ENDPOINTS.FEATURED, buildFeaturedQuery(), {
-        forceRefresh: forceReload,
-      }),
-      getMenuItems(forceReload),
-    ]);
-    if (featuredResult.status === "rejected") throw featuredResult.reason;
-    const freshItems = normalizeFeaturedItems(featuredResult.value);
+    // The row comes from menu_items.is_featured ("Most loved"). Until the
+    // migration adds that column, it falls back to the featured_items table
+    // (fetched alongside, as before; a failed menu fetch then still shows
+    // the cards, without prices).
+    const menuResult = await getMenuItems(forceReload).then(
+      (value) => ({ status: "fulfilled", value }),
+      (reason) => ({ status: "rejected", reason }),
+    );
+    const menuRows =
+      menuResult.status === "fulfilled"
+        ? featuredRowsFromMenu(menuResult.value)
+        : null;
+    let freshItems;
+    if (menuRows) {
+      freshItems = normalizeFeaturedItems(menuRows);
+    } else {
+      const featuredRows = await loadFromSupabase(
+        API_ENDPOINTS.FEATURED,
+        buildFeaturedQuery(),
+        { forceRefresh: forceReload },
+      );
+      freshItems = normalizeFeaturedItems(featuredRows);
+    }
     const menuItems =
       menuResult.status === "fulfilled" ? menuResult.value : undefined;
     if (menuItems) {

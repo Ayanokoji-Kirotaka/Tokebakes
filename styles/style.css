@@ -65,6 +65,12 @@
      fixed brand art). Header band now; Visual B's second brand colour. */
   --brand-deep: #033421;
   --on-brand-deep: #ffffff;
+  /* Danger (admin round, 2026-12-23): destructive buttons such as
+     "Reset to Defaults". The same red in every theme, like --brand-deep.
+     White on --danger is 6.6:1, on --danger-strong 9.0:1. */
+  --danger: #b42318;
+  --danger-strong: #8a1a12;
+  --on-danger: #ffffff;
   /* Contrast tokens (loose end 9, 2026-12-21). Each seasonal theme sets its
      own; these are the default theme's. Text on a filled control is
      measured against the fill's worst gradient stop (bar 4.5).
@@ -1545,12 +1551,14 @@ header {
 }
 
 .btn-danger {
-  background: linear-gradient(135deg, #ff6b6b, #e64a4a);
-  box-shadow: 0 4px 15px rgba(230, 74, 74, 0.2);
+  background: var(--danger);
+  color: var(--on-danger);
+  box-shadow: 0 4px 15px color-mix(in srgb, var(--danger) 22%, transparent);
 }
 
 .btn-danger:hover {
-  box-shadow: 0 8px 20px rgba(230, 74, 74, 0.3);
+  background: var(--danger-strong);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--danger) 30%, transparent);
 }
 
 .form-group input,
