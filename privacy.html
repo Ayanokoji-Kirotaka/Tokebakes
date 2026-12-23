@@ -312,25 +312,29 @@
       </div>
     </header>
 
-    <main id="main-content" class="content-wrapper legal-content">
-      <h1>Privacy Policy</h1>
-      <p><strong>Last updated:</strong> November 2025</p>
-      <p>
-        At <strong>Toke Bakes</strong>, we respect your privacy. We collect only
-        the information necessary to process orders and contact you. Requests for
-        access, correction, or deletion may be sent to
-        <a href="mailto:hello@tokebakes.com">hello@tokebakes.com</a>.
-      </p>
-      <h2>Information We Collect</h2>
-      <p>
-        Contact and order details provided when you place an order, such as your
-        name, email address, delivery information, and order preferences.
-      </p>
-      <h2>How We Use Information</h2>
-      <p>
-        To process orders, respond to enquiries, and send updates if you opt in.
-        We do not sell or share your data with third parties.
-      </p>
+    <main id="main-content">
+      <!-- The panel is a section, not <main>: the SPA swaps only main's
+           contents, so a class on <main> stayed on the next page. -->
+      <section class="content-wrapper legal-content">
+        <h1>Privacy Policy</h1>
+        <p><strong>Last updated:</strong> November 2025</p>
+        <p>
+          At <strong>Toke Bakes</strong>, we respect your privacy. We collect only
+          the information necessary to process orders and contact you. Requests for
+          access, correction, or deletion may be sent to
+          <a href="mailto:hello@tokebakes.com">hello@tokebakes.com</a>.
+        </p>
+        <h2>Information We Collect</h2>
+        <p>
+          Contact and order details provided when you place an order, such as your
+          name, email address, delivery information, and order preferences.
+        </p>
+        <h2>How We Use Information</h2>
+        <p>
+          To process orders, respond to enquiries, and send updates if you opt in.
+          We do not sell or share your data with third parties.
+        </p>
+      </section>
     </main>
 
     <footer id="site-footer" class="bakes-footer">

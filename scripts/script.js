@@ -226,7 +226,7 @@ class WebsiteAutoUpdater {
       requestDynamicCacheClearFromServiceWorker();
       await runContentRefresh("all");
       // site_settings changes arrive as 'all' (8c-2): the flash bar lives
-      // outside the page loaders, so refresh it (and the fact row) here.
+      // outside the page loaders, so refresh it here.
       await refreshSiteSettings(true);
     } else {
       clearContentCachesForChange(normalizedChangeType);
@@ -1714,34 +1714,12 @@ function renderFlashBar(settings) {
   }
 }
 
-// ---------- Fact row (Phase 8c-3) ----------
-// Standing info under the hero on index.html (static markup, [data-fact-row]).
-// Each item hides while its field is empty; the band hides while all three
-// are. Text goes in via textContent only.
-// deals_row_enabled is read by normalizeSiteSettings but unused: there is no
-// storefront deals row (owner, 8c-3); the sections system may reuse it.
-function renderFactRow(settings) {
-  const row = document.querySelector("[data-fact-row]");
-  if (!row) return;
-  const values = {
-    delivery: settings ? settings.factDelivery : "",
-    notice: settings ? settings.factNotice : "",
-    how: settings ? settings.factHowToOrder : "",
-  };
-  let shown = 0;
-  row.querySelectorAll("[data-fact]").forEach((item) => {
-    const text = toSafeString(values[item.dataset.fact]).trim();
-    const textEl = item.querySelector(".fact-row-text");
-    if (textEl) textEl.textContent = text;
-    item.hidden = !text;
-    if (text) shown += 1;
-  });
-  row.hidden = shown === 0;
-}
-
+// deals_row_enabled and the fact_* columns are read by normalizeSiteSettings
+// but unused on the storefront: the deals row was never built (8c-3) and the
+// fact row under the hero was removed (2026-12-23). The admin Content tab
+// still edits them; the data is left alone.
 function renderSiteSettingsSurfaces(settings) {
   renderFlashBar(settings);
-  renderFactRow(settings);
 }
 
 async function refreshSiteSettings(forceRefresh = false) {
@@ -1761,23 +1739,6 @@ async function refreshSiteSettings(forceRefresh = false) {
     throw result.error;
   }
   // On a network/server error, keep whatever is showing.
-}
-
-// The fact row is inside #main-content, so an SPA navigation into index brings
-// a fresh empty copy. Fill it from a fresh cache without re-rendering the
-// flash bar (which lives outside the swapped regions); otherwise refresh all.
-async function refreshFactRow() {
-  if (!document.querySelector("[data-fact-row]")) return;
-  const cached = readSiteSettingsCache();
-  if (
-    cached &&
-    cached.settings &&
-    Date.now() - cached.timestamp < CACHE_DURATION_GENERAL
-  ) {
-    renderFactRow(cached.settings);
-    return;
-  }
-  await refreshSiteSettings(false);
 }
 
 // ================== SKELETONS (Phase 6) ==================
@@ -2151,7 +2112,6 @@ async function loadStorefrontContent(forceReload = false, silentRefresh = false)
   const results = await Promise.allSettled([
     loadFeaturedItems(forceReload, silentRefresh),
     loadMenuItems(forceReload, silentRefresh),
-    refreshFactRow(),
   ]);
   if (forceReload && silentRefresh) {
     const failed = results.find((result) => result.status === "rejected");
@@ -4742,6 +4702,33 @@ window.TBProductPage = (function createProductPage() {
   }
 
   // ---------- product views ----------
+  // One quiet block under the buttons: the product's own notice period, if
+  // it has one (never a generic one), then how ordering works.
+  function buildOrderInfo(item) {
+    const box = el("div", "pdp-order-info");
+    const leadTimeLabel = formatLeadTimeLabel(item.lead_time_days);
+    if (leadTimeLabel) {
+      const lead = el("p", "pdp-lead");
+      lead.appendChild(tbIcon("clock", "tb-icon--fa7"));
+      lead.appendChild(el("span", "", leadTimeLabel));
+      box.appendChild(lead);
+    }
+    const line = el("p", "pdp-delivery");
+    const part = (icon, iconClass, text) => {
+      const span = el("span", "pdp-delivery-part");
+      span.appendChild(tbIcon(icon, iconClass));
+      span.appendChild(el("span", "", text));
+      return span;
+    };
+    line.appendChild(part("truck", "tb-icon--fa7", "Delivery across Abuja"));
+    const dot = el("span", "pdp-delivery-sep", "\u00b7");
+    dot.setAttribute("aria-hidden", "true");
+    line.appendChild(dot);
+    line.appendChild(part("whatsapp", "", "Order on WhatsApp"));
+    box.appendChild(line);
+    return box;
+  }
+
   function renderMenuProduct(root, item, groups, token, force = false) {
     const signature = JSON.stringify({ kind: "menu", item, groups });
     if (signature === renderedSignature && root.querySelector(".pdp")) {
@@ -4769,8 +4756,6 @@ window.TBProductPage = (function createProductPage() {
     const info = el("div", "pdp-info");
     info.appendChild(el("h1", "pdp-title", item.title));
     info.appendChild(buildPriceBlock(item));
-    const leadTimeLabel = formatLeadTimeLabel(item.lead_time_days);
-    if (leadTimeLabel) info.appendChild(el("p", "pdp-lead", leadTimeLabel));
     if (item.description) {
       info.appendChild(el("p", "pdp-description", item.description));
     }
@@ -4778,6 +4763,7 @@ window.TBProductPage = (function createProductPage() {
     const panel = el("div", "pdp-configurator pc-inline");
     panel.innerHTML = buildConfiguratorMarkup("inline"); // static template
     info.appendChild(panel);
+    info.appendChild(buildOrderInfo(item));
 
     const added = el("p", "pdp-added");
     added.setAttribute("role", "status");

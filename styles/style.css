@@ -54,6 +54,12 @@
   /* Home slim bar height (Visual A-2b): 56px here, 52px at <=768px. Also
      read by script.js (HOME HEADER STATE) for the slim threshold. */
   --slim-bar-h: 56px;
+  /* Page layout (2026-12-23): every section below the hero, on every page,
+     and the footer sit on one gutter and one max width ("PAGE LAYOUT" near
+     the end of this file). 16px on phones, 24px from 600px, 32px from 1024px.
+     The hero is full width; the header has its own layout. */
+  --page-gutter: 16px;
+  --page-max: 1280px;
   /* Brand deep green (Visual A, owner 2026-12-14): the logo's own green,
      the same in every seasonal theme (the white logo is
      fixed brand art). Header band now; Visual B's second brand colour. */
@@ -703,10 +709,10 @@ header {
 /* ================== FEATURED CREATIONS ================== */
 .featured {
   text-align: center;
-  padding: 5rem 1.25rem 3rem;
+  padding-block: 5rem 3rem;
   position: relative;
   background: var(--surface-secondary);
-  margin: 3rem 0;
+  margin-block: 3rem;
   border-radius: var(--radius-xl);
   overflow: hidden;
   border: 1px solid rgba(141, 93, 60, 0.12);
@@ -770,9 +776,6 @@ header {
   /* Adjust this value to change the gap to your preference */
   gap: 0.5rem;
 
-  max-width: 1200px;
-  margin-left: auto;
-  margin-right: auto;
   margin-top: 3rem;
   position: relative;
   z-index: 1;
@@ -791,7 +794,7 @@ header {
 
 /* ================== MENU SECTION ================== */
 .menu-section {
-  padding: 3.75rem 1.25rem;
+  padding-block: 3.75rem;
   text-align: center;
   position: relative;
 }
@@ -830,7 +833,7 @@ header {
 
 /* ================== ORDER PAGE ================== */
 .order-section {
-  padding: 3.75rem 1.25rem 6.25rem;
+  padding-block: 3.75rem 6.25rem;
   text-align: center;
   background: rgba(255, 255, 255, 0.9);
   animation: contentSlideUp 0.8s ease-out;
@@ -977,8 +980,7 @@ header {
 
 /* ================== CONTENT PAGES ================== */
 .content-wrapper {
-  max-width: 900px;
-  margin: 7.5rem auto 5rem;
+  margin-block: 7.5rem 5rem;
   background: var(--background);
   padding: 2.5rem;
   border-radius: 10px;
@@ -1155,7 +1157,7 @@ header {
 .bakes-footer {
   background: linear-gradient(135deg, #fff8f0 0%, #f5e6d8 100%);
   color: #5a3921;
-  padding: 3.125rem 1.25rem 1.5625rem;
+  padding-block: 3.125rem 1.5625rem;
   margin-top: 5rem;
   border-top: 2px solid #d4a76a;
   font-family: var(--font-body);
@@ -1187,8 +1189,7 @@ header {
 }
 
 .footer-content {
-  max-width: 500px;
-  margin: 0 auto 2.1875rem;
+  margin-bottom: 2.1875rem;
   text-align: center;
   position: relative;
   z-index: 2;
@@ -1434,52 +1435,40 @@ header {
   transform: scale(1.05);
 }
 
-/* ================== SCROLLBAR ================== */
-::-webkit-scrollbar {
-  width: 12px;
-  transition: width 0.3s ease;
+/* ================== SCROLLBAR ==================
+   Thin and quiet (2026-12-23): transparent track, a faint thumb from --text
+   that firms up on hover. Chrome, Edge and Safari use the ::-webkit-scrollbar
+   rules (they have a hover state). Chrome ignores those on any element that
+   sets scrollbar-color, so the standard pair is only set where
+   ::-webkit-scrollbar isn't supported (Firefox, which has no thumb hover).
+   Touch devices draw their own overlay scrollbars. */
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent)
+      transparent;
+  }
 }
 
-::-webkit-scrollbar-track {
-  background: var(--surface);
-  border-radius: 0px;
-  transition: background 0.3s ease;
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(
-    to bottom,
-    var(--primary),
-    var(--primary-strong, var(--primary))
-  );
-  border-radius: 6px;
-  border: 2px solid var(--surface);
-  transition: all 0.3s ease;
-  position: relative;
+  background-color: color-mix(in srgb, var(--text) 22%, transparent);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: var(--radius-pill);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(
-    to bottom,
-    var(--primary-strong, var(--primary)),
-    var(--primary)
-  );
-  transform: scaleX(1.1);
-  box-shadow: 0 0 10px rgba(230, 122, 0, 0.3);
-}
-
-::-webkit-scrollbar-thumb:active {
-  background: linear-gradient(to bottom, var(--primary), var(--primary));
-}
-
-::-webkit-scrollbar:hover {
-  width: 14px;
-}
-
-html {
-  scrollbar-width: thin;
-  scrollbar-color: var(--primary) var(--surface);
-  transition: scrollbar-color 0.3s ease;
+  background-color: color-mix(in srgb, var(--text) 42%, transparent);
 }
 
 @keyframes syncPulse {
@@ -2166,7 +2155,7 @@ body.spa-navigating button {
   }
 
   .featured {
-    padding: 4rem 1rem;
+    padding-block: 4rem;
   }
 
   #featured-container,
@@ -2176,7 +2165,7 @@ body.spa-navigating button {
   }
 
   .menu-section {
-    padding: 2.5rem 1rem;
+    padding-block: 2.5rem;
   }
 
   #menu-container,
@@ -2198,7 +2187,7 @@ body.spa-navigating button {
   }
 
   .content-wrapper {
-    margin: 6.25rem 0.9375rem;
+    margin-block: 6.25rem;
     padding: 1.5625rem;
   }
 
@@ -2215,7 +2204,7 @@ body.spa-navigating button {
   }
 
   .bakes-footer {
-    padding: 2.5rem 1.25rem 1.25rem;
+    padding-block: 2.5rem 1.25rem;
     margin-top: 3.75rem;
   }
 
@@ -2240,18 +2229,6 @@ body.spa-navigating button {
 
   .btn:hover {
     transform: translateY(-2px) scale(1.02);
-  }
-
-  ::-webkit-scrollbar {
-    width: 8px;
-  }
-
-  ::-webkit-scrollbar:hover {
-    width: 9px;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    transform: none;
   }
 
   #sync-status-indicator {
@@ -2317,7 +2294,7 @@ body.spa-navigating button {
 /* Featured Items Responsive */
 @media (max-width: 768px) {
   .featured {
-    padding: 3rem 1rem;
+    padding-block: 3rem;
   }
 
   #featured-container,
@@ -2558,8 +2535,7 @@ header {
 .featured,
 .menu-section,
 .order-section {
-  margin: clamp(1.1rem, 2.8vw, 2rem) auto;
-  max-width: min(1200px, calc(100% - 2rem));
+  margin-block: clamp(1.1rem, 2.8vw, 2rem);
   border-radius: var(--radius-xl);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -2572,7 +2548,7 @@ header {
 .featured,
 .menu-section,
 .order-section {
-  padding: clamp(3rem, 4.8vw, 4.25rem) 1.5rem;
+  padding-block: clamp(3rem, 4.8vw, 4.25rem);
   text-align: center;
 }
 
@@ -2583,8 +2559,7 @@ header {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: clamp(1.05rem, 2.2vw, 1.45rem);
-  max-width: 1120px;
-  margin: 2rem auto 0;
+  margin: 2rem 0 0;
   align-items: stretch;
 }
 
@@ -2878,18 +2853,6 @@ body.spa-navigating button {
     animation: spin 1.1s linear infinite !important;
   }
 
-  ::-webkit-scrollbar,
-  ::-webkit-scrollbar-thumb {
-    transition: none;
-  }
-
-  ::-webkit-scrollbar:hover {
-    width: 12px;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    transform: none;
-  }
 }
 #main-content {
   background: var(--background);
@@ -3086,7 +3049,7 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 .featured,
 .menu-section,
 .order-section {
-  padding: clamp(2.8rem, 4.8vw, 4rem) clamp(1rem, 2.2vw, 1.6rem);
+  padding-block: clamp(2.8rem, 4.8vw, 4rem);
 }
 
 #featured-container,
@@ -3127,7 +3090,7 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   .featured,
   .menu-section,
   .order-section {
-    padding: 2.45rem 1rem;
+    padding-block: 2.45rem;
   }
 
   #featured-container,
@@ -3240,8 +3203,8 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 
 /* ---------- Featured row ---------- */
 .storefront-featured {
-  margin: clamp(1rem, 2.5vw, 2rem) 0 0;
-  padding: clamp(1.4rem, 3vw, 2.5rem) clamp(1rem, 2.2vw, 1.6rem);
+  margin-block: clamp(1rem, 2.5vw, 2rem) 0;
+  padding-block: clamp(1.4rem, 3vw, 2.5rem);
 }
 
 .storefront-featured h3 {
@@ -3261,7 +3224,7 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
    costs one card of height instead of a full column. */
 @media (max-width: 768px) {
   .storefront-featured {
-    padding: 1.25rem 1rem 0.5rem;
+    padding-block: 1.25rem 0.5rem;
   }
 
   .storefront-featured .section-copy {
@@ -3273,12 +3236,13 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
     grid-template-columns: none;
     grid-auto-columns: minmax(220px, 78%);
     gap: 0.9rem;
-    margin: 0.75rem -1rem 0;
-    padding: 0.6rem 1rem 1.25rem;
+    /* Bleeds across the gutter to the screen edge. */
+    margin: 0.75rem calc(-1 * var(--page-gutter)) 0;
+    padding: 0.6rem var(--page-gutter) 1.25rem;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scroll-snap-type: x mandatory;
-    scroll-padding-inline: 1rem;
+    scroll-padding-inline: var(--page-gutter);
     perspective: none;
   }
 
@@ -3289,13 +3253,11 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 
 /* ---------- Catalogue ---------- */
 .storefront-catalogue {
-  max-width: 1240px;
-  margin: 0 auto;
   scroll-margin-top: calc(var(--nav-height) + 0.5rem);
 }
 
 /* Home: past the hero the only header is the slim bar, so "Shop now"
-   (#catalogue) clears exactly that. With the featured row and fact row
+   (#catalogue) clears exactly that. With the featured row
    hidden the catalogue starts right at the hero's bottom, so this lands
    exactly on the slim threshold (script.js, HOME HEADER STATE) and the bar
    is there when the jump ends; anything larger would land short of it. The
@@ -3605,9 +3567,7 @@ html[data-page-header="hero"] .storefront-catalogue {
 }
 
 .pdp-section {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 1.5rem 1.25rem 3.5rem;
+  padding-block: 1.5rem 3.5rem;
 }
 
 #pdp-root > .loading-message {
@@ -3706,11 +3666,48 @@ html[data-page-header="hero"] .storefront-catalogue {
 }
 
 /* Phase 8a: "Needs N days' notice" (menu_items.lead_time_days). */
-.pdp-lead {
-  margin: 0;
+/* Under the buttons (2026-12-23): the product's notice period, then how
+   ordering works. Small, muted, no box. The icons are the ones the old fact
+   row under the hero used. */
+.pdp-order-info {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
   color: var(--text-light);
-  font-size: 0.95rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.pdp-lead,
+.pdp-delivery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.pdp-lead {
   font-weight: 600;
+}
+
+.pdp-delivery-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.pdp-order-info .tb-icon {
+  flex: none;
+  font-size: 1rem;
+  color: var(--text-light);
+}
+
+/* Truck and clock are Font Awesome 7 glyphs (640x640 box with padding), so
+   at 1em they draw smaller than the FA 6 WhatsApp glyph beside them. */
+.pdp-order-info .tb-icon--fa7 {
+  width: 1.2em;
+  height: 1.2em;
 }
 
 .pdp-discount {
@@ -3865,7 +3862,7 @@ html[data-page-header="hero"] .storefront-catalogue {
 
 @media (max-width: 768px) {
   .pdp-section {
-    padding: 1rem 1rem 2.5rem;
+    padding-block: 1rem 2.5rem;
   }
 }
 
@@ -4000,13 +3997,13 @@ html[data-page-header="hero"] .storefront-catalogue {
     margin-top: 2rem;
   }
 
-  /* Bleed to the screen edge: the page around the row is padded 1rem. */
+  /* Bleed across the page gutter to the screen edge. */
   .product-row-track {
     grid-auto-columns: minmax(150px, 44%);
     gap: 0.7rem;
-    margin: 0.75rem -1rem 0;
-    padding: 0.4rem 1rem 1rem;
-    scroll-padding-inline: 1rem;
+    margin: 0.75rem calc(-1 * var(--page-gutter)) 0;
+    padding: 0.4rem var(--page-gutter) 1rem;
+    scroll-padding-inline: var(--page-gutter);
   }
 }
 
@@ -4714,69 +4711,59 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   }
 }
 
-/* ================== Fact row (Phase 8c-3) ==================
-   Standing info under the hero on index.html (renderFactRow in script.js).
-   Furniture, not a section: no heading, no card. A thin band, three items
-   across on desktop, stacked on phones. Kept apart from the dismissible
-   announcement bar on purpose. Tokens only. */
-.fact-row {
-  max-width: min(1200px, calc(100% - 2rem));
-  margin: 0.75rem auto 0;
-  padding: 0.6rem 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.fact-row-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.fact-row-item {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  margin: 0;
-  color: var(--text);
-  font-size: 0.875rem;
-  line-height: 1.4;
-}
-
-.fact-row-item .tb-icon {
-  font-size: 1.1rem;
-  color: var(--primary-strong);
-}
-
-/* Truck and clock are Font Awesome 7 glyphs (640x640 box with padding), so
-   at 1em they draw smaller than the FA 6 WhatsApp glyph beside them. */
-.fact-row-item .tb-icon--fa7 {
-  width: 1.2em;
-  height: 1.2em;
-}
-
-.fact-row-text {
-  overflow-wrap: anywhere;
-}
-
-@media (min-width: 769px) {
-  .fact-row-list {
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: center;
-    column-gap: 2rem;
-    row-gap: 0.5rem;
-  }
-
-  .fact-row-item {
-    font-size: 0.925rem;
+/* ================== PAGE LAYOUT (2026-12-23) ==================
+   One gutter and one max width for everything below the hero, on every page:
+   each section of #main-content (not the hero) and each row of the footer is
+   centred at min(100% - 2 x --page-gutter, --page-max). No section sets its
+   own side padding or width any more; set only padding-block on them.
+   Panels (the cart, the legal text) keep an inner padding, so their edges
+   sit on the gutter line. The header is laid out separately. */
+@media (min-width: 600px) {
+  :root {
+    --page-gutter: 24px;
   }
 }
 
-/* Sections get display values elsewhere in the cascade; hidden must win. */
-.fact-row[hidden],
-.fact-row-item[hidden] {
-  display: none !important;
+@media (min-width: 1024px) {
+  :root {
+    --page-gutter: 32px;
+  }
+}
+
+#main-content > :not(.hero),
+#site-footer > * {
+  box-sizing: border-box;
+  width: min(100% - 2 * var(--page-gutter), var(--page-max));
+  max-width: none;
+  margin-inline: auto;
+  padding-inline: 0;
+}
+
+#main-content > .order-section,
+#main-content > .content-wrapper {
+  padding-inline: clamp(1rem, 3vw, 2.5rem);
+}
+
+/* Readable line length inside the full-width legal panel. */
+.content-wrapper > * {
+  max-width: 72ch;
+}
+
+.bakes-footer {
+  padding-inline: 0;
+}
+
+/* Home: the featured row and "Shop all" are plain sections, no panel. A
+   panel with no inner padding would hug the cards; with it, the grid would
+   sit inside the gutter. (The cart and legal panels keep theirs.) Visible
+   overflow lets the phone featured row bleed to the screen edge. */
+.storefront-featured,
+.storefront-catalogue {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  overflow: visible;
 }
