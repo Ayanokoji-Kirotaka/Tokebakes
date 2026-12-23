@@ -4288,16 +4288,6 @@ html[data-page-header="hero"] .storefront-catalogue {
     opacity: 0.4;
     cursor: default;
   }
-
-  /* Buttons replace the crude scrollbar; only once they exist, so a row
-     without JS keeps its scrollbar. Trackpad and shift+wheel still scroll. */
-  .product-row[data-row-nav] .product-row-track {
-    scrollbar-width: none;
-  }
-
-  .product-row[data-row-nav] .product-row-track::-webkit-scrollbar {
-    display: none;
-  }
 }
 
 .product-row-more {
@@ -4325,7 +4315,14 @@ html[data-page-header="hero"] .storefront-catalogue {
   overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
   scroll-padding-inline: 0.5rem;
-  scrollbar-width: thin;
+  /* No visible scrollbar at any width (a classic one showed under rows in a
+     narrow desktop window). Still scrolls by swipe, wheel/trackpad,
+     shift+wheel, keyboard and the prev/next buttons. */
+  scrollbar-width: none;
+}
+
+.product-row-track::-webkit-scrollbar {
+  display: none;
 }
 
 .product-row-track > * {

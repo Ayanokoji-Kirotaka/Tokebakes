@@ -2726,6 +2726,17 @@ window.TBPopular = (function createPopular() {
   return { getIds, load, onChange, isSettled };
 })();
 
+// Home view on a fresh visit: ask for the ranking now, alongside the menu
+// request, so "Most loved" can usually be drawn once in its final order
+// (renderHome waits briefly for it, with the skeleton in its slot).
+if (
+  document.querySelector("[data-home-rows]") &&
+  shopViewForUrl(window.location.href) === "home" &&
+  !window.TBPopular.isSettled()
+) {
+  window.TBPopular.load();
+}
+
 // ================== SHOP VIEW (home layout round) ==================
 // index.html is two views of the shop. "home": the hero, then the home rows.
 // "list": a category (?category=), the deals (?view=specials), all products
@@ -2825,6 +2836,12 @@ window.TBStorefront = (function createStorefront() {
   const VIEW_ALL = "all";
   // Home rows show up to this many cards each.
   const HOME_ROW_LIMIT = 8;
+  // "Most loved" is drawn once (no jump from the fallback order to the
+  // ranking): until the visit's ranking settles, or this many ms pass,
+  // the skeleton row keeps its slot and the other rows draw below it.
+  const MOST_LOVED_WAIT_MS = 1500;
+  let mostLovedWaitOver = false;
+  let mostLovedWaitTimer = null;
   // Search rules (REFACTOR_PLAN "Search: matching"): every token must match;
   // word-prefix at any length, mid-word substring only from 4 characters.
   const SUBSTRING_MIN_LENGTH = 4;
@@ -3270,11 +3287,19 @@ window.TBStorefront = (function createStorefront() {
     const root = getHomeRoot();
     const list = root?.querySelector("[data-home-rows-list]");
     if (!root || !list) return;
-    root.querySelector("[data-home-skeleton]")?.remove();
+    const waitForRanking =
+      !mostLovedWaitOver && !window.TBPopular.isSettled();
+    if (waitForRanking) startMostLovedWait();
+    else root.querySelector("[data-home-skeleton]")?.remove();
     root.removeAttribute("data-home-state");
-    const specs = [
-      { key: "most-loved", title: "Most loved", entries: getMostLovedEntries() },
-    ];
+    const specs = [];
+    if (!waitForRanking) {
+      specs.push({
+        key: "most-loved",
+        title: "Most loved",
+        entries: getMostLovedEntries(),
+      });
+    }
     state.categories.forEach(({ key, label }) => {
       specs.push({
         key: `category:${key}`,
@@ -3338,14 +3363,29 @@ window.TBStorefront = (function createStorefront() {
     syncQuickAddButtons(list);
     const browse = root.querySelector("[data-home-browse]");
     if (browse) browse.hidden = state.entries.length === 0;
-    if (!window.TBPopular.isSettled()) window.TBPopular.load();
   }
 
-  // The ranking arrived after the rows were drawn: redraw "Most loved".
+  // Ends the wait when the ranking settles (found, or failed: then the
+  // fallback order) or after MOST_LOVED_WAIT_MS, and draws "Most loved".
+  function startMostLovedWait() {
+    if (mostLovedWaitOver || mostLovedWaitTimer) return;
+    const finish = () => {
+      if (mostLovedWaitOver) return;
+      mostLovedWaitOver = true;
+      clearTimeout(mostLovedWaitTimer);
+      if (hasData() && getShopView() === "home") renderHome();
+    };
+    mostLovedWaitTimer = setTimeout(finish, MOST_LOVED_WAIT_MS);
+    window.TBPopular.load().then(finish, finish);
+  }
+
+  // The ranking arrived after the results page drew its "Most loved" row.
+  // The home row is not redrawn here: it waited for the ranking, and if the
+  // ranking came after the wait, the row keeps its order for this view
+  // (the next render, e.g. coming back home, uses the cached ranking).
   window.TBPopular.onChange(() => {
     if (!hasData()) return;
-    if (getShopView() === "home") renderHome();
-    else if (state.query.trim()) render(); // "Most loved" under no results
+    if (getShopView() !== "home" && state.query.trim()) render();
   });
 
   // ---------- No results ----------

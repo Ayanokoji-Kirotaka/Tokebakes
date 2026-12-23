@@ -59,6 +59,7 @@ than pages.
 | S-1 | Search redesign, stage 1: suggestions under the header search field (PC), full-screen search view (phones) | Built with S-2 in one round (owner asked for both, 2026-12-23), **committed locally, awaiting owner review/push** (SW v70). See "S Search redesign" below |
 | S-2 | Search redesign, stage 2: results page `?q=` with its own URL; typing no longer filters the home page | Built with S-1, same commit (SW v70). See "S Search redesign" below |
 | P-1 | Final polish: the window scrolls (not `<body>`), strip under the header removed, dead featured loader + unused card tokens deleted; phone header order logo / search / cart / menu with the panel from the right; card price row never under the add button, 38px cart-plus button (SW v71) | Built, **committed locally, awaiting owner review/push**. No SQL. See "P Final polish" below |
+| P-2 | Polish 2 (owner-approved small fixes): "Most loved" drawn once (no jump from the fallback order to the ranking), row scrollbars hidden at every width (SW v72) | Built, **not committed, awaiting owner review**. No SQL. Not browser-tested (no browser on the build machine). See "P-2 Polish 2" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -157,6 +158,34 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### P-2 Polish 2 (2026-12-23, SW v72)
+No SQL. No storage key, cart shape, `configuration_key` or sync change.
+- **"Most loved" flicker.** On a visit's first home load the row was drawn
+  in the fallback order (deals, then display order) and redrawn a moment
+  later when `get_popular_items` answered. Now: script.js asks for the
+  ranking as soon as it runs on the home view (alongside the menu request,
+  not after the rows are drawn). `renderHome` leaves the static skeleton
+  row (`[data-home-skeleton]`) in the "Most loved" slot and draws the other
+  rows below it until the ranking settles (found or failed) or
+  `MOST_LOVED_WAIT_MS` (1500ms) passes (`startMostLovedWait`), then draws
+  the row once. The ranking cached for the visit (`toke_bakes_popular_v1`)
+  makes later home loads draw it at once. A ranking that arrives after the
+  1.5s cap does **not** redraw the home row (the onChange handler now only
+  redraws the results page's "Most loved" row); the next home render uses
+  it. A content-sync re-render after that could still reorder the row.
+- **Row scrollbars.** `.product-row-track` had `scrollbar-width: thin`,
+  hidden only at 769px+ once the prev/next buttons existed, so a narrow
+  desktop window (≤768px, classic scrollbars) showed a scrollbar under every
+  row. Now `scrollbar-width: none` + `::-webkit-scrollbar { display: none }`
+  on every track at every width (home rows, "You might also like", search
+  rows). Swipe, wheel/trackpad, shift+wheel, keyboard and the buttons still
+  scroll.
+- **Check before pushing** (not done here, no browser on the machine):
+  first visit in a fresh tab (sessionStorage empty) with a slow network,
+  the skeleton stays in the top slot and the row appears once; with the RPC
+  failing, the fallback row appears once; a narrow Chrome window shows no
+  row scrollbar and the rows still scroll by trackpad/shift+wheel.
 
 ### P Final polish (2026-12-23, SW v71)
 No SQL. No storage key, cart shape, `configuration_key` or sync change.
@@ -4246,7 +4275,7 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. (Since v58 they are network-first.) Currently **v67** (v63 = themed hero slides + content sync fix, v64 = bigger desktop logo, v65 = page layout pass, v66 = Visual Pass B, v67 = its follow-up; v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. (Since v58 they are network-first.) Currently **v72** (v63 = themed hero slides + content sync fix, v64 = bigger desktop logo, v65 = page layout pass, v66 = Visual Pass B, v67 = its follow-up; v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
