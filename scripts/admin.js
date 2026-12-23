@@ -1148,12 +1148,6 @@ async function getEditableItem(itemType, id) {
 async function loadAdminTabData(tabId, force = false) {
   if (!force && loadedAdminTabs.has(tabId)) return;
 
-  if (tabId === "featured") {
-    await Promise.all([renderFeaturedItems(), populateFeaturedMenuSelect()]);
-    loadedAdminTabs.add(tabId);
-    return;
-  }
-
   if (tabId === "menu") {
     await renderMenuItems();
     loadedAdminTabs.add(tabId);
@@ -1625,12 +1619,8 @@ async function refreshAdminUiFromSync(changeType = "all", payload = {}) {
     tasks.push(updateItemCounts());
     tasks.push(loadStatsPanel(true));
   } else {
-    if (normalizedType === "featured" && activeTab === "featured") {
-      tasks.push(renderFeaturedItems(true));
-    }
     if (normalizedType === "menu") {
       if (activeTab === "menu") tasks.push(renderMenuItems(true));
-      tasks.push(populateFeaturedMenuSelect(null, true));
     }
     if (normalizedType === "carousel" && activeTab === "carousel") {
       tasks.push(renderCarouselItems(true));
@@ -2827,14 +2817,8 @@ function removeItemFromUi(itemType, id) {
 
 function refreshListAfterDelete(itemType, forceRefresh = false) {
   try {
-    if (itemType === "featured") {
-      return renderFeaturedItems(forceRefresh);
-    }
     if (itemType === "menu") {
-      return Promise.all([
-        renderMenuItems(forceRefresh),
-        populateFeaturedMenuSelect(null, forceRefresh),
-      ]);
+      return renderMenuItems(forceRefresh);
     }
     if (itemType === "carousel") {
       return renderCarouselItems(forceRefresh);
@@ -2938,10 +2922,6 @@ async function deleteItemByType(id, itemType) {
   }
 }
 
-async function deleteFeaturedItem(id) {
-  return deleteItemByType(id, "featured");
-}
-
 async function deleteMenuItem(id) {
   return deleteItemByType(id, "menu");
 }
@@ -2952,15 +2932,6 @@ async function deleteCarouselItem(id) {
 }
 
 /* ================== ENHANCED SECURITY FUNCTIONS ================== */
-
-// Generate secure session token
-function generateSessionToken() {
-  const array = new Uint8Array(32);
-  crypto.getRandomValues(array);
-  return Array.from(array, (byte) => byte.toString(16).padStart(2, "0")).join(
-    "",
-  );
-}
 
 // Input sanitization
 function sanitizeInput(input) {
@@ -4633,7 +4604,6 @@ function logoutAdmin() {
   if (adminDashboard) adminDashboard.style.display = "none";
 
   // Clear forms
-  resetFeaturedForm();
   resetMenuForm();
   resetCarouselForm(); // Added
   closeMenuOptionsManager();
@@ -4802,257 +4772,6 @@ async function saveItem(itemType, formData, options = {}) {
 
 /* ================== SPECIFIC CONTENT MANAGEMENT FUNCTIONS ================== */
 
-// Featured Items Management
-async function renderFeaturedItems(forceRefresh = false) {
-  const container = document.getElementById("featured-items-list");
-  if (!container) return;
-
-  try {
-    const items = await loadDataFromSupabase(
-      API_ENDPOINTS.FEATURED,
-      null,
-      forceRefresh,
-    );
-
-    if (!items || items.length === 0) {
-      cacheItemsForType("featured", []);
-      container.innerHTML = `
-        <div class="empty-state">
-          <i class="fas fa-star"></i>
-          <p>No featured items yet. Add your first item!</p>
-        </div>
-      `;
-      return;
-    }
-
-    container.innerHTML = items
-      .map((item) => {
-        const imgSrc = resolveImageForDisplay(
-          resolveRecordImage(item),
-          ADMIN_IMAGE_PLACEHOLDERS.featured,
-        );
-        const orderValue = parseDisplayOrderValue(item.display_order, 0);
-        const badgeValue = orderValue + 1;
-        return `
-      <div class="item-card" data-id="${item.id}" data-order="${orderValue}">
-        <div class="carousel-slide-number" data-order-badge="true">${badgeValue}</div>
-        <img src="${imgSrc}" alt="${item.title}" class="item-card-img" loading="lazy" decoding="async"
-             onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.featured}';">
-        <div class="item-card-content">
-          <h3 class="item-card-title">${item.title}</h3>
-          <p class="item-card-desc">${item.description}</p>
-          <div class="item-card-actions">
-            <button class="btn-edit" onclick="editFeaturedItem('${item.id}')">
-              <i class="fas fa-edit"></i> Edit
-            </button>
-            <button class="btn-delete" onclick="deleteFeaturedItem('${item.id}')">
-              <i class="fas fa-trash"></i> Delete
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-      })
-      .join("");
-    cacheItemsForType("featured", items);
-  } catch (error) {
-    console.error(`Error rendering featured items:`, error);
-    cacheItemsForType("featured", []);
-    container.innerHTML = `
-      <div class="empty-state error">
-        <i class="fas fa-exclamation-triangle"></i>
-        <p>Failed to load featured items. Please check your connection.</p>
-      </div>
-    `;
-  }
-}
-
-async function saveFeaturedItem(e) {
-  e.preventDefault();
-  const form = e.currentTarget || document.getElementById("featured-form");
-  const submitBtn =
-    e.submitter || form?.querySelector('button[type="submit"], .btn-admin');
-
-  const titleField = document.getElementById("featured-title");
-  const descriptionField = document.getElementById("featured-description");
-  const menuItemField = document.getElementById("featured-menu-item");
-  const displayOrderField = document.getElementById("featured-display-order");
-  const activeField = document.getElementById("featured-active");
-  const startDateField = document.getElementById("featured-start-date");
-  const endDateField = document.getElementById("featured-end-date");
-  const imageField = document.getElementById("featured-image");
-  const idField = document.getElementById("featured-id");
-
-  clearFormFieldErrors(form);
-
-  const title = toSafeString(titleField?.value).trim();
-  const description = toSafeString(descriptionField?.value).trim();
-  const menuItemIdRaw = toSafeString(menuItemField?.value).trim();
-  const displayOrderInput = toSafeString(displayOrderField?.value).trim();
-  const isActive = activeField?.value === "true";
-  const startDate = toSafeString(startDateField?.value).trim();
-  const endDate = toSafeString(endDateField?.value).trim();
-  const imageFile = imageField?.files?.[0] || null;
-  const itemId = toSafeString(idField?.value).trim();
-  const isUpdate = Boolean(itemId);
-  const existingUrl = isUpdate
-    ? getExistingImageUrlForItem("featured", itemId)
-    : "";
-
-  if (!title || title.length > 100) {
-    setFieldError(titleField, "Title must be 1-100 characters.");
-    showNotification("Title must be 1-100 characters", "error");
-    return;
-  }
-
-  if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
-    setFieldError(endDateField, "End date must be after start date.");
-    showNotification("End date must be after start date", "error");
-    return;
-  }
-
-  if (!imageFile && !existingUrl) {
-    setFieldError(imageField, "Please choose an image file.");
-    showNotification("Please choose an image file", "error");
-    return;
-  }
-
-  const actionResult = await runAdminAction({
-    actionKey: isUpdate ? `featured-update-${itemId}` : "featured-create",
-    controls: [submitBtn],
-    progressTitle: isUpdate
-      ? "Updating featured item"
-      : "Creating featured item",
-    progressText: "Preparing featured data...",
-    task: async (progress) => {
-      let displayOrder;
-      if (displayOrderInput === "" && !isUpdate) {
-        displayOrder = await getNextDisplayOrder(API_ENDPOINTS.FEATURED);
-      } else {
-        displayOrder = parseInt(displayOrderInput || "0", 10);
-      }
-
-      if (!Number.isFinite(displayOrder) || displayOrder < 0) {
-        setFieldError(displayOrderField, "Display order must be 0 or higher.");
-        throw new Error("Display order must be 0 or higher");
-      }
-
-      const upload = await processImageUpload(
-        "featured",
-        imageFile,
-        existingUrl,
-      );
-
-      const formData = {
-        title,
-        description,
-        image: upload.url,
-        menu_item_id: menuItemIdRaw || null,
-        display_order: displayOrder,
-        is_active: isActive,
-        start_date: startDate || null,
-        end_date: endDate || null,
-      };
-
-      const result = await saveItem("featured", formData, { itemId });
-
-      if (!result.success) {
-        await rollbackUploadedImage(upload);
-        throw new Error(result.message || "Failed to save featured item");
-      }
-
-      const recordCandidate =
-        result.record && typeof result.record === "object"
-          ? result.record
-          : null;
-      const savedRecord = {
-        ...(recordCandidate || {}),
-        ...formData,
-        id: recordCandidate?.id || itemId || null,
-      };
-      const savedId = toSafeString(savedRecord.id).trim();
-      const normalization = await normalizeDisplayOrderConflicts(
-        "featured",
-        savedId,
-        displayOrder,
-      );
-
-      await finalizeImageReplacement(upload);
-      resetFeaturedForm();
-      await withPreservedScroll(() => renderFeaturedItems(true));
-      await updateItemCounts();
-      progress.complete("Featured item saved");
-      if (normalization.normalized) {
-        showNotification(
-          "Featured item saved and display order normalized successfully.",
-          "success",
-        );
-      } else {
-        showNotification("Featured item saved successfully!", "success");
-      }
-      dataSync.notifyDataChanged(result.operation, "featured", {
-        contentVersion: result.contentVersion,
-      });
-      return result;
-    },
-  });
-
-  if (!actionResult.ok && !actionResult.skipped) {
-    console.error("Error saving featured item:", actionResult.error);
-    showNotification(
-      actionResult.error?.message || "Failed to save featured item",
-      "error",
-    );
-  }
-}
-
-async function editFeaturedItem(id) {
-  try {
-    const item = await getEditableItem("featured", id);
-
-    if (!item) {
-      showNotification("Item not found", "error");
-      return;
-    }
-
-    await populateFeaturedMenuSelect(item.menu_item_id);
-
-    document.getElementById("featured-id").value = item.id;
-    document.getElementById("featured-title").value = item.title;
-    document.getElementById("featured-description").value = item.description;
-    document.getElementById("featured-menu-item").value =
-      item.menu_item_id || "";
-    document.getElementById("featured-display-order").value =
-      item.display_order ?? 0;
-    document.getElementById("featured-active").value = item.is_active
-      ? "true"
-      : "false";
-    document.getElementById("featured-start-date").value =
-      item.start_date || "";
-    document.getElementById("featured-end-date").value = item.end_date || "";
-    const imageField = document.getElementById("featured-image");
-    if (imageField) {
-      imageField.required = false;
-    }
-    cacheTempImageForItem(item.id, resolveRecordImage(item));
-
-    const preview = document.getElementById("featured-image-preview");
-    preview.innerHTML = `<img src="${resolveImageForDisplay(resolveRecordImage(item), ADMIN_IMAGE_PLACEHOLDERS.featured)}" alt="Current image" style="max-height: 150px; border-radius: 8px;" decoding="async"
-      onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.featured}';">`;
-
-    document.getElementById("featured-form-container").style.display = "block";
-    isEditing = true;
-    currentEditId = id;
-
-    document
-      .getElementById("featured-form-container")
-      .scrollIntoView({ behavior: "smooth" });
-  } catch (error) {
-    console.error("Error loading featured item for edit:", error);
-    showNotification("Failed to load item for editing", "error");
-  }
-}
-
 // Menu Items Management - FIXED: Price removed from visible display
 async function renderMenuItems(forceRefresh = false) {
   const container = document.getElementById("menu-items-list");
@@ -5108,36 +4827,6 @@ async function renderMenuItems(forceRefresh = false) {
         <p>Failed to load products. Please check your connection.</p>
       </div>
     `;
-  }
-}
-
-async function populateFeaturedMenuSelect(
-  selectedId = null,
-  forceRefresh = false,
-) {
-  const select = document.getElementById("featured-menu-item");
-  if (!select) return;
-
-  try {
-    const items = await loadDataFromSupabase(
-      API_ENDPOINTS.MENU,
-      null,
-      forceRefresh,
-    );
-    const currentValue = selectedId ?? select.value;
-
-    select.innerHTML = `<option value="">None</option>${items
-      .map(
-        (item) =>
-          `<option value="${item.id}">${escapeHtml(item.title)}</option>`,
-      )
-      .join("")}`;
-
-    if (currentValue) {
-      select.value = String(currentValue);
-    }
-  } catch (error) {
-    console.error("Failed to populate menu selector:", error);
   }
 }
 
@@ -5479,10 +5168,7 @@ async function saveMenuItem(e) {
       if (normalization.normalized || !updatedInPlace) {
         await withPreservedScroll(() => renderMenuItems(true));
       }
-      await Promise.all([
-        populateFeaturedMenuSelect(null, true),
-        updateItemCounts(),
-      ]);
+      await updateItemCounts();
       progress.complete("Product saved");
       if (!isUpdate && !upload) {
         showNotification(
@@ -6901,11 +6587,9 @@ async function importData(file) {
         );
 
         await Promise.all([
-          renderFeaturedItems(true),
           renderMenuItems(true),
           renderCarouselItems(true),
         ]);
-        await populateFeaturedMenuSelect(null, true);
         await updateItemCounts();
 
         dataSync.notifyDataChanged("import", "all", { contentVersion });
@@ -6985,25 +6669,6 @@ function revealAdminForm(containerId, firstFieldId) {
       reduceMotion ? 50 : 900,
     );
   });
-}
-
-// The Featured tab was removed in the admin round ("Most loved" is now
-// ranked automatically on the storefront). Kept null-safe so old call
-// sites are harmless while featured_items stays in the database.
-function resetFeaturedForm() {
-  const form = document.getElementById("featured-form");
-  if (!form) return;
-  form.reset();
-  const idField = document.getElementById("featured-id");
-  if (idField) idField.value = "";
-  const imageField = document.getElementById("featured-image");
-  if (imageField) imageField.required = true;
-  const preview = document.getElementById("featured-image-preview");
-  if (preview) preview.innerHTML = "";
-  const container = document.getElementById("featured-form-container");
-  if (container) container.style.display = "none";
-  isEditing = false;
-  currentEditId = null;
 }
 
 function resetMenuForm() {
@@ -7296,8 +6961,7 @@ function setupEventListeners() {
         await loadAdminTabData(tabId);
       }
 
-      // Reset any open forms - ADDED CAROUSEL
-      resetFeaturedForm();
+      // Reset any open forms
       resetMenuForm();
       resetCarouselForm();
       closeMenuOptionsManager();
@@ -7374,7 +7038,6 @@ function setupEventListeners() {
         clearDataCache();
         markPublicContentCacheDirty();
         await Promise.all([
-          renderFeaturedItems(true),
           renderMenuItems(true),
           renderCarouselItems(true),
           updateItemCounts(),
@@ -7480,7 +7143,6 @@ function setupEventListeners() {
   }
 
   // Form submissions - ADDED CAROUSEL
-  const featuredForm = document.getElementById("featured-form");
   const menuForm = document.getElementById("menu-form");
   const carouselForm = document.getElementById("carousel-form"); // Added
   const optionGroupForm = document.getElementById("option-group-form");
@@ -7491,9 +7153,6 @@ function setupEventListeners() {
   const optionGroupsList = document.getElementById("option-groups-list");
   const optionModal = document.getElementById("menu-options-modal");
 
-  if (featuredForm) {
-    featuredForm.addEventListener("submit", saveFeaturedItem);
-  }
   if (menuForm) {
     menuForm.addEventListener("submit", saveMenuItem);
     document
@@ -7613,23 +7272,8 @@ function setupEventListeners() {
   }
 
   // Add buttons - ADDED CAROUSEL
-  const addFeaturedBtn = document.getElementById("add-featured-btn");
   const addMenuBtn = document.getElementById("add-menu-btn");
   const addCarouselBtn = document.getElementById("add-carousel-btn"); // Added
-
-  if (addFeaturedBtn) {
-    addFeaturedBtn.addEventListener("click", () => {
-      resetFeaturedForm();
-      document.getElementById("featured-form-container").style.display =
-        "block";
-      document
-        .getElementById("featured-form-container")
-        .scrollIntoView({ behavior: "smooth" });
-      Promise.resolve(
-        prefillNextDisplayOrder("featured", "featured-display-order"),
-      ).catch(() => {});
-    });
-  }
 
   if (addMenuBtn) {
     addMenuBtn.addEventListener("click", () => {
@@ -7653,13 +7297,9 @@ function setupEventListeners() {
   }
 
   // Cancel buttons - ADDED CAROUSEL
-  const cancelFeatured = document.getElementById("cancel-featured");
   const cancelMenu = document.getElementById("cancel-menu");
   const cancelCarousel = document.getElementById("cancel-carousel"); // Added
 
-  if (cancelFeatured) {
-    cancelFeatured.addEventListener("click", resetFeaturedForm);
-  }
   if (cancelMenu) {
     cancelMenu.addEventListener("click", resetMenuForm);
   }
@@ -7668,7 +7308,6 @@ function setupEventListeners() {
     cancelCarousel.addEventListener("click", resetCarouselForm);
   }
 
-  attachImagePreviewHandler("featured-image", "featured-image-preview");
   attachImagePreviewHandler("menu-image", "menu-image-preview");
   attachImagePreviewHandler("carousel-image", "carousel-image-preview");
 
@@ -7782,11 +7421,9 @@ function setupEventListeners() {
             );
 
             await Promise.all([
-              renderFeaturedItems(true),
               renderMenuItems(true),
               renderCarouselItems(true),
             ]);
-            await populateFeaturedMenuSelect(null, true);
             await updateItemCounts();
 
             dataSync.notifyDataChanged("reset", "all", {
@@ -7863,8 +7500,6 @@ window.AdminSession = {
   secureRequest,
 };
 
-window.editFeaturedItem = editFeaturedItem;
-window.deleteFeaturedItem = deleteFeaturedItem;
 window.editMenuItem = editMenuItem;
 window.deleteMenuItem = deleteMenuItem;
 window.openMenuOptionsManager = openMenuOptionsManager;

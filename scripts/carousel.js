@@ -196,7 +196,9 @@ const getCarouselArtMobileSrc = (src) =>
 const resolveCarouselSlideImage = (value) =>
   normalizeCarouselAsset(value) || CAROUSEL_PLACEHOLDER_IMAGE;
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = CAROUSEL_FETCH_TIMEOUT_MS) {
+// Its own name: carousel.js and script.js share one global scope, and a
+// second top-level fetchWithTimeout silently replaced this one (C-1).
+async function carouselFetchWithTimeout(url, options = {}, timeoutMs = CAROUSEL_FETCH_TIMEOUT_MS) {
   if (typeof AbortController === "undefined") {
     return fetch(url, options);
   }
@@ -825,7 +827,7 @@ class HeroCarousel {
 
       const doFetch = async (simpleOrder = false) => {
         const requestUrl = buildUrl(simpleOrder);
-        const response = await fetchWithTimeout(
+        const response = await carouselFetchWithTimeout(
           requestUrl,
           {
             cache: "no-store",

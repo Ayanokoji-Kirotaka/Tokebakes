@@ -295,10 +295,6 @@ class WebsiteAutoUpdater {
   }
 }
 
-// ================== DATA SOURCE CONFIGURATION ==================
-
-const useSupabase = true; // Always use Supabase
-
 // Debug logger (disabled for production)
 const DEBUG = false;
 const debugLog = (...args) => {
@@ -371,10 +367,6 @@ function getRuntimePerfProfile(force = false) {
     tbRuntimePerfProfile = computeRuntimePerfProfile();
   }
   return tbRuntimePerfProfile;
-}
-
-function shouldUseConservativePerfMode(profile = getRuntimePerfProfile()) {
-  return Boolean(profile?.conservativeMode);
 }
 
 function getAdaptiveFetchTimeoutMs(baseMs = SUPABASE_FETCH_TIMEOUT_MS) {
@@ -695,12 +687,9 @@ function buildItemsRenderSignature(items = []) {
       const active = parseBoolean(item?.is_active ?? item?.is_available, true)
         ? 1
         : 0;
-      const linked = normalizeItemId(item?.linked_menu_item_id);
-      // A featured card shows its linked menu item's discount and lead time,
-      // which can change without the featured row's updated_at changing.
       const was = normalizeOriginalPrice(item?.original_price) ?? "";
       const lead = normalizeLeadTimeDays(item?.lead_time_days) ?? "";
-      return `${id}|${updated}|${image}|${title}|${price}|${active}|${linked}|${was}|${lead}`;
+      return `${id}|${updated}|${image}|${title}|${price}|${active}|${was}|${lead}`;
     })
     .join("||");
 }
@@ -754,8 +743,6 @@ function normalizeAssetPath(value) {
 }
 
 const PUBLIC_IMAGE_PLACEHOLDERS = {
-  featured:
-    "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkZlYXR1cmVkPC90ZXh0Pjwvc3ZnPg==",
   menu: "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPk1lbnUgSXRlbTwvdGV4dD48L3N2Zz4=",
 };
 
@@ -2252,7 +2239,6 @@ function readFeaturedMenuIds() {
 
 const PRODUCT_CARD_MODIFIERS = {
   menu: "product-card--menu",
-  featured: "product-card--featured",
 };
 
 // "birthday-cakes" -> "Birthday Cakes". The storefront chips use it too.
@@ -2269,12 +2255,10 @@ function formatCategoryLabel(raw) {
 // One card for every list (Visual Pass B, refined 2026-12-23): one tile
 // with the square photo inset (discount chip top-left), then name,
 // category, and a bottom row of price (left) and add button (right). No description, no lead time (both are on the
-// product page). What varies by context:
-//   menu      price; the card opens the product page
-//   featured  price + link only when linked to a menu item; otherwise
-//             view-only with a round WhatsApp "ask" button
-// A discount (original_price above price, Phase 8a) draws now + struck was
-// + the chip in either context.
+// product page). The card opens the product page. "menu" is the only
+// context (the featured context went with the featured row, C-1). A
+// discount (original_price above price, Phase 8a) draws now + struck was
+// + the chip.
 function renderProductCard(
   item,
   context = "menu",
@@ -2284,29 +2268,17 @@ function renderProductCard(
   const contextKey = PRODUCT_CARD_MODIFIERS[toSafeString(context).toLowerCase()]
     ? toSafeString(context).toLowerCase()
     : "menu";
-  const isMenuCard = contextKey === "menu";
-  const linkedMenuId =
-    contextKey === "featured" ? item?.linked_menu_item_id : item?.id;
-  const href = getProductPageHref(linkedMenuId);
-  const showPricing =
-    contextKey !== "featured" || Boolean(normalizeItemId(linkedMenuId));
-  // Quick add (Phase 7): any card that stands for a menu item, unless that
-  // item is known to need options (then the card goes to the product page).
-  const quickAddId = showPricing ? normalizeItemId(linkedMenuId) : "";
+  const href = getProductPageHref(item?.id);
+  // Quick add (Phase 7): unless the item is known to need options (then the
+  // card goes to the product page).
+  const quickAddId = normalizeItemId(item?.id);
   const showQuickAdd = Boolean(quickAddId) && !menuItemNeedsOptions(quickAddId);
-  // A featured card with no menu item behind it: a WhatsApp enquiry instead,
-  // so every featured card ends in an action.
-  const showAskLink = contextKey === "featured" && !showPricing;
-  const showActionCta = showQuickAdd || showAskLink;
   const imageHints = getAdaptiveImageHints(index, { belowFold });
-  const placeholder =
-    PUBLIC_IMAGE_PLACEHOLDERS[contextKey] || PUBLIC_IMAGE_PLACEHOLDERS.menu;
-  const discount = showPricing
-    ? getComputedDiscount(item?.original_price, item?.price)
-    : null;
+  const placeholder = PUBLIC_IMAGE_PLACEHOLDERS.menu;
+  const discount = getComputedDiscount(item?.original_price, item?.price);
   const titleText = toSafeString(item?.title, "Product");
   const descriptionText = toSafeString(item?.description, "");
-  const categoryText = showPricing ? formatCategoryLabel(item?.category) : "";
+  const categoryText = formatCategoryLabel(item?.category);
   const priceValue = Math.max(0, toMoney(item?.price, 0));
   const itemId = normalizeItemId(item?.id);
   const width = Number(item?.width) > 0 ? Number(item.width) : 800;
@@ -2321,11 +2293,11 @@ function renderProductCard(
   // Read by getMenuItemFromElement (configurator fallback); not displayed.
   card.dataset.description = descriptionText;
   card.dataset.price = String(priceValue);
-  card.dataset.hasCta = showActionCta ? "true" : "false";
-  card.dataset.hasPricing = showPricing ? "true" : "false";
+  card.dataset.hasCta = showQuickAdd ? "true" : "false";
+  card.dataset.hasPricing = "true";
   if (href) card.dataset.href = href;
 
-  if (isMenuCard && !href) {
+  if (!href) {
     // Whole card opens the configurator modal (initMenuInteractions).
     card.dataset.menuItem = "true";
     card.setAttribute("role", "button");
@@ -2404,7 +2376,7 @@ function renderProductCard(
   // open the page).
   const foot = document.createElement("div");
   foot.className = "product-card-foot";
-  if (showPricing && priceValue > 0) {
+  if (priceValue > 0) {
     const pricing = document.createElement("p");
     pricing.className = "product-card-price";
     const now = document.createElement("span");
@@ -2433,15 +2405,6 @@ function renderProductCard(
     add.setAttribute("aria-label", `Add ${titleText} to cart`);
     add.appendChild(cartPlusIcon());
     foot.appendChild(add);
-  } else if (showAskLink) {
-    const ask = document.createElement("a");
-    ask.className = "product-card-add product-card-add--ask";
-    ask.href = `https://wa.me/${BUSINESS_PHONE_WAME}?text=${encodeURIComponent(
-      `Hi Toke Bakes, I'd like to ask about "${titleText}".`,
-    )}`;
-    ask.setAttribute("aria-label", `Ask about ${titleText} on WhatsApp`);
-    ask.appendChild(tbIcon("whatsapp"));
-    foot.appendChild(ask);
   }
   if (foot.childElementCount) body.appendChild(foot);
 
@@ -6216,9 +6179,7 @@ const CART_KEY = "toke_bakes_cart_v1";
 const THEME_KEY = "toke_bakes_theme";
 
 /* Business info */
-const BUSINESS_PHONE_E164 = "+234 706 346 6822";
 const BUSINESS_PHONE_WAME = "2347063466822";
-const BUSINESS_EMAIL = "tokebakes@gmail.com";
 const ORDER_PREFILL_CACHE_LIMIT = 24;
 const orderPrefillCache = new Map();
 const orderSummaryState = {
@@ -8209,14 +8170,6 @@ function updateLiveOrderSummaryState(cartItems = []) {
   return prepared;
 }
 
-function primeOrderPayloadFromCart(cartItems = []) {
-  const prepared = updateLiveOrderSummaryState(cartItems);
-  if (!prepared) {
-    return null;
-  }
-  return buildOrderDataFromCart(cartItems);
-}
-
 function initOrderFunctionality() {
   // Rebind safely to avoid duplicate handlers after SPA navigation
   if (window.orderFunctionalityHandler) {
@@ -8349,19 +8302,6 @@ function buildPreparedOrderPayload(orderData) {
     "Please confirm availability and payment method.",
   ];
   const subjectRaw = toSafeString(orderData?.subject, "Order from website");
-  const gmailLines = [
-    "Hello Toke Bakes,",
-    "",
-    "I would like to place the following order:",
-    "",
-    ...orderLines,
-    "",
-    `Order total: ₦${formatPrice(orderTotal)}`,
-    "",
-    ...commonContactLines,
-    "",
-    "Thank you!",
-  ];
   const waLines = [
     "Hello Toke Bakes,",
     "",
@@ -8374,10 +8314,7 @@ function buildPreparedOrderPayload(orderData) {
   ];
 
   const defaultTemplate = buildDefaultOrderPrefillTemplate();
-  const gmailBody =
-    encodeURIComponent(gmailLines.join("\n")) || defaultTemplate;
   const waBody = encodeURIComponent(waLines.join("\n")) || defaultTemplate;
-  const subject = encodeURIComponent(subjectRaw || "Order from website");
 
   return {
     type: toSafeString(orderData?.type, "cart"),
@@ -8791,47 +8728,24 @@ function ensureHomeEnhancementStyles() {
   const style = document.createElement("style");
   style.id = "home-enhancement-styles";
   style.textContent = `
-    .featured-card,
-    .menu-item,
-    .cms-menu-item,
-    .product-card,
-    .item-card {
+    .product-card {
       height: 100%;
     }
     #menu-container .product-card {
       content-visibility: auto;
       contain-intrinsic-size: auto 330px;
     }
-    .menu-item h3,
-    .cms-menu-item h3,
     .product-card-title,
-    .item-card-title,
-    .product-card-desc,
     .product-card-was,
     .product-card-now,
-    .product-card-current,
-    .menu-item p,
-    .cms-menu-item p,
-    .item-card-desc {
+    .product-card-current {
       overflow-wrap: anywhere;
       word-break: break-word;
     }
     @media (max-width: 768px) {
-      .product-card-title,
-      .menu-item h3,
-      .cms-menu-item h3,
-      .item-card-title {
+      .product-card-title {
         display: -webkit-box !important;
         -webkit-line-clamp: 2 !important;
-        -webkit-box-orient: vertical !important;
-        overflow: hidden !important;
-      }
-      .product-card-desc,
-      .menu-item p,
-      .cms-menu-item p,
-      .item-card-desc {
-        display: -webkit-box !important;
-        -webkit-line-clamp: 3 !important;
         -webkit-box-orient: vertical !important;
         overflow: hidden !important;
       }
