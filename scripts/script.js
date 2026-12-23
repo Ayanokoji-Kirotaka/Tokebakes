@@ -1068,13 +1068,6 @@ function normalizeMenuItem(rawItem = {}, index = 0) {
       rawItem.original_price ?? rawItem.old_price ?? rawItem.previous_price,
     ),
     lead_time_days: normalizeLeadTimeDays(rawItem.lead_time_days),
-    // "Most loved" (admin round, 2026-12-23). null = the column isn't there
-    // yet (migration not run), so the featured row falls back to the old
-    // featured_items table. The column itself defaults to false, never null.
-    is_featured:
-      rawItem.is_featured === undefined || rawItem.is_featured === null
-        ? null
-        : parseBoolean(rawItem.is_featured, false),
     image: resolveImageForDisplay(
       rawItem.image || rawItem.image_url || rawItem.src,
       PUBLIC_IMAGE_PLACEHOLDERS.menu,
@@ -1364,29 +1357,6 @@ function buildFeaturedQuery() {
   return `?select=*&order=display_order.asc,created_at.desc`;
 }
 
-// The featured row from menu_items.is_featured ("Most loved", admin round
-// 2026-12-23): featured-shaped rows pointing at each ticked, available menu
-// item, in the menu's own order. They go through the same path as the old
-// featured_items rows (resolveFeaturedMenuLinks, the featured cache key,
-// readFeaturedMenuIds). Returns null when the menu rows carry no is_featured
-// (migration not run yet): the caller then reads featured_items as before.
-function featuredRowsFromMenu(menuItems) {
-  const list = normalizeMenuItems(menuItems);
-  if (!list.some((item) => item.is_featured !== null)) return null;
-  return list
-    .filter((item) => item.is_featured === true && isMenuItemAvailable(item))
-    .map((item, index) => ({
-      id: `menu-${normalizeItemId(item.id)}`,
-      title: item.title,
-      description: item.description,
-      image: item.image,
-      menu_item_id: normalizeItemId(item.id),
-      is_active: true,
-      display_order: index,
-      created_at: item.created_at,
-    }));
-}
-
 function buildMenuQuery() {
   return `?select=*&order=display_order.asc,created_at.desc`;
 }
@@ -1516,6 +1486,8 @@ async function getMenuItems(forceRefresh = false) {
 
     cachedMenuItems = freshItems;
     cacheTimestamp = now;
+    // The header category links come from the menu (TBHeaderNav).
+    if (window.TBHeaderNav) setTimeout(() => window.TBHeaderNav.refresh(), 0);
     return cachedMenuItems;
   } catch (error) {
     debugWarn("Menu fetch failed; using cached data if available:", error);
@@ -1922,29 +1894,17 @@ async function loadFeaturedItems(forceReload = false, silentRefresh = false) {
   // to show. A heading plus skeletons that then vanish reads as broken.
 
   try {
-    // The row comes from menu_items.is_featured ("Most loved"). Until the
-    // migration adds that column, it falls back to the featured_items table
-    // (fetched alongside, as before; a failed menu fetch then still shows
-    // the cards, without prices).
-    const menuResult = await getMenuItems(forceReload).then(
-      (value) => ({ status: "fulfilled", value }),
-      (reason) => ({ status: "rejected", reason }),
-    );
-    const menuRows =
-      menuResult.status === "fulfilled"
-        ? featuredRowsFromMenu(menuResult.value)
-        : null;
-    let freshItems;
-    if (menuRows) {
-      freshItems = normalizeFeaturedItems(menuRows);
-    } else {
-      const featuredRows = await loadFromSupabase(
-        API_ENDPOINTS.FEATURED,
-        buildFeaturedQuery(),
-        { forceRefresh: forceReload },
-      );
-      freshItems = normalizeFeaturedItems(featuredRows);
-    }
+    // Featured cards take their price (and later their product link) from the
+    // linked menu item, so fetch the menu in parallel. A failed menu fetch must
+    // not block featured cards: they just render without a price.
+    const [featuredResult, menuResult] = await Promise.allSettled([
+      loadFromSupabase(API_ENDPOINTS.FEATURED, buildFeaturedQuery(), {
+        forceRefresh: forceReload,
+      }),
+      getMenuItems(forceReload),
+    ]);
+    if (featuredResult.status === "rejected") throw featuredResult.reason;
+    const freshItems = normalizeFeaturedItems(featuredResult.value);
     const menuItems =
       menuResult.status === "fulfilled" ? menuResult.value : undefined;
     if (menuItems) {
@@ -2468,21 +2428,12 @@ function readMenuItemsSnapshot() {
   return [];
 }
 
-// Menu item ids the featured row points at, from the featured cache (no
-// request). Used to put featured items first in suggestions and fallbacks.
+// "Most loved" menu item ids (home layout round): the visit's ranking from
+// get_popular_items (TBPopular), no request. Used to put the most loved
+// products first in suggestions and fallbacks. (Was the featured_items
+// cache; the featured row is gone.)
 function readFeaturedMenuIds() {
-  try {
-    const parsed = JSON.parse(
-      localStorage.getItem(`${API_ENDPOINTS.FEATURED}_data`) || "null",
-    );
-    if (!parsed || !Array.isArray(parsed.data)) return [];
-    return normalizeFeaturedItems(parsed.data)
-      .filter(isFeaturedActive)
-      .map((item) => normalizeItemId(item.menu_item_id))
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
+  return window.TBPopular ? window.TBPopular.getIds() : [];
 }
 
 // Featured rows have no price of their own: take price and product link from
@@ -2733,7 +2684,7 @@ function renderProductCards(container, items, context, options = {}) {
 // One horizontal row of shared cards: the product page's related/suggested
 // items (the storefront's Specials row was removed in Phase 8b). A row is
 // merchandising: with no items it hides, with no message.
-function createProductRow({ title, className } = {}) {
+function createProductRow({ title, className, seeAll } = {}) {
   const section = document.createElement("section");
   section.className = `product-row${className ? ` ${className}` : ""}`;
   section.hidden = true;
@@ -2743,6 +2694,18 @@ function createProductRow({ title, className } = {}) {
   heading.className = "product-row-title";
   heading.textContent = toSafeString(title, "");
   head.appendChild(heading);
+  // "See all" on the right; its accessible name says what ("See all cakes").
+  if (seeAll && seeAll.href) {
+    const more = document.createElement("a");
+    more.className = "product-row-more";
+    more.href = seeAll.href;
+    more.append("See all");
+    const what = document.createElement("span");
+    what.className = "storefront-sr-only";
+    what.textContent = ` ${toSafeString(seeAll.label, "").toLocaleLowerCase()}`;
+    more.appendChild(what);
+    head.appendChild(more);
+  }
   section.appendChild(head);
   const track = document.createElement("div");
   track.className = "product-row-track";
@@ -2798,7 +2761,9 @@ function enhanceProductRow(section) {
   const heading = toSafeString(
     head.querySelector(".product-row-title")?.textContent,
     "products",
-  ).trim();
+  )
+    .trim()
+    .toLocaleLowerCase();
   const nav = document.createElement("div");
   nav.className = "product-row-nav";
   nav.hidden = true;
@@ -2809,7 +2774,7 @@ function enhanceProductRow(section) {
     button.setAttribute("aria-controls", track.id);
     button.setAttribute(
       "aria-label",
-      `${direction === "prev" ? "Previous" : "Next"} ${heading}`,
+      `Scroll ${heading} ${direction === "prev" ? "left" : "right"}`,
     );
     button.appendChild(tbIcon("chevron"));
     button.addEventListener("click", () => {
@@ -2902,6 +2867,184 @@ function renderMenuItems(container, items) {
   warmImagesFromItems(safeItems, 14);
 }
 
+// ================== MOST LOVED RANKING (home layout round) ==================
+// public.get_popular_items() (supabase-popular-items.sql) ranks available
+// products by order_now x3 + add_to_cart x1 over 30 days and returns ids and
+// scores only. Fetched at most once per visit and kept in sessionStorage
+// (toke_bakes_popular_v1). Until it exists, or when it fails, getIds() is
+// empty and the "Most loved" row falls back to deals, then display order.
+window.TBPopular = (function createPopular() {
+  const CACHE_KEY = "toke_bakes_popular_v1";
+  const ENDPOINT = "/rest/v1/rpc/get_popular_items";
+  const LIMIT = 8;
+  let ids = null; // null until known for this visit
+  let pending = null;
+  let failed = false; // no retry after a failure until the next full load
+  const listeners = new Set();
+
+  function readCache() {
+    try {
+      const parsed = JSON.parse(sessionStorage.getItem(CACHE_KEY) || "null");
+      if (!parsed || !Array.isArray(parsed.ids)) return null;
+      return parsed.ids.map(normalizeItemId).filter(Boolean).slice(0, LIMIT);
+    } catch {
+      return null;
+    }
+  }
+
+  function getIds() {
+    if (ids === null) ids = readCache();
+    return ids || [];
+  }
+
+  function isSettled() {
+    getIds();
+    return ids !== null || failed;
+  }
+
+  async function fetchRanking() {
+    const config = window.SUPABASE_CONFIG;
+    if (!config?.URL || !config?.ANON_KEY) return null;
+    const response = await fetch(`${config.URL}${ENDPOINT}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: config.ANON_KEY,
+        Authorization: `Bearer ${config.ANON_KEY}`,
+      },
+      body: "{}",
+    });
+    if (!response.ok) return null; // e.g. the SQL hasn't run yet (404)
+    const rows = await response.json();
+    if (!Array.isArray(rows)) return null;
+    return rows
+      .map((row) => normalizeItemId(row?.item_id))
+      .filter(Boolean)
+      .slice(0, LIMIT);
+  }
+
+  function load() {
+    if (isSettled()) return Promise.resolve(getIds());
+    if (pending) return pending;
+    pending = fetchRanking()
+      .then((list) => {
+        if (!list) {
+          failed = true;
+          return [];
+        }
+        ids = list;
+        try {
+          sessionStorage.setItem(
+            CACHE_KEY,
+            JSON.stringify({ ids: list, at: Date.now() }),
+          );
+        } catch {}
+        listeners.forEach((fn) => {
+          try {
+            fn(list);
+          } catch {}
+        });
+        return list;
+      })
+      .catch(() => {
+        failed = true;
+        return [];
+      })
+      .finally(() => {
+        pending = null;
+      });
+    return pending;
+  }
+
+  function onChange(fn) {
+    if (typeof fn === "function") listeners.add(fn);
+  }
+
+  return { getIds, load, onChange, isSettled };
+})();
+
+// ================== SHOP VIEW (home layout round) ==================
+// index.html is two views of the shop. "home": the hero, then the home rows.
+// "list": a category (?category=), the deals (?view=specials), all products
+// (?view=all) or a search (?q=), with a heading, a count and the full grid,
+// no hero, so the header is the solid band. html[data-shop-view] drives the
+// CSS; the inline script in index.html's <head> sets it before first paint
+// with the same rule as shopViewForUrl (keep them in step).
+function shopViewForUrl(href) {
+  let params;
+  try {
+    params = new URL(href, window.location.href).searchParams;
+  } catch {
+    return "home";
+  }
+  const view = toSafeString(params.get("view")).trim().toLowerCase();
+  const isList =
+    toSafeString(params.get("q")).trim() !== "" ||
+    toSafeString(params.get("category")).trim() !== "" ||
+    view === "specials" ||
+    view === "all";
+  return isList ? "list" : "home";
+}
+
+// Returns true when the view changed. Pages without the shop sections drop
+// the attribute and keep their own header state.
+function setShopViewAttributes(view) {
+  const root = document.documentElement;
+  if (!document.querySelector("[data-home-rows]")) {
+    root.removeAttribute("data-shop-view");
+    return false;
+  }
+  const next = view === "list" ? "list" : "home";
+  const previous = root.getAttribute("data-shop-view");
+  root.setAttribute("data-shop-view", next);
+  root.setAttribute("data-page-header", next === "list" ? "band" : "hero");
+  if (previous !== next) {
+    window.TBHomeHeader?.refresh();
+    return true;
+  }
+  return false;
+}
+
+// SPA navigation into index.html: set the view in the same step as the swap
+// (spa-manager dispatches spa:swapped right after replacing #main-content),
+// so a category page never flashes the hero header.
+window.addEventListener("spa:swapped", (event) => {
+  setShopViewAttributes(
+    shopViewForUrl(event.detail?.url || window.location.href),
+  );
+});
+
+// Scroll the page (it scrolls inside <body>) instantly to y.
+function setPageScrollInstant(y) {
+  if (typeof SPAManager !== "undefined" && SPAManager.restorePageScroll) {
+    SPAManager.restorePageScroll(y);
+    return;
+  }
+  [document.documentElement, document.body].forEach((el) => {
+    if (el) el.scrollTop = y;
+  });
+}
+
+function getPageScrollTop() {
+  return Math.max(
+    document.body ? document.body.scrollTop : 0,
+    document.documentElement.scrollTop || 0,
+    window.scrollY || 0,
+  );
+}
+
+// Back returns to where you were: the scroll position is kept in the
+// history entry being left (history.state.tbScroll).
+function rememberPageScroll() {
+  try {
+    const state =
+      window.history.state && typeof window.history.state === "object"
+        ? window.history.state
+        : {};
+    window.history.replaceState({ ...state, tbScroll: getPageScrollTop() }, "");
+  } catch {}
+}
+
 // ================== STOREFRONT CATALOGUE ==================
 // Category chips, search box and "Show more" for the catalogue grid on
 // index.html (#menu-container[data-catalogue]). Everything filters the menu
@@ -2915,6 +3058,10 @@ window.TBStorefront = (function createStorefront() {
   // The Deals view keeps the old URL value (?view=specials), so specials.html,
   // the hero button and links shared before Phase 8b still land on it.
   const VIEW_SPECIALS = "specials";
+  // All products (?view=all): the full grid, from "Browse all products".
+  const VIEW_ALL = "all";
+  // Home rows show up to this many cards each.
+  const HOME_ROW_LIMIT = 8;
   // Search rules (REFACTOR_PLAN "Search: matching"): every token must match;
   // word-prefix at any length, mid-word substring only from 4 characters.
   const SUBSTRING_MIN_LENGTH = 4;
@@ -2939,11 +3086,14 @@ window.TBStorefront = (function createStorefront() {
     cards: new Map(), // card key -> card element, for the current data
     loggedNoResults: new Set(), // queries already logged in this page view
     // "Deals" view (?view=specials): the discounted menu items (Phase 8b).
-    view: "", // "" (the menu) or VIEW_SPECIALS
+    view: "", // "" (home or a category), VIEW_SPECIALS or VIEW_ALL
     revealPending: false, // fresh ?view=specials view: show the grid once
   };
   let urlTimer = null;
   let noResultsTimer = null;
+  // index.html's own <title>, for the home view; list views use their
+  // heading ("Cakes | Toke Bakes").
+  let homeTitle = "";
   let noResultsPath = "";
 
   // Lowercase and strip accents, so "creme" finds "Crème".
@@ -3300,8 +3450,137 @@ window.TBStorefront = (function createStorefront() {
     syncChipEdges(section.querySelector("[data-storefront-chips]"));
     // The section heading follows the view.
     const heading = section.querySelector("#catalogue-heading");
-    if (heading) heading.textContent = isDealsView() ? "Deals" : "Shop all";
+    if (heading) heading.textContent = getListHeading();
   }
+
+  // ---------- Views: home rows or the list ----------
+  function getShopView() {
+    return state.query.trim() || state.category !== ALL || state.view
+      ? "list"
+      : "home";
+  }
+
+  function getListHeading() {
+    if (isDealsView()) return "Deals";
+    if (state.category !== ALL) {
+      const category = state.categories.find(({ key }) => key === state.category);
+      if (category) return category.label;
+    }
+    if (state.query.trim() && state.view !== VIEW_ALL) return "Search results";
+    return "All products";
+  }
+
+  function getHomeRoot() {
+    return document.querySelector("[data-home-rows]");
+  }
+
+  // Up to 8: the visit's ranking (get_popular_items), then products on sale,
+  // then the owner's display order. No duplicates, available products only
+  // (the entries are the available menu).
+  function getMostLovedEntries() {
+    const byId = new Map();
+    state.entries.forEach((entry) => {
+      const id = normalizeItemId(entry.item.id);
+      if (id && !byId.has(id)) byId.set(id, entry);
+    });
+    const picked = [];
+    const seen = new Set();
+    const add = (entry) => {
+      if (!entry || picked.length >= HOME_ROW_LIMIT) return;
+      const key = normalizeItemId(entry.item.id) || entry;
+      if (seen.has(key)) return;
+      seen.add(key);
+      picked.push(entry);
+    };
+    window.TBPopular.getIds().forEach((id) => add(byId.get(id)));
+    state.entries.filter(isDealEntry).forEach(add);
+    state.entries.forEach(add);
+    return picked;
+  }
+
+  // Home: "Most loved", one row per category (biggest first, as the header
+  // links), then Deals when anything is on sale, then "Browse all products".
+  // Rows are keyed and reused, so a content-sync refresh doesn't rebuild
+  // what hasn't changed (fillProductRow skips identical rows).
+  function renderHome() {
+    const root = getHomeRoot();
+    const list = root?.querySelector("[data-home-rows-list]");
+    if (!root || !list) return;
+    root.querySelector("[data-home-skeleton]")?.remove();
+    root.removeAttribute("data-home-state");
+    const specs = [
+      { key: "most-loved", title: "Most loved", entries: getMostLovedEntries() },
+    ];
+    state.categories.forEach(({ key, label }) => {
+      specs.push({
+        key: `category:${key}`,
+        title: label,
+        entries: state.entries
+          .filter((entry) => entry.categoryKey === key)
+          .slice(0, HOME_ROW_LIMIT),
+        seeAll: { href: `index.html?category=${encodeURIComponent(key)}`, label },
+      });
+    });
+    if (hasDeals()) {
+      specs.push({
+        key: "deals",
+        title: "Deals",
+        entries: state.entries.filter(isDealEntry).slice(0, HOME_ROW_LIMIT),
+        seeAll: { href: "index.html?view=specials", label: "deals" },
+      });
+    }
+    const existing = new Map();
+    Array.from(list.children).forEach((node) => {
+      if (node.dataset.homeRow) existing.set(node.dataset.homeRow, node);
+    });
+    const wanted = [];
+    specs.forEach((spec) => {
+      if (spec.entries.length === 0) return;
+      let section = existing.get(spec.key);
+      const title = section?.querySelector(".product-row-title")?.textContent;
+      if (section && title !== spec.title) {
+        section.remove();
+        existing.delete(spec.key);
+        section = null;
+      }
+      if (!section) {
+        section = createProductRow({
+          title: spec.title,
+          className: "home-row",
+          seeAll: spec.seeAll,
+        });
+        section.dataset.homeRow = spec.key;
+      }
+      fillProductRow(
+        section,
+        spec.entries.map((entry) => entry.item),
+        "menu",
+      );
+      wanted.push(section);
+    });
+    const wantedSet = new Set(wanted);
+    existing.forEach((node) => {
+      if (!wantedSet.has(node)) node.remove();
+    });
+    let cursor = list.firstElementChild;
+    wanted.forEach((node) => {
+      if (node === cursor) {
+        cursor = cursor.nextElementSibling;
+        return;
+      }
+      list.insertBefore(node, cursor);
+    });
+    wanted.forEach((node) => enhanceProductRow(node));
+    syncQuickAddButtons(list);
+    const browse = root.querySelector("[data-home-browse]");
+    if (browse) browse.hidden = state.entries.length === 0;
+    if (!window.TBPopular.isSettled()) window.TBPopular.load();
+  }
+
+  // The ranking arrived after the rows were drawn: redraw "Most loved".
+  window.TBPopular.onChange(() => {
+    if (hasData() && getShopView() === "home") renderHome();
+  });
 
   // ---------- No results ----------
   // Message, then categories to browse, then a few products to fall back on,
@@ -3452,7 +3731,10 @@ window.TBStorefront = (function createStorefront() {
         ? null
         : state.categories.find(({ key }) => key === state.category) || null;
     const deals = isDealsView();
-    if (!query && !category && !deals) {
+    // Category and deals pages are picked from the header links, so a pill
+    // only appears with a search (and then the page's own pill too, to widen
+    // the search).
+    if (!query) {
       box.replaceChildren();
       box.hidden = true;
       return;
@@ -3558,11 +3840,23 @@ window.TBStorefront = (function createStorefront() {
     const container = state.container;
     if (!container || !container.isConnected) return;
     // ?view=specials with nothing discounted (the deals ended, or an old
-    // link): fall back to the full shop, like an unknown category.
+    // link): fall back to all products, like an unknown category.
     if (isDealsView() && !hasDeals()) {
-      state.view = "";
+      state.view = VIEW_ALL;
       syncChipPressedState();
       writeUrl("replace");
+    }
+    const view = getShopView();
+    setShopViewAttributes(view);
+    if (homeTitle) {
+      document.title =
+        view === "home" ? homeTitle : `${getListHeading()} | Toke Bakes`;
+    }
+    syncChipPressedState();
+    window.TBHeaderNav?.syncActive();
+    if (view === "home") {
+      renderHome();
+      return;
     }
     const filtered = getFiltered();
     if (filtered.length === 0) {
@@ -3693,9 +3987,11 @@ window.TBStorefront = (function createStorefront() {
     } catch {
       return { query: "", category: ALL, view: "" };
     }
-    // Only one view exists; anything else in ?view= is ignored (and dropped
+    // Two views exist; anything else in ?view= is ignored (and dropped
     // from the URL on the next write).
-    const view = fold(params.get("view")) === VIEW_SPECIALS ? VIEW_SPECIALS : "";
+    const rawView = fold(params.get("view"));
+    const view =
+      rawView === VIEW_SPECIALS || rawView === VIEW_ALL ? rawView : "";
     return {
       query: toSafeString(params.get("q")),
       category: view ? ALL : fold(params.get("category")) || ALL,
@@ -3713,8 +4009,12 @@ window.TBStorefront = (function createStorefront() {
     } else {
       url.searchParams.delete("category");
     }
-    if (isDealsView()) url.searchParams.set("view", VIEW_SPECIALS);
-    else url.searchParams.delete("view");
+    if (state.view === VIEW_SPECIALS || state.view === VIEW_ALL) {
+      url.searchParams.set("view", state.view);
+    } else {
+      url.searchParams.delete("view");
+    }
+    url.hash = "";
     return `${url.pathname}${url.search}${url.hash}`;
   }
 
@@ -3766,14 +4066,18 @@ window.TBStorefront = (function createStorefront() {
     const wasEmpty = !state.query.trim();
     // Clearing the field right after a failed search still counts it.
     if (!value.trim()) flushNoResultsLog();
+    const viewBefore = getShopView();
     state.query = value;
     state.visibleCount = PAGE_SIZE;
     if (hasData()) render();
+    // Home <-> results: the other view starts at its top.
+    const switchedView = hasData() && getShopView() !== viewBefore;
+    if (switchedView) setPageScrollInstant(0);
     if (!value.trim()) {
       state.scrolledForQuery = false;
     } else if (wasEmpty && !state.scrolledForQuery) {
       state.scrolledForQuery = true;
-      revealCatalogue();
+      if (!switchedView) revealCatalogue();
     }
     scheduleUrlReplace();
     scheduleNoResultsLog();
@@ -3788,9 +4092,8 @@ window.TBStorefront = (function createStorefront() {
     state.query = typed.trim() ? typed : fromUrl.query;
     state.category = fromUrl.category;
     state.view = fromUrl.view;
-    // Arriving on the Deals view (old specials.html link, hero link from
-    // another page, Back): bring the grid into view once it has drawn.
-    state.revealPending = Boolean(fromUrl.view);
+    // The list views have no hero above the grid, so nothing to reveal.
+    state.revealPending = false;
     state.visibleCount = PAGE_SIZE;
     state.scrolledForQuery = Boolean(state.query.trim());
     if (input && !typed.trim()) input.value = fromUrl.query;
@@ -3824,6 +4127,7 @@ window.TBStorefront = (function createStorefront() {
       flushNoResultsLog();
       state.loggedNoResults = new Set();
       state.viewContainer = container;
+      homeTitle = document.title;
       restoreFilters();
     }
     if (isNewContainer || signature !== state.signature) {
@@ -3864,6 +4168,16 @@ window.TBStorefront = (function createStorefront() {
     state.categories = [];
     state.cards = new Map();
     setTools(false);
+    // Home view: no rows to draw; the catalogue's empty/error message is
+    // shown in their place (style.css, .home-rows[data-home-state]).
+    const homeRoot = getHomeRoot();
+    if (homeRoot) {
+      homeRoot.querySelector("[data-home-skeleton]")?.remove();
+      homeRoot.querySelector("[data-home-rows-list]")?.replaceChildren();
+      homeRoot.setAttribute("data-home-state", "empty");
+      const browse = homeRoot.querySelector("[data-home-browse]");
+      if (browse) browse.hidden = true;
+    }
     const more = getSection()?.querySelector("[data-storefront-more]");
     if (more) more.hidden = true;
     const status = getSection()?.querySelector("[data-storefront-status]");
@@ -4025,13 +4339,44 @@ window.TBStorefront = (function createStorefront() {
     if (options.reveal) revealCatalogue();
   }
 
-  // Links to the Deals view (hero button). On the storefront they switch the
-  // grid in place; capture phase, so SPAManager's
-  // link handler never re-swaps the page. Elsewhere they navigate normally.
+  // ---------- In-place pages ----------
+  // Any link to index.html (header categories, "See all", "Browse all
+  // products", hero slide buttons, the logo) opens that page of the shop
+  // in place once the menu is here: pushState, redraw, top of the page.
+  // Capture phase, so SPAManager's link handler never re-swaps the page.
+  // Back/Forward come through spa:sameroute below. Before the menu has
+  // loaded, links navigate normally (SPAManager swaps the page).
+  function routeInPlace(url) {
+    const params = url.searchParams;
+    const rawView = fold(params.get("view"));
+    const view =
+      rawView === VIEW_SPECIALS || rawView === VIEW_ALL ? rawView : "";
+    const category = view ? ALL : fold(params.get("category")) || ALL;
+    const query = toSafeString(params.get("q"));
+    flushNoResultsLog();
+    rememberPageScroll();
+    state.view = view;
+    state.category = state.categories.some(({ key }) => key === category)
+      ? category
+      : ALL;
+    state.query = query;
+    state.visibleCount = PAGE_SIZE;
+    state.scrolledForQuery = Boolean(query.trim());
+    const input = getHeaderInput();
+    if (input) {
+      input.value = query;
+      syncClearButton(input);
+    }
+    writeUrl("push");
+    render();
+    setPageScrollInstant(0);
+    scheduleNoResultsLog();
+  }
+
   document.addEventListener(
     "click",
     (event) => {
-      const link = event.target.closest?.("a[data-storefront-view]");
+      const link = event.target.closest?.("a[href]");
       if (!link || !isStorefrontPage() || !hasData()) return;
       if (
         event.button !== 0 ||
@@ -4042,40 +4387,8 @@ window.TBStorefront = (function createStorefront() {
       ) {
         return; // new tab / window: let the browser handle it
       }
-      event.preventDefault();
-      event.stopPropagation();
-      let query = null;
-      try {
-        const q = new URL(link.href, window.location.href).searchParams.get("q");
-        if (q !== null) query = q;
-      } catch {}
-      enterDealsView({
-        query: query === null ? undefined : query,
-        reveal: true,
-      });
-    },
-    true,
-  );
-
-  // Hero slide CTA (A-2c): a[data-storefront-link] is the hero's first
-  // button, whose href carousel.js sets from the active slide. A home-page
-  // ?category= or ?view= URL is applied in place and the grid scrolled into
-  // view, like the "See deals" link above: a full SPA swap would land back
-  // on the hero with the filtered grid off-screen. Any other href
-  // (#catalogue with no slides, another page) behaves normally.
-  document.addEventListener(
-    "click",
-    (event) => {
-      const link = event.target.closest?.("a[data-storefront-link]");
-      if (!link || !isStorefrontPage() || !hasData()) return;
-      if (
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      ) {
-        return; // new tab / window: let the browser handle it
+      if ((link.target && link.target !== "_self") || link.hasAttribute("download")) {
+        return;
       }
       let url;
       try {
@@ -4086,28 +4399,11 @@ window.TBStorefront = (function createStorefront() {
       if (url.origin !== window.location.origin) return;
       const page = url.pathname.split("/").pop();
       if (page !== "" && page !== "index.html" && page !== "index") return;
-      const wantsDeals = fold(url.searchParams.get("view")) === VIEW_SPECIALS;
-      const category = fold(url.searchParams.get("category"));
-      if (!wantsDeals && !category) return;
+      // An in-page anchor (the skip link) stays an anchor.
+      if (link.getAttribute("href").startsWith("#")) return;
       event.preventDefault();
       event.stopPropagation();
-      // A fresh browse: any search in the header goes.
-      if (wantsDeals) {
-        enterDealsView({ query: "", reveal: true });
-        return;
-      }
-      flushNoResultsLog();
-      resetFilters();
-      state.scrolledForQuery = false;
-      state.category = state.categories.some((c) => c.key === category)
-        ? category
-        : ALL;
-      clearHeaderInput();
-      syncChipPressedState();
-      render();
-      writeUrl("push");
-      scheduleNoResultsLog();
-      revealCatalogue();
+      routeInPlace(url);
     },
     true,
   );
@@ -4133,6 +4429,7 @@ window.TBStorefront = (function createStorefront() {
     clearTimeout(urlTimer);
     urlTimer = null;
     const fromUrl = readUrlState();
+    const viewBefore = getShopView();
     state.query = fromUrl.query;
     state.view = fromUrl.view;
     state.category = state.categories.some(
@@ -4149,10 +4446,334 @@ window.TBStorefront = (function createStorefront() {
     }
     syncChipPressedState();
     render();
+    // Back returns to where you were on that page (saved when leaving it).
+    const saved = Number(window.history.state?.tbScroll);
+    if (Number.isFinite(saved)) {
+      setPageScrollInstant(saved);
+    } else if (getShopView() !== viewBefore) {
+      setPageScrollInstant(0);
+    }
     scheduleNoResultsLog();
   });
 
-  return { setItems, clear, labelForCategory, foldKey: fold };
+  // Categories in the order the home rows and the header links use.
+  function categoriesFor(items) {
+    return buildCategories(buildEntries(toArray(items)));
+  }
+
+  return { setItems, clear, labelForCategory, foldKey: fold, categoriesFor };
+})();
+
+// ================== HEADER CATEGORIES (home layout round) ==================
+// Deals (when anything is on sale), then the shop's categories in the order
+// of the home rows, built from the menu data (the cached menu on every page,
+// fetched once if there's none). Each link opens that page of the shop;
+// the current one is marked (aria-current="page").
+// PC (769px and up): inline between the logo and the search. When they
+// don't all fit with the search at FIT_MIN_SEARCH, html[data-header-cats]
+// is "row" and CSS moves them to a slim second row inside the green band.
+// The slim bar (after scrolling past the hero) shows them only if they fit
+// there (html[data-header-cats-slim]). Phones: the menu button opens a
+// panel with the same links (focus trapped; Escape, the close button, the
+// backdrop or a link closes it, and focus returns to the menu button).
+// The header is swapped on SPA navigation, so everything is delegated or
+// re-applied on spa:navigated. No top-level names other than
+// window.TBHeaderNav.
+window.TBHeaderNav = (function createHeaderNav() {
+  const FIT_MIN_SEARCH = 340; // px the inline search keeps on PC
+  const LINK_GAP = 4; // px between links (style.css .header-cats-list gap)
+  const root = document.documentElement;
+  let fetchStarted = false;
+  let naturalWidth = 0; // last measured width of the links on one line
+  let brandWidth = 0; // last measured logo width (0 while the slim bar hides it)
+  let menuReturnFocus = null;
+
+  const foldKey = (value) =>
+    window.TBStorefront?.foldKey
+      ? window.TBStorefront.foldKey(value)
+      : toSafeString(value).trim().toLowerCase();
+
+  function getLinks(items) {
+    const list = toArray(items).filter(isMenuItemAvailable);
+    if (list.length === 0) return [];
+    const links = [];
+    if (list.some((item) => getComputedDiscount(item.original_price, item.price))) {
+      links.push({ key: "view:specials", label: "Deals", href: "index.html?view=specials" });
+    }
+    const categories = window.TBStorefront?.categoriesFor
+      ? window.TBStorefront.categoriesFor(list)
+      : [];
+    categories.forEach(({ key, label }) => {
+      links.push({
+        key: `category:${key}`,
+        label,
+        href: `index.html?category=${encodeURIComponent(key)}`,
+      });
+    });
+    return links;
+  }
+
+  function currentKey() {
+    const page = window.location.pathname.split("/").pop();
+    if (page !== "" && page !== "index.html" && page !== "index") return "";
+    let params;
+    try {
+      params = new URLSearchParams(window.location.search);
+    } catch {
+      return "";
+    }
+    if (foldKey(params.get("view")) === "specials") return "view:specials";
+    if (params.get("view")) return "";
+    const category = foldKey(params.get("category"));
+    return category ? `category:${category}` : "";
+  }
+
+  function syncActive() {
+    const key = currentKey();
+    document
+      .querySelectorAll("#site-header [data-nav-key]")
+      .forEach((link) => {
+        const active = link.dataset.navKey === key;
+        link.classList.toggle("is-active", active);
+        if (active) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      });
+  }
+
+  function fillList(list, links, className) {
+    const fragment = document.createDocumentFragment();
+    links.forEach((link) => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.className = className;
+      a.href = link.href;
+      a.dataset.navKey = link.key;
+      a.textContent = link.label; // database text: textContent only
+      li.appendChild(a);
+      fragment.appendChild(li);
+    });
+    list.replaceChildren(fragment);
+  }
+
+  function render(links, signature) {
+    const header = document.getElementById("site-header");
+    if (!header) return;
+    const barList = header.querySelector("[data-header-cats-list]");
+    const menuList = header.querySelector("[data-header-menu-list]");
+    if (barList && barList.dataset.navSignature !== signature) {
+      fillList(barList, links, "header-cats-link");
+      barList.dataset.navSignature = signature;
+      naturalWidth = 0;
+    }
+    if (menuList && menuList.dataset.navSignature !== signature) {
+      fillList(menuList, links, "header-menu-link");
+      menuList.dataset.navSignature = signature;
+    }
+    const nav = header.querySelector("[data-header-cats]");
+    if (nav) nav.hidden = links.length === 0;
+    const toggle = header.querySelector("[data-header-menu-toggle]");
+    if (toggle) toggle.hidden = links.length === 0;
+    if (links.length === 0) closeMenu({ returnFocus: false });
+    syncActive();
+    measure();
+  }
+
+  function refresh() {
+    const items = readMenuItemsSnapshot();
+    // No cached menu (first visit, landing on a page that doesn't load it):
+    // fetch it once, after the page's own loaders have had their turn (a
+    // successful getMenuItems refreshes the links anyway).
+    if (items.length === 0 && !fetchStarted && typeof getMenuItems === "function") {
+      fetchStarted = true;
+      setTimeout(() => {
+        if (readMenuItemsSnapshot().length > 0) {
+          refresh();
+          return;
+        }
+        Promise.resolve(getMenuItems())
+          .then(() => refresh())
+          .catch(() => {});
+      }, 2500);
+    }
+    const links = getLinks(items);
+    const signature = links.map((link) => `${link.key}=${link.label}`).join("|");
+    render(links, signature);
+  }
+
+  // ---------- Fit (PC) ----------
+  function measure() {
+    const inner = document.querySelector("#site-header .header-inner");
+    const nav = inner?.querySelector("[data-header-cats]");
+    const list = nav?.querySelector("[data-header-cats-list]");
+    if (!inner || !nav || !list || nav.hidden || window.innerWidth <= 768) {
+      root.removeAttribute("data-header-cats");
+      root.removeAttribute("data-header-cats-slim");
+      return;
+    }
+    // The list is max-content wide in every mode; 0 while hidden in the slim
+    // bar, so the last measurement stands in.
+    if (list.offsetWidth > 0) naturalWidth = list.offsetWidth;
+    const brand = inner.querySelector(".brand-home");
+    if (brand && brand.offsetWidth > 0) brandWidth = brand.offsetWidth;
+    if (!naturalWidth) return;
+    const style = getComputedStyle(inner);
+    const width =
+      inner.clientWidth -
+      (parseFloat(style.paddingLeft) || 0) -
+      (parseFloat(style.paddingRight) || 0);
+    const gap = parseFloat(style.columnGap) || 12;
+    const navbar = inner.querySelector(".navbar");
+    const navbarWidth = navbar ? navbar.offsetWidth : 0;
+    const linksWidth = naturalWidth + LINK_GAP;
+    const fullFits =
+      (brandWidth || 140) + linksWidth + FIT_MIN_SEARCH + navbarWidth + gap * 3 <= width;
+    const slimFits = linksWidth + FIT_MIN_SEARCH + navbarWidth + gap * 2 <= width;
+    const full = fullFits ? "inline" : "row";
+    const slim = slimFits ? "inline" : "hide";
+    if (root.getAttribute("data-header-cats") !== full) {
+      root.setAttribute("data-header-cats", full);
+      window.TBHomeHeader?.refresh();
+    }
+    if (root.getAttribute("data-header-cats-slim") !== slim) {
+      root.setAttribute("data-header-cats-slim", slim);
+    }
+  }
+
+  let resizeFrame = 0;
+  window.addEventListener(
+    "resize",
+    () => {
+      if (resizeFrame) return;
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        measure();
+        if (window.innerWidth > 768) closeMenu({ returnFocus: false });
+      });
+    },
+    { passive: true },
+  );
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready
+      .then(() => {
+        naturalWidth = 0;
+        measure();
+      })
+      .catch(() => {});
+  }
+
+  // ---------- Phone menu ----------
+  const getMenu = () => document.querySelector("#site-header [data-header-menu]");
+  const getToggle = () =>
+    document.querySelector("#site-header [data-header-menu-toggle]");
+  const isMenuOpen = () => Boolean(getMenu() && !getMenu().hidden);
+  // Everything behind the panel is inert while it is open.
+  const backgroundNodes = () =>
+    [
+      document.querySelector("#site-header .header-inner"),
+      document.getElementById("main-content"),
+      document.getElementById("site-footer"),
+      document.querySelector(".flash-bar"),
+      document.getElementById("tb-chat-widget-root"),
+    ].filter(Boolean);
+
+  function focusables(menu) {
+    return Array.from(
+      menu.querySelectorAll(".header-menu-panel a[href], .header-menu-panel button"),
+    ).filter((el) => !el.disabled && el.offsetParent !== null);
+  }
+
+  function openMenu() {
+    const menu = getMenu();
+    const toggle = getToggle();
+    if (!menu || !toggle) return;
+    document
+      .querySelector("#site-header [data-header-search-close]")
+      ?.click(); // the phone search overlay and the menu never stack
+    menuReturnFocus = toggle;
+    menu.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+    document.body.classList.add("tb-menu-open");
+    backgroundNodes().forEach((node) => node.setAttribute("inert", ""));
+    requestAnimationFrame(() => menu.classList.add("is-open"));
+    const current = menu.querySelector(".header-menu-link[aria-current='page']");
+    (current || focusables(menu)[0])?.focus({ preventScroll: true });
+  }
+
+  function closeMenu({ returnFocus = true } = {}) {
+    const menu = getMenu();
+    document.body.classList.remove("tb-menu-open");
+    backgroundNodes().forEach((node) => node.removeAttribute("inert"));
+    if (!menu || menu.hidden) return;
+    menu.classList.remove("is-open");
+    menu.hidden = true;
+    const toggle = getToggle();
+    toggle?.setAttribute("aria-expanded", "false");
+    const target = menuReturnFocus && menuReturnFocus.isConnected ? menuReturnFocus : toggle;
+    menuReturnFocus = null;
+    if (returnFocus) target?.focus({ preventScroll: true });
+  }
+
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (target.closest?.("[data-header-menu-toggle]")) {
+      event.preventDefault();
+      if (isMenuOpen()) closeMenu();
+      else openMenu();
+      return;
+    }
+    if (!isMenuOpen()) return;
+    if (target.closest?.("[data-header-menu-close]")) {
+      event.preventDefault();
+      closeMenu();
+      return;
+    }
+  });
+
+  // A link closes the panel; the link itself still navigates (in place on
+  // the shop, or SPAManager elsewhere). Capture phase: the shop's in-place
+  // router stops the click from reaching bubble-phase listeners.
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (isMenuOpen() && event.target.closest?.(".header-menu-link")) {
+        closeMenu();
+      }
+    },
+    true,
+  );
+
+  document.addEventListener("keydown", (event) => {
+    if (!isMenuOpen()) return;
+    const menu = getMenu();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const items = focusables(menu);
+    if (items.length === 0) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || !menu.contains(active))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (active === last || !menu.contains(active))) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+
+  window.addEventListener("spa:navigated", () => {
+    closeMenu({ returnFocus: false });
+    refresh();
+  });
+  window.addEventListener("popstate", () => setTimeout(syncActive, 0));
+
+  refresh();
+
+  return { refresh, syncActive, measure, close: closeMenu };
 })();
 
 // ================== HEADER SEARCH OVERLAY (Visual A-1) ==================
@@ -4559,17 +5180,13 @@ window.TBProductPage = (function createProductPage() {
     return shared / (wordsA.size + wordsB.size - shared) >= 0.5;
   }
 
-  // Featured menu ids: the featured cache if the home page filled it, else
-  // one request (only reached when nothing is on sale).
+  // "Most loved" ids: the visit's ranking, fetched once if this visit
+  // hasn't yet (only reached when nothing is on sale).
   async function getFeaturedMenuIds() {
     const cached = readFeaturedMenuIds();
-    if (cached.length) return cached;
+    if (cached.length || !window.TBPopular) return cached;
     try {
-      const rows = await loadFromSupabase(API_ENDPOINTS.FEATURED, buildFeaturedQuery());
-      return normalizeFeaturedItems(rows)
-        .filter(isFeaturedActive)
-        .map((row) => normalizeItemId(row.menu_item_id))
-        .filter(Boolean);
+      return await window.TBPopular.load();
     } catch {
       return [];
     }

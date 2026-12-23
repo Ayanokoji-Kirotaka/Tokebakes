@@ -35,7 +35,10 @@ class SPAManager {
       if (this.isTransitioning) return;
       const target = `${window.location.pathname}${window.location.search || ""}`;
       if (this.handleSameRoute(target)) return;
-      this.loadPage(target);
+      // Back/Forward to another page: land where that page was left
+      // (history.state.tbScroll, saved by navigateTo when leaving it).
+      const saved = Number(window.history.state?.tbScroll);
+      this.loadPage(target, Number.isFinite(saved) ? saved : null);
     });
   }
 
@@ -331,8 +334,12 @@ class SPAManager {
 
   async navigateTo(url, options = {}) {
     const normalized = this.normalizeUrl(url);
-    const { updateHistory = true } = options || {};
+    const { updateHistory = true, restoreScroll = null } = options || {};
     if (this.isTransitioning || normalized.key === this.currentPage) return;
+
+    // Keep this page's scroll position in its history entry, so Back can
+    // return to it (home layout round).
+    if (updateHistory) SPAManager.rememberPageScroll();
 
     this.isTransitioning = true;
     this.startTransition();
@@ -382,7 +389,7 @@ class SPAManager {
       const [newContent] = await Promise.all([contentPromise, fadePromise]);
 
       // Update page
-      await this.updatePage(newContent, true);
+      await this.updatePage(newContent, true, normalized.key);
 
       // Update URL
       if (updateHistory) {
@@ -401,6 +408,10 @@ class SPAManager {
       // REINITIALIZE EVERYTHING - CRITICAL FIX
       this.reinitializePage();
 
+      if (restoreScroll !== null && restoreScroll > 0) {
+        SPAManager.restorePageScroll(restoreScroll, { waitForContent: true });
+      }
+
       // Keep cache warm (stale-while-revalidate)
       this.prefetchPage(normalized.fetchUrl);
 
@@ -416,7 +427,7 @@ class SPAManager {
     }
   }
 
-  async updatePage(content, skipFadeOut = false) {
+  async updatePage(content, skipFadeOut = false, url = null) {
     const mainEl = document.getElementById("main-content");
     if (!mainEl) return;
 
@@ -454,6 +465,15 @@ class SPAManager {
     if (content.footer && footerEl) {
       footerEl.innerHTML = content.footer;
     }
+
+    // Same step as the swap: let the page set state that depends on the
+    // URL (script.js sets index.html's shop view and header state here, so
+    // a category page never draws the hero header first).
+    window.dispatchEvent(
+      new CustomEvent("spa:swapped", {
+        detail: { url: url || `${window.location.pathname}${window.location.search || ""}` },
+      })
+    );
 
     // Prime CMS containers immediately to avoid a brief unmasked flash
     this.primeCmsLoadingState();
@@ -617,9 +637,9 @@ class SPAManager {
   }
 
   // Load a specific page (for popstate)
-  async loadPage(path) {
+  async loadPage(path, restoreScroll = null) {
     if (this.isTransitioning) return;
-    this.navigateTo(path, { updateHistory: false });
+    this.navigateTo(path, { updateHistory: false, restoreScroll });
   }
 }
 
@@ -650,6 +670,70 @@ SPAManager.resetPageScroll = () => {
   targets.forEach((el, i) => {
     el.style.scrollBehavior = saved[i];
   });
+};
+
+// Current page scroll offset (<body> scrolls on the public pages).
+SPAManager.getPageScroll = () =>
+  Math.max(
+    document.body ? document.body.scrollTop : 0,
+    document.documentElement ? document.documentElement.scrollTop : 0,
+    window.scrollY || 0
+  );
+
+// Save the scroll offset into the current history entry (history.state
+// .tbScroll), keeping whatever else the entry holds.
+SPAManager.rememberPageScroll = () => {
+  try {
+    const state =
+      window.history.state && typeof window.history.state === "object"
+        ? window.history.state
+        : {};
+    window.history.replaceState(
+      { ...state, tbScroll: SPAManager.getPageScroll() },
+      ""
+    );
+  } catch {}
+};
+
+// Scroll the page to y instantly. With waitForContent the page is still
+// filling in (a swapped page loading its products), so it keeps trying for
+// up to 2s until the page is tall enough, and gives up as soon as the
+// shopper scrolls, taps or types.
+SPAManager.restorePageScroll = (y, { waitForContent = false } = {}) => {
+  const target = Math.max(0, Number(y) || 0);
+  const targets = [document.documentElement, document.body].filter(Boolean);
+  const apply = () => {
+    const saved = targets.map((el) => el.style.scrollBehavior);
+    targets.forEach((el) => {
+      el.style.scrollBehavior = "auto";
+    });
+    targets.forEach((el) => {
+      el.scrollTop = target;
+    });
+    targets.forEach((el, i) => {
+      el.style.scrollBehavior = saved[i];
+    });
+    return Math.abs(SPAManager.getPageScroll() - target) <= 2;
+  };
+  if (apply() || !waitForContent) return;
+  const deadline = Date.now() + 2000;
+  let cancelled = false;
+  const cancel = () => {
+    cancelled = true;
+  };
+  const events = ["wheel", "touchstart", "keydown", "mousedown"];
+  events.forEach((name) =>
+    window.addEventListener(name, cancel, { once: true, passive: true })
+  );
+  const tick = () => {
+    if (cancelled) return;
+    if (apply() || Date.now() > deadline) {
+      events.forEach((name) => window.removeEventListener(name, cancel));
+      return;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 };
 
 // Header state of a fetched page (Visual A-2a). Each page states it on its

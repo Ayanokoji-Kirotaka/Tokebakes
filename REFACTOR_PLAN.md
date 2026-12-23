@@ -53,8 +53,8 @@ than pages.
 | V-B | Visual Pass B: new product cards + product page redesign, from the owner's Design canvas mock "Toke Bakes product page redesign" (SW v66) | **Done.** Built, **committed locally, awaiting owner review/push**. Checked at 360/390/768/1024/1366/1920 on home, deals view, a sale product, a product with a lead time and one without, in all six themes (layout and contrast), plus the cart flow from the + button and from the product page. See "V-B Visual Pass B" below; the admin round it leaves is listed there |
 | V-B2 | Visual Pass B follow-up: header on the page gutter, featured cards capped at the grid's card width, mixed "You might also like" picks (SW v67) | Built, **committed locally, awaiting owner review/push**. See "V-B2" below |
 | V-C | Card tile refinement: one tile, inset photo, price/add bottom row (commit c2af702) | Built, **committed locally, awaiting owner review/push** (SW bump shared with A-1). See "V-C" below |
-| A-1 | Admin round: "Most loved" checkbox replaces the Featured tab, Products naming, Calories and Fact row out of the forms, Developer info sections, bug fixes (SW v68) | Built, **committed locally, awaiting owner review/push**. **Run `supabase-most-loved.sql` before pushing.** See "A-1" below |
-| H-1 | Home layout: "Most loved" row, one preview row per category with "See all", deals row | Not started. **Next.** See "Planned home layout" under V-B2 |
+| A-1 | Admin round: "Most loved" checkbox replaces the Featured tab, Products naming, Calories and Fact row out of the forms, Developer info sections, bug fixes (SW v68) | Built, **committed locally, awaiting owner review/push**. `supabase-most-loved.sql` run 2026-12-23 (now in supabase/applied/). **The checkbox and badge were taken out again in H-1**; `is_featured` stays in the table, unused. See "A-1" below |
+| H-1 | Home layout (Most loved / one row per category / Deals / Browse all), header category links + phone menu, automatic "Most loved" from site events, category/deals/all list pages, Ramadan + contrast (SW v69) | Built, **committed locally, awaiting owner review/push**. **Run `supabase-popular-items.sql` before pushing** (storefront tolerates either order). See "H-1" below |
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
 | S-2 | Search redesign, stage 2: dedicated results view with its own URL; the home page's `?q=` filtered state removed | Not started. After S-1. See "Search redesign" in section 2 |
@@ -157,6 +157,81 @@ Owner answers:
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
 
+### H-1 Home layout + header categories + automatic "Most loved" (2026-12-23, SW v69)
+Every section is a view over `menu_items`; no new product lists.
+- **SQL: `supabase-popular-items.sql`** (repo root; move it to
+  supabase/applied/ once run). Run it **before** the push. One read-only
+  function, `public.get_popular_items()` → `(item_id uuid, score integer)`:
+  last 30 days of `site_events`, `order_now` = 3, `add_to_cart` = 1, per
+  `metadata->>'item_id'`, joined to `menu_items` (exists and
+  `is_available`), top 8. SECURITY DEFINER, `search_path = public, pg_temp`,
+  STABLE, `REVOKE ALL FROM PUBLIC`, `GRANT EXECUTE TO anon, authenticated`.
+  Only ids and scores leave it. No table, column or RLS change. Until it
+  exists the RPC 404s and the storefront uses the fallback below.
+- **`window.TBPopular`** (script.js): one POST to the RPC per visit, cached
+  in sessionStorage `toke_bakes_popular_v1` (`{ids, at}`); a failure is
+  remembered for the visit (no retry loop). `getIds / load / onChange /
+  isSettled`.
+- **"Most loved" fill** (`getMostLovedEntries`): ranked ids that are still
+  in the menu, then on-sale products, then display order, no duplicates, at
+  most 8. Content sync re-renders it (menu change → `setItems` → home rows);
+  the ranking itself is not re-fetched within a visit.
+- **Admin:** "Most loved" checkbox (`#menu-featured`) and the list badge
+  removed; saves no longer send `is_featured` (the column is kept, unused).
+  `supabase/applied/supabase-most-loved.sql` is no longer needed by the code.
+  Nothing else in the admin changed.
+- **Shop views** (index.html): `html[data-shop-view]` = `home` (no `q`,
+  `category`, `view`) or `list`. An inline head script sets it before first
+  paint, plus `data-page-header="band"` on list pages (solid header, no hero).
+  `shopViewForUrl` / `setShopViewAttributes` keep it right after SPA swaps
+  (`spa:swapped`, new event from spa-manager's `updatePage`) and in-place
+  routes. Home shows the hero + `[data-home-rows]`; list shows the catalogue
+  (heading, "N products", full grid). Chips row removed from index.html; the
+  "Shop all" heading and the home grid are gone; the old featured section is
+  removed (its loader now returns early, dead code).
+- **Home rows** (`renderHome`): "Most loved", one row per category that has
+  products (category order = `buildCategories`: count desc, then label), then
+  "Deals" when anything is on sale. Each row: heading, "See all" (+ sr-only
+  "cakes"), up to 8 cards. Keyed sections (`data-home-row`) so content sync
+  updates in place. Rows reuse `createProductRow` / `enhanceProductRow`:
+  phones swipe with scroll snap and a partly visible next card; 769+ shows
+  3, 1024+ shows 4, with "Scroll cakes left/right" buttons hidden when all
+  fit and disabled at the ends. "Browse all products" → `?view=all`.
+- **List URLs:** `?category=x`, `?view=specials` (no deals → falls back to
+  all), `?view=all` (new), `?q=`. Document title "<heading> | Toke Bakes".
+  Hero "Shop now" now links to `?view=all`. A capture-phase router
+  (`routeInPlace`) handles any same-page shop link: it saves the scroll in
+  `history.state.tbScroll`, pushes the URL, renders, scrolls to top. Back /
+  Forward (`spa:sameroute`, and spa-manager's popstate across pages) restore
+  that scroll; `SPAManager.restorePageScroll(y, {waitForContent})` retries for
+  up to 2s and gives up on user input.
+- **Header categories (`window.TBHeaderNav`)**, all 5 pages: Deals (when
+  any) then the categories, built with textContent. From 769px the links
+  sit between logo and cart beside the search; `measure()` sets
+  `html[data-header-cats]` = `inline` when they fit with the search at
+  ≥340px, else `row` (slim second row inside the green band, 48px, header
+  128px). Slim bar: `data-header-cats-slim` = `inline` or `hide`. Active link:
+  solid pill, `aria-current="page"`. Over the hero the link strip gets a
+  `--brand-deep` wash (≥5.7:1 on every slide, even over white).
+  Phones (≤768): `.header-menu-toggle` (44px, "Menu") opens
+  `#header-menu-panel` (dialog, same links). Closes on link, close button,
+  Escape, backdrop; Tab is trapped; the rest of the page is `inert` and the
+  WhatsApp widget hidden while open; focus returns to the toggle.
+- **Ramadan:** `--secondary-strong: #cf7005` and
+  `--action-secondary: var(--secondary-strong)`; card + fill 3.21:1 against
+  the card, + glyph 4.55:1 (was 2.91 fill).
+- **Not changed, on purpose:** the slim bar still hides the logo (existing
+  V-A2b behaviour; the spec said "logo, search and cart"). The 32px gap
+  between header and content on band pages is existing site spacing.
+- **Checked** with Supabase fully mocked (scratchpad home.js, rowmode.js,
+  vb.js, cart.js, sync.js, adm3.js), nothing reaching production: 360, 390,
+  768, 1024, 1280, 1366, 1920 with ranking data and with the RPC failing;
+  header links on every hero slide, product/order/privacy/terms; phone menu
+  keyboard; each category page, deals, all, search; hero link; Back from a
+  category page and a product page; an admin edit and an admin add updating
+  the open home page; all six themes for contrast (text ≥4.5, + fill ≥3.21;
+  the Ramadan list heading is 3.04 at ≥24px, the existing heading colour).
+
 ### A-1 Admin round (2026-12-23, SW v68)
 - **SQL first: `supabase-most-loved.sql`** (repo root; move it to
   supabase/applied/ once run). Adds `menu_items.is_featured boolean NOT NULL
@@ -240,7 +315,7 @@ off under reduced motion. Note: Ramadan's + fill against the tile is 2.91:1
   visit; a new visit can differ (5 sessions gave 5 different sets in the
   check). "Popular right now" on the not-found page is unchanged.
 
-**Planned home layout (H-1, next, owner 2026-12-23):**
+**Planned home layout (H-1, owner 2026-12-23; built, see "H-1" above, where "Most loved" became automatic):**
 1. "Most loved" row, driven by the `is_featured` checkbox.
 2. One preview row per category: up to 8 cards, swipeable on phones, 4 with
    arrows on PC, no auto-scroll, and a "See all" link to that category's

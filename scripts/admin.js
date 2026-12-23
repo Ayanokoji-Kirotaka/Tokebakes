@@ -2475,8 +2475,6 @@ function buildMenuAdminCardElement(item = {}) {
   const orderValue = parseDisplayOrderValue(item.display_order, 0);
   const priceValue = toMoney(item.price, 0);
   const escapedId = escapeHtml(id);
-  const isMostLoved =
-    item.is_featured === true || item.is_featured === "true";
 
   const card = document.createElement("div");
   card.className = "item-card";
@@ -2489,7 +2487,6 @@ function buildMenuAdminCardElement(item = {}) {
          onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.menu}';">
     <div class="item-card-content">
       <h3 class="item-card-title">${escapeHtml(title)}</h3>
-      ${isMostLoved ? '<span class="item-badge-loved"><i class="fas fa-heart" aria-hidden="true"></i> Most loved</span>' : ""}
       <p class="item-card-desc">${escapeHtml(description)}</p>
       <div class="item-card-actions">
         <button class="btn-edit" onclick="editMenuItem('${escapedId}')">
@@ -5309,7 +5306,6 @@ async function saveMenuItem(e) {
   const tagsField = document.getElementById("menu-tags");
   const availableField = document.getElementById("menu-available");
   const displayOrderField = document.getElementById("menu-display-order");
-  const featuredField = document.getElementById("menu-featured");
   const originalPriceField = document.getElementById("menu-original-price");
   const leadTimeField = document.getElementById("menu-lead-time");
   const imageField = document.getElementById("menu-image");
@@ -5326,8 +5322,6 @@ async function saveMenuItem(e) {
   // Set by editMenuItem: did the item being edited already have a value?
   const hadOriginalPrice = form?.dataset.hadOriginalPrice === "true";
   const hadLeadTime = form?.dataset.hadLeadTime === "true";
-  const hadFeatured = form?.dataset.hadFeatured === "true";
-  const isFeatured = Boolean(featuredField?.checked);
   const tagsRaw = toSafeString(tagsField?.value);
   const isAvailable = availableField?.value === "true";
   const displayOrderInput = toSafeString(displayOrderField?.value).trim();
@@ -5445,11 +5439,6 @@ async function saveMenuItem(e) {
       if (leadTimeDays !== null || hadLeadTime) {
         formData.lead_time_days = leadTimeDays;
       }
-      // "Most loved" (supabase-most-loved.sql): same rule, so unticking an
-      // item that was ticked sends false.
-      if (isFeatured || hadFeatured) {
-        formData.is_featured = isFeatured;
-      }
       if (upload) {
         formData.image = upload.url;
       } else if (!isUpdate) {
@@ -5546,9 +5535,6 @@ async function editMenuItem(id) {
       : "false";
     document.getElementById("menu-display-order").value =
       item.display_order ?? 0;
-    const hasFeatured = item.is_featured === true || item.is_featured === "true";
-    const featuredField = document.getElementById("menu-featured");
-    if (featuredField) featuredField.checked = hasFeatured;
     // Phase 8a columns (absent until the owner runs the SQL file).
     const hasOriginalPrice =
       item.original_price !== null && item.original_price !== undefined;
@@ -5564,7 +5550,6 @@ async function editMenuItem(id) {
     if (menuForm) {
       menuForm.dataset.hadOriginalPrice = hasOriginalPrice ? "true" : "false";
       menuForm.dataset.hadLeadTime = hasLeadTime ? "true" : "false";
-      menuForm.dataset.hadFeatured = hasFeatured ? "true" : "false";
     }
     updateMenuDiscountPreview();
     const imageField = document.getElementById("menu-image");
@@ -7002,9 +6987,9 @@ function revealAdminForm(containerId, firstFieldId) {
   });
 }
 
-// The Featured tab was removed in the admin round ("Most loved" is now a
-// menu_items.is_featured checkbox). Kept null-safe so old call sites are
-// harmless while featured_items stays in the database.
+// The Featured tab was removed in the admin round ("Most loved" is now
+// ranked automatically on the storefront). Kept null-safe so old call
+// sites are harmless while featured_items stays in the database.
 function resetFeaturedForm() {
   const form = document.getElementById("featured-form");
   if (!form) return;
@@ -7027,7 +7012,6 @@ function resetMenuForm() {
     form.reset();
     delete form.dataset.hadOriginalPrice;
     delete form.dataset.hadLeadTime;
-    delete form.dataset.hadFeatured;
   }
   updateMenuDiscountPreview();
   document.getElementById("menu-id").value = "";

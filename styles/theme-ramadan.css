@@ -48,6 +48,11 @@
   --primary-fill-end: var(--primary-strong);
   --accent-text: var(--primary);
   --on-action-secondary: var(--text);
+  /* Card "+" and configurator "Add to Cart" fill (home layout round): a
+     slightly deeper amber than --secondary, so the fill holds 3:1 against
+     the card (it was 2.91) and the --text glyph on it stays above 4.5:1. */
+  --secondary-strong: #cf7005;
+  --action-secondary: var(--secondary-strong);
 
   /* Product cards follow this theme (defaults: token block in style.css).
      */

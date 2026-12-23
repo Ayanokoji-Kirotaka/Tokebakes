@@ -5215,3 +5215,444 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
     padding-right: max(var(--page-gutter), calc((100% - var(--page-max)) / 2));
   }
 }
+
+/* ================== HOME LAYOUT ROUND (2026-12-23) ==================
+   Shop views, home rows, header categories and the phone menu.
+   Tokens only. */
+
+/* ---------- Shop views (html[data-shop-view], script.js SHOP VIEW) ----------
+   "home": hero + home rows. "list": a category, the deals, all products or
+   a search: heading, count and the grid, no hero (the header is the band). */
+html[data-shop-view="list"] #main-content > .hero,
+html[data-shop-view="list"] .home-rows {
+  display: none;
+}
+
+html[data-shop-view="home"] .storefront-catalogue {
+  display: none;
+}
+
+/* No products to put in rows (load error, empty shop): the catalogue's own
+   message stands in for them. */
+.home-rows[data-home-state="empty"] ~ .storefront-catalogue {
+  display: block;
+}
+
+.storefront-catalogue .storefront-heading {
+  margin-bottom: 0.25rem;
+}
+
+/* ---------- Home rows ---------- */
+.home-rows {
+  padding-block: clamp(1.5rem, 3vw, 2.5rem) clamp(2rem, 4vw, 3.5rem);
+}
+
+.home-rows-list {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(1rem, 2.5vw, 2rem);
+}
+
+/* Full width in the flex column (.product-row's auto side margins would
+   shrink a short row to its cards). */
+.home-rows-list > .product-row {
+  width: 100%;
+  margin-inline: 0;
+}
+
+.home-row .product-row-head {
+  gap: 0.5rem 1rem;
+}
+
+.home-row .product-row-title {
+  font-size: clamp(1.3rem, 2.6vw, 1.75rem);
+}
+
+/* "See all": a 44px-tall target in the theme's text colour. */
+.product-row-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 0.25rem;
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+
+.product-row-more:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.home-browse-all {
+  display: flex;
+  justify-content: center;
+  margin-top: clamp(1.5rem, 3vw, 2.5rem);
+}
+
+.home-browse-all[hidden] {
+  display: none;
+}
+
+.home-row--skeleton .product-row-track {
+  overflow: hidden;
+}
+
+.home-row-skel-title {
+  display: block;
+  width: 9rem;
+  height: 1.6rem;
+}
+
+/* ---------- Header categories: PC (769px and up) ---------- */
+#site-header .header-cats {
+  display: none;
+}
+
+#site-header .header-cats-list {
+  display: flex;
+  gap: 4px;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#site-header .header-cats-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 0.8rem;
+  border-radius: var(--radius-pill);
+  color: var(--on-brand-deep);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--motion-fast) ease;
+}
+
+#site-header .header-cats-link:hover {
+  background: color-mix(in srgb, var(--on-brand-deep) 16%, transparent);
+}
+
+#site-header .header-cats-link:focus-visible {
+  outline: 2px solid var(--on-brand-deep);
+  outline-offset: 2px;
+}
+
+/* The current page: the link turns into a solid white pill with band-green
+   text (13.6:1), readable on the band and on any hero photo. */
+#site-header .header-cats-link.is-active {
+  background: var(--on-brand-deep);
+  color: var(--brand-deep);
+}
+
+@media (min-width: 769px) {
+  #site-header .header-cats:not([hidden]) {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  /* Links inline: they keep their full width (script.js only picks inline
+     when the search still gets 340px), and the search moves next to the
+     cart. */
+  html[data-header-cats="inline"] #site-header .header-cats:not([hidden]) {
+    flex-shrink: 0;
+  }
+
+  html[data-header-cats="inline"] #site-header .header-search {
+    margin: 0 0 0 auto;
+  }
+
+  /* Over the hero photo: one translucent band-green pill behind the links
+     (white on it is 5.2:1 or more even over a white photo). */
+  html[data-page-header="hero"]:not([data-header-slim]) #site-header .header-cats-list {
+    padding: 2px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--brand-deep) 72%, transparent);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+
+  /* Too many to fit beside the search: a slim second row inside the band.
+     The header grows by --header-cats-row-h (the hero still slides under
+     all of it). */
+  html[data-header-cats="row"] {
+    --header-cats-row-h: 48px;
+    --site-header-h: calc(80px + var(--header-cats-row-h));
+  }
+
+  html[data-header-cats="row"] #site-header .header-inner {
+    flex-wrap: wrap;
+    row-gap: 0;
+    align-content: flex-start;
+  }
+
+  html[data-header-cats="row"] #site-header .brand-home,
+  html[data-header-cats="row"] #site-header .header-search,
+  html[data-header-cats="row"] #site-header .navbar {
+    min-height: 72px;
+  }
+
+  html[data-header-cats="row"] #site-header .header-cats:not([hidden]) {
+    order: 10;
+    flex: 1 0 100%;
+    height: var(--header-cats-row-h);
+    padding-bottom: 6px;
+    /* The first link's pill starts on the logo's edge. */
+    margin-left: -2px;
+    /* More links than even a full row holds: it scrolls sideways (no
+       scrollbar) rather than cutting links off. */
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  html[data-header-cats="row"] #site-header .header-cats::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Slim bar (past the hero): one line, the links only if they fit there. */
+  html[data-page-header="hero"][data-header-slim] #site-header .header-inner {
+    flex-wrap: nowrap;
+  }
+
+  html[data-page-header="hero"][data-header-slim] #site-header .header-cats:not([hidden]) {
+    order: 0;
+    flex: 0 1 auto;
+    height: auto;
+    padding-bottom: 0;
+    margin-left: 0;
+  }
+
+  html[data-page-header="hero"][data-header-slim] #site-header .brand-home,
+  html[data-page-header="hero"][data-header-slim] #site-header .header-search,
+  html[data-page-header="hero"][data-header-slim] #site-header .navbar {
+    min-height: 0;
+  }
+
+  html[data-page-header="hero"][data-header-slim][data-header-cats-slim="hide"] #site-header .header-cats {
+    display: none;
+  }
+
+  html[data-page-header="hero"][data-header-slim][data-header-cats-slim="inline"] #site-header .header-search {
+    margin: 0 0 0 auto;
+  }
+
+  #site-header .header-menu-toggle {
+    display: none;
+  }
+}
+
+/* ---------- Phones: menu button + panel ---------- */
+#site-header .header-menu-toggle {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 0 0 -10px; /* the glyph, not the 44px box, sits on the gutter */
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--on-brand-deep);
+  font-size: 1.2rem;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease;
+}
+
+#site-header .header-menu-toggle:hover {
+  background: color-mix(in srgb, var(--on-brand-deep) 14%, transparent);
+}
+
+#site-header .header-menu-toggle:focus-visible {
+  outline: 2px solid var(--on-brand-deep);
+  outline-offset: 2px;
+}
+
+#site-header .header-menu-toggle[hidden] {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  #site-header .header-inner {
+    gap: 8px;
+  }
+
+  #site-header .navbar {
+    gap: 0;
+  }
+
+  /* The search overlay covers the menu button too. */
+  #site-header .header-inner.is-search-open .header-menu-toggle {
+    visibility: hidden;
+  }
+}
+
+/* Logo steps so the menu button, logo, search and cart share one line
+   (keep #logo-critical on each page in step). */
+@media (max-width: 419px) {
+  #site-header .brand-lockup img {
+    height: 40px;
+  }
+}
+
+@media (max-width: 389px) {
+  #site-header .brand-lockup img {
+    height: 35px;
+  }
+}
+
+@media (max-width: 359px) {
+  #site-header .brand-lockup img {
+    height: 28px;
+  }
+
+  #site-header .header-menu-toggle {
+    margin-left: -6px;
+  }
+}
+
+body.tb-menu-open {
+  overflow: hidden;
+}
+
+/* The chat button (z-index 13000) would sit on top of the open panel. */
+body.tb-menu-open #tb-chat-widget-root {
+  visibility: hidden;
+}
+
+#site-header .header-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+}
+
+#site-header .header-menu[hidden] {
+  display: none;
+}
+
+#site-header .header-menu-backdrop {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--text) 50%, transparent);
+  opacity: 0;
+  transition: opacity var(--motion-fast) ease;
+}
+
+#site-header .header-menu.is-open .header-menu-backdrop {
+  opacity: 1;
+}
+
+#site-header .header-menu-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(86vw, 340px);
+  padding: 0.5rem 0 1.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--brand-deep);
+  color: var(--on-brand-deep);
+  box-shadow: var(--shadow-sm);
+  transform: translateX(-100%);
+  transition: transform var(--motion-fast) var(--ease-soft);
+}
+
+#site-header .header-menu.is-open .header-menu-panel {
+  transform: none;
+}
+
+#site-header .header-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.25rem 0.5rem 0.5rem 1.25rem;
+}
+
+#site-header .header-menu-title {
+  margin: 0;
+  color: var(--on-brand-deep);
+  font-size: 1.25rem;
+}
+
+#site-header .header-menu-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--on-brand-deep);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+#site-header .header-menu-close:hover {
+  background: color-mix(in srgb, var(--on-brand-deep) 14%, transparent);
+}
+
+#site-header .header-menu-close:focus-visible {
+  outline: 2px solid var(--on-brand-deep);
+  outline-offset: -2px;
+}
+
+#site-header .header-menu-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#site-header .header-menu-link {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 1.25rem;
+  border-top: 1px solid color-mix(in srgb, var(--on-brand-deep) 14%, transparent);
+  color: var(--on-brand-deep);
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+#site-header .header-menu-link:hover {
+  background: color-mix(in srgb, var(--on-brand-deep) 10%, transparent);
+}
+
+#site-header .header-menu-link.is-active {
+  background: color-mix(in srgb, var(--on-brand-deep) 16%, transparent);
+  box-shadow: inset 4px 0 0 var(--on-brand-deep);
+}
+
+#site-header .header-menu-link:focus-visible {
+  outline: 2px solid var(--on-brand-deep);
+  outline-offset: -4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #site-header .header-menu-backdrop,
+  #site-header .header-menu-panel {
+    transition: none;
+  }
+}
+
+/* The menu button is for phones only (after its base rule above). */
+@media (min-width: 769px) {
+  #site-header .header-menu-toggle {
+    display: none;
+  }
+}
