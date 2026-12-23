@@ -4457,46 +4457,154 @@ window.TBProductPage = (function createProductPage() {
     return typeof fold === "function" ? fold(value) : normalizeItemName(value);
   }
 
-  // Related products (REFACTOR_PLAN Phase 5): same category in display order,
-  // topped up by shared tags (most shared first), then by newest. Capped at 4.
+  // ---------- "You might also like" (2026-12-23) ----------
+  // Up to 4, as a mix: 2 from the same category (not near-copies of this
+  // product or of each other), 1 on sale (else a featured one), 1 from
+  // another category. A slot that can't be filled is topped up from the
+  // rest. Never this product, never twice.
+  // Order within each pool comes from a seed kept for the tab's session
+  // (sessionStorage, new key), hashed with the two product ids: the same
+  // product shows the same picks on every re-render and reload during a
+  // visit, and a new visit can show others.
+  const RELATED_SEED_KEY = "toke_bakes_related_seed";
+  let relatedSeed = "";
+
+  function getRelatedSeed() {
+    if (relatedSeed) return relatedSeed;
+    try {
+      relatedSeed = sessionStorage.getItem(RELATED_SEED_KEY) || "";
+    } catch {}
+    if (!relatedSeed) {
+      relatedSeed = Math.random().toString(36).slice(2, 10);
+      try {
+        sessionStorage.setItem(RELATED_SEED_KEY, relatedSeed);
+      } catch {}
+    }
+    return relatedSeed;
+  }
+
+  // FNV-1a, 32-bit. Only used to order candidates.
+  function hashText(text) {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < text.length; i += 1) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return hash;
+  }
+
+  const TITLE_STOP_WORDS = new Set(["a", "an", "and", "the", "of", "with", "in", "inch", "inches"]);
+
+  function titleWords(title) {
+    return new Set(
+      matchKey(title)
+        .split(/[^a-z0-9]+/)
+        .filter((word) => word && !TITLE_STOP_WORDS.has(word) && !/^\d+$/.test(word)),
+    );
+  }
+
+  // Near-copy: half or more of the title words shared ("Red Velvet Cake" /
+  // "Red Velvet Cake 10 inch"), so the row doesn't show one product twice.
+  function isNearCopy(wordsA, wordsB) {
+    if (!wordsA.size || !wordsB.size) return false;
+    let shared = 0;
+    wordsA.forEach((word) => {
+      if (wordsB.has(word)) shared += 1;
+    });
+    return shared / (wordsA.size + wordsB.size - shared) >= 0.5;
+  }
+
+  // Featured menu ids: the featured cache if the home page filled it, else
+  // one request (only reached when nothing is on sale).
+  async function getFeaturedMenuIds() {
+    const cached = readFeaturedMenuIds();
+    if (cached.length) return cached;
+    try {
+      const rows = await loadFromSupabase(API_ENDPOINTS.FEATURED, buildFeaturedQuery());
+      return normalizeFeaturedItems(rows)
+        .filter(isFeaturedActive)
+        .map((row) => normalizeItemId(row.menu_item_id))
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
   async function getRelatedItems(item, force = false) {
     const itemId = normalizeItemId(item.id);
-    const others = await getMenuList(itemId, force);
-    const categoryKey = matchKey(item.category);
-    const tagKeys = new Set(toArray(item.tags).map(matchKey).filter(Boolean));
-
-    const sameCategory = [];
-    const byTags = [];
-    const rest = [];
-    others.forEach((other, order) => {
-      if (categoryKey && matchKey(other.category) === categoryKey) {
-        sameCategory.push(other);
-        return;
-      }
-      const shared = new Set(
-        toArray(other.tags)
-          .map(matchKey)
-          .filter((tag) => tagKeys.has(tag)),
-      ).size;
-      if (shared > 0) {
-        byTags.push({ other, shared, order });
-      } else {
-        rest.push(other);
-      }
-    });
-    byTags.sort((a, b) => b.shared - a.shared || a.order - b.order);
-    const newest = rest
-      .map((other, order) => ({
-        other,
-        order,
-        created: Date.parse(other.created_at || "") || 0,
+    const seed = `${getRelatedSeed()}|${itemId}|`;
+    const seen = new Set([itemId]);
+    const candidates = (await getMenuList(itemId, force))
+      .filter((other) => {
+        const id = normalizeItemId(other.id);
+        if (!id || seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .map((other) => ({
+        item: other,
+        id: normalizeItemId(other.id),
+        category: matchKey(other.category),
+        words: titleWords(other.title),
+        rank: hashText(seed + normalizeItemId(other.id)),
       }))
-      .sort((a, b) => b.created - a.created || a.order - b.order)
-      .map((entry) => entry.other);
+      .sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
 
-    return sameCategory
-      .concat(byTags.map((entry) => entry.other), newest)
-      .slice(0, SUGGESTION_LIMIT);
+    const categoryKey = matchKey(item.category);
+    const ownWords = titleWords(item.title);
+    const picked = [];
+    const isPicked = (entry) => picked.includes(entry);
+    const pick = (entry) => {
+      if (entry && !isPicked(entry) && picked.length < SUGGESTION_LIMIT) {
+        picked.push(entry);
+      }
+      return entry;
+    };
+    const differsFromPicked = (entry) =>
+      !isNearCopy(entry.words, ownWords) &&
+      !picked.some((other) => isNearCopy(entry.words, other.words));
+
+    // 1-2: same category, near-copies only if nothing else is left.
+    const sameCategory = candidates.filter(
+      (entry) => categoryKey && entry.category === categoryKey,
+    );
+    for (let slot = 0; slot < 2; slot += 1) {
+      pick(
+        sameCategory.find((entry) => !isPicked(entry) && differsFromPicked(entry)) ||
+          sameCategory.find((entry) => !isPicked(entry)),
+      );
+    }
+
+    // 3: on sale, else featured.
+    const onSale = candidates.find(
+      (entry) =>
+        !isPicked(entry) &&
+        getComputedDiscount(entry.item.original_price, entry.item.price),
+    );
+    if (onSale) {
+      pick(onSale);
+    } else {
+      const featuredIds = new Set(await getFeaturedMenuIds());
+      pick(candidates.find((entry) => !isPicked(entry) && featuredIds.has(entry.id)));
+    }
+
+    // 4: another category, preferably one not already in the row.
+    const otherCategory = candidates.filter(
+      (entry) => !isPicked(entry) && entry.category !== categoryKey,
+    );
+    pick(
+      otherCategory.find(
+        (entry) => !picked.some((other) => other.category === entry.category),
+      ) || otherCategory[0],
+    );
+
+    // Top up any empty slot from the rest (still avoiding near-copies first).
+    candidates
+      .filter((entry) => !isPicked(entry) && differsFromPicked(entry))
+      .forEach(pick);
+    candidates.forEach(pick);
+
+    return picked.map((entry) => entry.item);
   }
 
   // Fills (or refreshes) the related row under the product. Runs on every

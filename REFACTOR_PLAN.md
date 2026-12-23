@@ -49,8 +49,10 @@ than pages.
 | V-H | Themed hero slides: five shipped art slides in `images/hero/`, wash off for them only (SW v63) | Built, **committed locally, awaiting owner review/push**. Owner runs supabase-hero-themed-slides.sql **after** the push is live. See V-H below |
 | — | Content sync fix: updates that needed a manual refresh, "New updates are now live" never shown (outside the phases, update-sync.js) | Built, **committed locally, awaiting owner review/push**. Same SW v63 as V-H. See "Content sync fix" below |
 | — | Bigger desktop logo with a readable "CAKES": header-banner-white.webp 480x256 (was 480x231), 72px tall above 768px (was 60px), header padding 0.25rem so it fits the 80px band; #logo-critical on all five pages in step; phones unchanged (SW v64) | Built, **committed locally, awaiting owner review/push**. Checked at 769/1024/1366/1920 on home, product, order and privacy: header 80px, logo not clipped, page and hero positions unchanged, search moves 7px right (47px+ from the logo), slim bar unchanged |
-| — | Page layout pass (SW v65): fact row under the hero removed (settings data and admin fields untouched; the fact_* columns now drive nothing on the storefront); product page gets a quiet "Delivery across Abuja · Order on WhatsApp" line under the buttons, with the product's own "Needs N days' notice" moved there from under the price; one gutter for everything below the hero (`--page-gutter` 16/24/32px at <600/600/1024px, `--page-max` 1280px content width, one rule in "PAGE LAYOUT" at the end of style.css; sections set only padding-block); featured row and "Shop all" lose their panel (a panel with no inner padding would hug the cards), cart and legal panels keep theirs with edges on the gutter line; thin quiet scrollbar (webkit rules + scrollbar-width/color where webkit isn't supported) | Built, **committed locally, awaiting owner review/push**. Checked at 360/390/768/1024/1366/1920 on home, product, order (privacy/terms at 360/768/1366): every section and footer row on the same edge (16/16/24/32/43/320px), no sideways scroll, product line 33px clear of the buttons. Also fixed: the legal pages put the panel class on `<main>`, which the SPA never swaps, so after privacy -> home the whole home page (hero included) sat in the 900px panel; the panel is now a section inside main. The featured panel also sat flush left on wide screens (margin 0 instead of auto). Not done: the header still has its own layout (logo at 103px at 1366 vs the gutter's 43px); putting it on the token is a follow-up if wanted. |
+| — | Page layout pass (SW v65): fact row under the hero removed (settings data and admin fields untouched; the fact_* columns now drive nothing on the storefront); product page gets a quiet "Delivery across Abuja · Order on WhatsApp" line under the buttons, with the product's own "Needs N days' notice" moved there from under the price; one gutter for everything below the hero (`--page-gutter` 16/24/32px at <600/600/1024px, `--page-max` 1280px content width, one rule in "PAGE LAYOUT" at the end of style.css; sections set only padding-block); featured row and "Shop all" lose their panel (a panel with no inner padding would hug the cards), cart and legal panels keep theirs with edges on the gutter line; thin quiet scrollbar (webkit rules + scrollbar-width/color where webkit isn't supported) | Built, **committed locally, awaiting owner review/push**. Checked at 360/390/768/1024/1366/1920 on home, product, order (privacy/terms at 360/768/1366): every section and footer row on the same edge (16/16/24/32/43/320px), no sideways scroll, product line 33px clear of the buttons. Also fixed: the legal pages put the panel class on `<main>`, which the SPA never swaps, so after privacy -> home the whole home page (hero included) sat in the 900px panel; the panel is now a section inside main. The featured panel also sat flush left on wide screens (margin 0 instead of auto). The header was put on the gutter in V-B2 (SW v67). |
 | V-B | Visual Pass B: new product cards + product page redesign, from the owner's Design canvas mock "Toke Bakes product page redesign" (SW v66) | **Done.** Built, **committed locally, awaiting owner review/push**. Checked at 360/390/768/1024/1366/1920 on home, deals view, a sale product, a product with a lead time and one without, in all six themes (layout and contrast), plus the cart flow from the + button and from the product page. See "V-B Visual Pass B" below; the admin round it leaves is listed there |
+| V-B2 | Visual Pass B follow-up: header on the page gutter, featured cards capped at the grid's card width, mixed "You might also like" picks (SW v67) | Built, **committed locally, awaiting owner review/push**. See "V-B2" below |
+| H-1 | Home layout: "Most loved" row, one preview row per category with "See all", deals row | Not started. **Next after the admin round.** See "Planned home layout" under V-B2 |
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
 | S-2 | Search redesign, stage 2: dedicated results view with its own URL; the home page's `?q=` filtered state removed | Not started. After S-1. See "Search redesign" in section 2 |
@@ -152,6 +154,42 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### V-B2 Visual Pass B follow-up (2026-12-23, SW v67)
+- **Header on the gutter.** `#site-header .header-inner` (and the slim bar)
+  pads its sides to `max(--page-gutter, (100% - --page-max) / 2)`, so the
+  logo and cart sit on the same edges as every section below at every width
+  (checked 360-1920: 0px difference on home and product pages). Padding,
+  not width, so the green band and the fixed slim bar still run edge to
+  edge. Below 360px the header keeps its 0.75rem sides (the lockup and three
+  icons need the room). Header 80/64px and slim bar 58.8px unchanged. The
+  hero copy keeps its own spacing (it clears the carousel arrows); it now
+  starts right of the logo on PC (103px vs 43px at 1366).
+- **Featured row.** Featured cards are exactly the grid's card width on PC:
+  column count set by container width (2 below 768px, 3 to 1031px, 4 from
+  1032px, matching the grid's `minmax(240px, 1fr)` with 24px gaps), and a
+  short row is centred ("PRODUCT CARD GRIDS" in style.css; change both
+  together). On phones the row stays a sideways scroller; a short one is
+  centred (`justify-content: safe center`), a long one starts at the left.
+- **"You might also like"** (`getRelatedItems` in TBProductPage): at most 4,
+  as a mix: 2 from the same category (skipping near-copies: half or more of
+  the title words shared, sizes and numbers ignored), 1 on sale (else a
+  featured product; the featured list is read from the home page's cache,
+  else fetched once), 1 from another category (preferably one not already
+  in the row). Empty slots are topped up from the rest. Never the current
+  product, no duplicates; fewer than 4 others shows what there is, none
+  hides the row. Order within each pool comes from a per-tab seed
+  (sessionStorage `toke_bakes_related_seed`, a new key) hashed with the
+  product ids: the same picks on re-render, reload and coming back during a
+  visit; a new visit can differ (5 sessions gave 5 different sets in the
+  check). "Popular right now" on the not-found page is unchanged.
+
+**Planned home layout (H-1, next after the admin round, owner 2026-12-23):**
+1. "Most loved" row, driven by the `is_featured` checkbox.
+2. One preview row per category: up to 8 cards, swipeable on phones, 4 with
+   arrows on PC, no auto-scroll, and a "See all" link to that category's
+   own page.
+3. Then a deals row, only when deals exist.
 
 ### V-B Visual Pass B: cards + product page (2026-12-23, SW v66)
 Follows the owner's Design canvas mock "Toke Bakes product page redesign"
@@ -3915,7 +3953,7 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. (Since v58 they are network-first.) Currently **v66** (v63 = themed hero slides + content sync fix, v64 = bigger desktop logo, v65 = page layout pass, v66 = Visual Pass B; v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. (Since v58 they are network-first.) Currently **v67** (v63 = themed hero slides + content sync fix, v64 = bigger desktop logo, v65 = page layout pass, v66 = Visual Pass B, v67 = its follow-up; v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,

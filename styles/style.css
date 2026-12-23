@@ -5116,11 +5116,34 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   perspective: none;
 }
 
-/* A short featured row (fewer cards than columns) is centred under its
-   centred heading; columns stop at the grid's own card width. */
-#featured-container {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 302px));
-  justify-content: center;
+/* Featured cards are exactly as wide as the grid's cards, and a short row
+   (fewer cards than columns) is centred under its centred heading. The
+   grid above fits floor((W + 24) / 264) columns of minmax(240px, 1fr) in
+   a row W wide; the featured row has the same W, so the same counts are
+   set here by container width: 2 below 768px, 3 to 1031px, 4 from 1032px
+   (4 is the most at the 1280 max). auto-fit drops the empty columns, so
+   justify-content can centre the rest. Change both together. */
+@media (min-width: 769px) {
+  .storefront-featured {
+    container-type: inline-size;
+  }
+
+  #featured-container {
+    grid-template-columns: repeat(auto-fit, calc((100% - 24px) / 2));
+    justify-content: center;
+  }
+
+  @container (min-width: 768px) {
+    #featured-container {
+      grid-template-columns: repeat(auto-fit, calc((100% - 2 * 24px) / 3));
+    }
+  }
+
+  @container (min-width: 1032px) {
+    #featured-container {
+      grid-template-columns: repeat(auto-fit, calc((100% - 3 * 24px) / 4));
+    }
+  }
 }
 
 /* Rows sit on the page gutter like every section; the track's 4px side
@@ -5149,13 +5172,37 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
     gap: 24px 12px;
   }
 
-  /* justify-content: centring an overflowing scroller would push its
-     first cards out of reach on the left. */
-  .storefront-featured #featured-container,
+  /* "safe": a short featured row is centred, but one that overflows
+     starts at the left (plain centring would push its first cards out of
+     reach). Product rows always start at the left. */
+  .storefront-featured #featured-container {
+    justify-content: safe center;
+  }
+
   .product-row-track {
     justify-content: start;
+  }
+
+  .storefront-featured #featured-container,
+  .product-row-track {
     grid-auto-columns: calc((100% - 12px) / 2.2);
     gap: 12px;
     padding-block: 4px 1rem;
+  }
+}
+
+/* ================== HEADER ON THE PAGE GUTTER (2026-12-23) ==================
+   The header bar's content (logo, search, cart) sits on the same edges as
+   the sections below: --page-gutter at the sides, --page-max wide. Done
+   with padding rather than width, so the band (and the fixed slim bar)
+   still runs edge to edge. Below 360px the header keeps its 0.75rem sides
+   (the lockup and three icons need the 8px). The hero is not affected. */
+@media (min-width: 360px) {
+  #site-header .header-inner,
+  html[data-page-header="hero"][data-header-slim] #site-header .header-inner {
+    box-sizing: border-box;
+    max-width: none;
+    padding-left: max(var(--page-gutter), calc((100% - var(--page-max)) / 2));
+    padding-right: max(var(--page-gutter), calc((100% - var(--page-max)) / 2));
   }
 }
