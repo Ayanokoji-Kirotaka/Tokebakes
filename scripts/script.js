@@ -2494,9 +2494,9 @@ function formatCategoryLabel(raw) {
     .join(" ");
 }
 
-// One card for every list (Visual Pass B, 2026-12-23): square photo with
-// the discount chip (top-left) and a round add button (bottom-right), then
-// name, category and price. No description, no lead time (both are on the
+// One card for every list (Visual Pass B, refined 2026-12-23): one tile
+// with the square photo inset (discount chip top-left), then name,
+// category, and a bottom row of price (left) and add button (right). No description, no lead time (both are on the
 // product page). What varies by context:
 //   menu      price; the card opens the product page
 //   featured  price + link only when linked to a menu item; otherwise
@@ -2602,28 +2602,6 @@ function renderProductCard(
     figure.appendChild(discountChip);
   }
 
-  // The round button sits on the photo but outside both links (a button
-  // inside <a> is invalid, and a click on it must not open the page).
-  if (showQuickAdd) {
-    card.dataset.quickAddId = quickAddId;
-    const add = document.createElement("button");
-    add.type = "button";
-    add.className = "product-card-add";
-    add.dataset.quickAdd = "true";
-    add.setAttribute("aria-label", `Add ${titleText} to cart`);
-    add.appendChild(tbIcon("plus"));
-    figure.appendChild(add);
-  } else if (showAskLink) {
-    const ask = document.createElement("a");
-    ask.className = "product-card-add product-card-add--ask";
-    ask.href = `https://wa.me/${BUSINESS_PHONE_WAME}?text=${encodeURIComponent(
-      `Hi Toke Bakes, I'd like to ask about "${titleText}".`,
-    )}`;
-    ask.setAttribute("aria-label", `Ask about ${titleText} on WhatsApp`);
-    ask.appendChild(tbIcon("whatsapp"));
-    figure.appendChild(ask);
-  }
-
   card.appendChild(figure);
 
   const body = document.createElement("div");
@@ -2649,6 +2627,11 @@ function renderProductCard(
     body.appendChild(category);
   }
 
+  // Bottom row: price on the left, the add button on the right (outside
+  // both links: a button inside <a> is invalid, and a click on it must not
+  // open the page).
+  const foot = document.createElement("div");
+  foot.className = "product-card-foot";
   if (showPricing && priceValue > 0) {
     const pricing = document.createElement("p");
     pricing.className = "product-card-price";
@@ -2667,8 +2650,28 @@ function renderProductCard(
       was.append(wasLabel, formatNairaValue(discount.originalPrice));
       pricing.append(" ", was);
     }
-    body.appendChild(pricing);
+    foot.appendChild(pricing);
   }
+  if (showQuickAdd) {
+    card.dataset.quickAddId = quickAddId;
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "product-card-add";
+    add.dataset.quickAdd = "true";
+    add.setAttribute("aria-label", `Add ${titleText} to cart`);
+    add.appendChild(tbIcon("plus"));
+    foot.appendChild(add);
+  } else if (showAskLink) {
+    const ask = document.createElement("a");
+    ask.className = "product-card-add product-card-add--ask";
+    ask.href = `https://wa.me/${BUSINESS_PHONE_WAME}?text=${encodeURIComponent(
+      `Hi Toke Bakes, I'd like to ask about "${titleText}".`,
+    )}`;
+    ask.setAttribute("aria-label", `Ask about ${titleText} on WhatsApp`);
+    ask.appendChild(tbIcon("whatsapp"));
+    foot.appendChild(ask);
+  }
+  if (foot.childElementCount) body.appendChild(foot);
 
   card.appendChild(body);
   return card;

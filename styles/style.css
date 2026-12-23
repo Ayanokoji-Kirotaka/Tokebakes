@@ -5107,8 +5107,8 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
    One card size everywhere (product-card.css): two per row on phones,
    about 240px wide on larger screens (four across at the 1280 max). The
    featured row and the product rows scroll sideways and show the same card
-   size as the grid. Cards no longer lift on hover, so the rows need no
-   extra room for shadows. */
+   size as the grid. Sideways rows keep a little padding for the tile
+   shadow and the small hover lift. */
 #featured-container,
 .storefront-catalogue #menu-container {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
@@ -5156,7 +5156,8 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   grid-auto-columns: calc((100% - 2 * 24px) / 3);
   gap: 24px;
   margin-inline: -4px;
-  padding: 4px 4px 1rem;
+  /* Room for the tile shadow and the 3px hover lift (overflow-x clips). */
+  padding: 8px 4px 1.25rem;
   scroll-padding-inline: 4px;
 }
 
@@ -5187,7 +5188,7 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   .product-row-track {
     grid-auto-columns: calc((100% - 12px) / 2.2);
     gap: 12px;
-    padding-block: 4px 1rem;
+    padding-block: 8px 1.25rem;
   }
 }
 

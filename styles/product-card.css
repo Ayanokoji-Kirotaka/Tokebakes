@@ -1,35 +1,54 @@
 /* =====================================================================
    Product card: the one card used for every product list (home grid,
    deals view, featured row, product rows). Markup: renderProductCard() in
-   scripts/script.js. Visual Pass B (2026-12-23):
+   scripts/script.js. Visual Pass B, refined 2026-12-23:
 
-     square photo, rounded, no frame
-       .product-chip--discount   top-left, "-26%"
-       .product-card-add         round + (quick add) bottom-right; on an
-                                 unlinked featured card a round WhatsApp link
-     name (2 lines max), category (muted), price (deals: now + struck was)
+     one tile (card surface tokens, thin border, soft shadow, 20px corners,
+     8px padding)
+       square photo inset, 14px corners
+         .product-chip--discount   top-left, "-26%"
+       name (2 lines max), category (muted)
+       .product-card-foot        price left (deals: + struck old price),
+                                 .product-card-add right: 44px rounded-
+                                 square + (quick add), or on an unlinked
+                                 featured card a WhatsApp link
 
-     .product-card--menu / --featured  same look; the modifier is kept for
-                                       scripts and analytics
+   Mouse/trackpad devices hide the add button until the card is hovered or
+   has focus inside it (its space stays reserved); touch always shows it.
 
    Colours: theme tokens only, the loose end 9 set (style.css :root, each
-   theme remaps them). The + uses the configurator "Add to Cart" pair
-   (--action-secondary / --on-action-secondary), the chip the card CTA pair
-   (--tb-card-cta-start/-end, else --primary / --tb-card-on-accent), the
-   price --accent-text. Shadows use --shadow.
+   theme remaps them). Tile: --tb-card-shell-start/-end, --border, shadows
+   via --shadow. The + uses the configurator "Add to Cart" pair
+   (--action-secondary / --on-action-secondary), the chip the card CTA
+   pair (--tb-card-cta-start/-end, else --primary / --tb-card-on-accent),
+   the price --accent-text.
 
    Loaded on every public page (the SPA never swaps <head>), after the
    theme stylesheet.
    ===================================================================== */
 
-/* ---------- Shell ---------- */
+/* ---------- Tile ---------- */
 .product-card {
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: linear-gradient(
+    180deg,
+    var(--tb-card-shell-start),
+    var(--tb-card-shell-end)
+  );
+  box-shadow:
+    0 1px 2px var(--shadow),
+    0 6px 18px color-mix(in srgb, var(--shadow) 60%, transparent);
   text-align: left;
   color: var(--text);
+  transition:
+    transform var(--motion-medium) var(--ease-soft),
+    box-shadow var(--motion-medium) ease;
   animation: tbCardEnter 620ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
   animation-delay: calc(var(--tb-stagger-index, 0) * 45ms);
 }
@@ -63,7 +82,7 @@
 .product-card-media {
   position: relative;
   aspect-ratio: 1 / 1;
-  border-radius: 16px;
+  border-radius: 14px;
   overflow: hidden;
   background: var(--surface-2);
 }
@@ -83,12 +102,6 @@
 .product-card-media.is-ready img,
 .product-card-media img.is-ready {
   opacity: 1;
-}
-
-@media (hover: hover) {
-  .product-card:hover .product-card-media img {
-    transform: scale(1.04);
-  }
 }
 
 /* ---------- Discount chip ---------- */
@@ -117,70 +130,12 @@
   );
 }
 
-/* ---------- Round add button ---------- */
-.product-card-add {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--action-secondary, var(--secondary));
-  color: var(--on-action-secondary);
-  font-size: 1.25rem;
-  text-decoration: none;
-  cursor: pointer;
-  box-shadow: 0 2px 8px var(--shadow);
-  transition:
-    transform var(--motion-fast) var(--ease-soft),
-    opacity var(--motion-fast) ease;
-}
-
-.product-card-add .tb-icon {
-  width: 1em;
-  height: 1em;
-}
-
-.product-card-add:hover {
-  transform: scale(1.06);
-}
-
-.product-card-add:active {
-  transform: scale(0.94);
-}
-
-.product-card-add:focus-visible {
-  outline: 3px solid var(--text);
-  outline-offset: 2px;
-}
-
-/* Just added (initProductCardQuickAdd): calmer for 1.5s. */
-.product-card-add[data-added="true"] {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.product-card-add:disabled {
-  cursor: default;
-}
-
-/* Overlays stay hidden until the theme has painted (see inline head script). */
-html[data-overlay-ready="0"] .product-chip,
-html[data-overlay-ready="0"] .product-card-add {
-  visibility: hidden;
-}
-
-/* ---------- Copy: name, category, price ---------- */
+/* ---------- Copy: name, category ---------- */
 .product-card-body {
   display: flex;
   flex-direction: column;
-  padding-top: 10px;
+  flex: 1 1 auto;
+  padding: 10px 4px 2px;
 }
 
 /* .product-card in front: beats section heading rules such as
@@ -223,15 +178,29 @@ html[data-overlay-ready="0"] .product-card-add {
   line-height: 1.35;
 }
 
+/* ---------- Bottom row: price + add ---------- */
+.product-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  /* The button lines up with the photo's right edge; the price stays on
+     the text's 4px inset. */
+  margin-right: -4px;
+  padding-top: 8px;
+}
+
 .product-card-price {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: 6px;
-  margin: 6px 0 0;
-  font-size: 0.95rem;
-  font-weight: 700;
-  line-height: 1.3;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 800;
+  line-height: 1.25;
 }
 
 .product-card-now,
@@ -245,11 +214,85 @@ html[data-overlay-ready="0"] .product-card-add {
   font-weight: 500;
 }
 
-@media (min-width: 769px) {
-  .product-card-media {
-    border-radius: 18px;
+.product-card-add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--action-secondary, var(--secondary));
+  color: var(--on-action-secondary);
+  font-size: 1.25rem;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    opacity var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-soft);
+}
+
+.product-card-add .tb-icon {
+  width: 1em;
+  height: 1em;
+}
+
+.product-card-add:active {
+  transform: scale(0.94);
+}
+
+.product-card-add:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* Just added (initProductCardQuickAdd): calmer for 1.5s. */
+.product-card-add[data-added="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.product-card-add:disabled {
+  cursor: default;
+}
+
+/* Overlays stay hidden until the theme has painted (see inline head script). */
+html[data-overlay-ready="0"] .product-chip,
+html[data-overlay-ready="0"] .product-card-add {
+  visibility: hidden;
+}
+
+/* ---------- Mouse / trackpad: hover reveal + lift ----------
+   The add button waits for hover or focus inside the card (Tab reaches it
+   and it shows); opacity only, so its space stays and nothing moves.
+   Touch screens never match this query and always show it. */
+@media (hover: hover) and (pointer: fine) {
+  .product-card-add {
+    opacity: 0;
   }
 
+  .product-card:hover .product-card-add,
+  .product-card:focus-within .product-card-add,
+  .product-card-add[data-added="true"] {
+    opacity: 1;
+  }
+
+  .product-card:hover {
+    transform: translateY(-3px);
+    box-shadow:
+      0 2px 4px var(--shadow),
+      0 12px 28px var(--shadow);
+  }
+
+  .product-card:hover .product-card-media img {
+    transform: scale(1.03);
+  }
+}
+
+@media (min-width: 769px) {
   .product-chip {
     top: 10px;
     left: 10px;
@@ -258,8 +301,6 @@ html[data-overlay-ready="0"] .product-card-add {
   }
 
   .product-card-add {
-    right: 10px;
-    bottom: 10px;
     width: 46px;
     height: 46px;
   }
@@ -268,9 +309,12 @@ html[data-overlay-ready="0"] .product-card-add {
     padding-top: 12px;
   }
 
-  .product-card .product-card-title,
-  .product-card-price {
+  .product-card .product-card-title {
     font-size: 1rem;
+  }
+
+  .product-card-price {
+    font-size: 1.125rem;
   }
 
   .product-card-category,
@@ -316,6 +360,7 @@ html:root .product-card-snippet {
 /* ---------- Reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   .product-card,
+  .product-card:hover,
   .product-card-media img,
   .product-card-add {
     animation: none !important;
@@ -335,6 +380,10 @@ html:root .product-card-snippet {
   flex-direction: column;
   gap: 0.5rem;
   min-height: 100%;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
 }
 
 .tb-skel {
@@ -352,7 +401,7 @@ html:root .product-card-snippet {
 
 .tb-skel--media {
   aspect-ratio: 1 / 1;
-  border-radius: 16px;
+  border-radius: 14px;
   margin-bottom: 0.25rem;
 }
 
