@@ -65,10 +65,11 @@ const PRECACHE_URLS = [
   "scripts/sw-register.js",
   "images/logos/logo.webp",
   "images/icons/favicon.webp",
-  "images/icons/icon-192.png",
-  "images/icons/icon-512.png",
+  // icon-192.png / icon-512.png are byte-identical copies of the -v3 files
+  // that nothing links any more, and the browser fetches the 512px manifest
+  // icon itself when installing; precaching them cost every visitor 574 KB
+  // per SW version (C-1). The files stay on the server.
   "images/icons/icon-192-v3.png",
-  "images/icons/icon-512-v3.png",
 ];
 
 const inFlightFetches = new Map();
