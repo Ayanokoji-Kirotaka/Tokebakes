@@ -3,7 +3,6 @@
 
 /* ================== LIGHT MODE ================== */
 :root {
-
   /* Rose pink */
   --primary: #e63961;
   --primary-strong: #ff7a9b;
@@ -11,9 +10,6 @@
 
   /* Romantic violet */
   --secondary: #b5179e;
-
-  /* Accent (soft love glow) */
-  --accent: #ffb3c6;
 
   /* Text */
   --text: #2b1a1f;

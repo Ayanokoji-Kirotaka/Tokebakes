@@ -3,7 +3,6 @@
 
 /* ================== LIGHT MODE ================== */
 :root {
-
   /* Pumpkin orange */
   --primary: #ff6a00;
   --primary-strong: #ff8c1a;
@@ -11,9 +10,6 @@
 
   /* Witch purple */
   --secondary: #4b2a63;
-
-  /* Accent glow (candle/moon) */
-  --accent: #ffc94d;
 
   /* Text */
   --text: #1a1a1a;

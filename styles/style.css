@@ -87,10 +87,6 @@
   --accent-text: var(--primary-strong);
   --on-action-secondary: #ffffff;
   --tb-card-on-accent: var(--on-primary); /* card CTA + discount chip */
-  --bg-primary: #1d130d;
-  --bg-secondary: #2f1f18;
-  --text-primary: #f9efe6;
-  --text-secondary: #d6bda9;
 }
 
 * {
@@ -148,8 +144,6 @@ h1,
 h2,
 h3,
 h4,
-.section-title,
-.brand-name,
 .brand h1,
 .brand h2 {
   font-family: var(--font-display);
@@ -502,24 +496,6 @@ header {
   max-width: 580px;
 }
 
-.eyebrow {
-  display: inline-flex;
-  font-size: 0.8rem;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--primary-strong);
-  font-weight: 700;
-}
-
-.hero-logo {
-  width: 130px;
-  height: 130px;
-  border-radius: 50%;
-  padding: 0.6rem;
-  background: radial-gradient(circle at top, rgba(255, 235, 210, 0.85), rgba(255, 255, 255, 0.12));
-  box-shadow: 0 18px 45px rgba(45, 24, 13, 0.12);
-}
-
 .hero h2 {
   font-size: clamp(2.8rem, 5vw, 4.5rem);
   line-height: 0.98;
@@ -634,10 +610,6 @@ header {
     align-items: center;
     text-align: center;
   }
-
-  .hero-logo {
-    margin: 0 auto;
-  }
 }
 
 @media (max-width: 640px) {
@@ -725,79 +697,6 @@ header {
 /* FEATURED, MENU, SPECIALS, ORDER SECTIONS */
 
 /* ================== FEATURED CREATIONS ================== */
-.featured {
-  text-align: center;
-  padding-block: 5rem 3rem;
-  position: relative;
-  background: var(--surface-secondary);
-  margin-block: 3rem;
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  border: 1px solid rgba(141, 93, 60, 0.12);
-  box-shadow: 0 26px 58px rgba(45, 24, 13, 0.08);
-}
-
-.featured::before,
-.featured::after {
-  display: none;
-}
-
-.featured > h3 {
-  font-size: clamp(2.3rem, 4vw, 3rem);
-  margin-bottom: 0.6rem;
-  color: var(--text);
-}
-
-.featured .section-copy {
-  max-width: 660px;
-  margin: 0.4rem auto 2rem;
-  color: var(--text-light);
-  font-size: 1rem;
-  line-height: 1.85;
-}
-
-.featured::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(230, 122, 0, 0.5),
-    transparent
-  );
-}
-
-.featured::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(230, 122, 0, 0.5),
-    transparent
-  );
-}
-
-#featured-container,
-.featured-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
-
-  /* Adjust this value to change the gap to your preference */
-  gap: 0.5rem;
-
-  margin-top: 3rem;
-  position: relative;
-  z-index: 1;
-}
 
 @keyframes featuredItemAppear {
   from {
@@ -823,15 +722,6 @@ header {
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 2rem;
   margin-top: 2.5rem;
-}
-
-.item-card-price {
-  margin: 1rem 0;
-  position: relative;
-  font-size: 1.6rem;
-  font-weight: 800;
-  color: #d35400;
-  transition: all 0.5s cubic-bezier(0.2, 0.8, 0.4, 1);
 }
 
 @keyframes addConfirmation {
@@ -975,25 +865,6 @@ header {
   display: flex;
   justify-content: center;
   gap: 1rem;
-}
-
-#cart-message {
-  background: #fff4e6;
-  color: #6a4b14;
-  padding: 0.625rem 0.875rem;
-  border-radius: 8px;
-  margin-bottom: 0.875rem;
-  display: inline-block;
-  opacity: 0;
-  transform: translateY(-6px);
-  transition:
-    opacity 220ms,
-    transform 220ms;
-}
-
-#cart-message.show {
-  opacity: 1;
-  transform: translateY(0);
 }
 
 /* ================== CONTENT PAGES ================== */
@@ -1144,12 +1015,6 @@ header {
   transform: translateY(-3px);
 }
 
-#order-via-gmail.order-option-btn {
-  background: linear-gradient(180deg, #ff6b6b, #e64a4a);
-  color: white;
-  box-shadow: 0 6px 15px rgba(230, 74, 74, 0.18);
-}
-
 #order-via-whatsapp.order-option-btn {
   background: linear-gradient(180deg, #30d46f, #1ebe5b);
   color: white;
@@ -1164,8 +1029,6 @@ header {
 }
 
 .btn,
-.add-cart,
-.order-now,
 .order-option-btn {
   position: relative;
   overflow: hidden;
@@ -1617,22 +1480,6 @@ body::-webkit-scrollbar-track {
   background: var(--background);
 }
 
-.item-card-price {
-  color: #d35400;
-  font-weight: 700;
-  font-size: 1.25rem;
-  margin-bottom: 1.5rem;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.item-card-price::before {
-  content: "ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¦";
-  font-size: 0.9em;
-  opacity: 0.8;
-}
-
 @keyframes gentleFloat {
   0%,
   100% {
@@ -1883,15 +1730,6 @@ body::-webkit-scrollbar-track {
   opacity: 1;
   transform: translateY(0);
   animation: pulseFade 1.5s infinite;
-}
-
-#sync-status-indicator.updated {
-  display: flex;
-  background: var(--primary);
-  color: var(--on-primary);
-  border-color: var(--primary);
-  opacity: 1;
-  transform: translateY(0);
 }
 
 #sync-status-indicator.error {
@@ -2165,15 +2003,6 @@ body.spa-navigating button {
 
 /* ================== RESPONSIVE DESIGN ================== */
 
-/* Large Desktops (1200px and up) */
-@media (min-width: 1200px) {
-  #featured-container,
-  .featured-grid {
-    grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
-    gap: 3rem;
-  }
-}
-
 /* Mobile and Tablets (768px and down) */
 @media (max-width: 768px) {
   .navbar {
@@ -2190,16 +2019,6 @@ body.spa-navigating button {
 
   .brand h1 {
     font-size: 1.2rem;
-  }
-
-  .featured {
-    padding-block: 4rem;
-  }
-
-  #featured-container,
-  .featured-grid {
-    grid-template-columns: 1fr;
-    gap: 2rem;
   }
 
   .menu-section {
@@ -2300,8 +2119,6 @@ body.spa-navigating button {
     flex-direction: column;
   }
 
-  #featured-container,
-  .featured-grid,
   #menu-container,
   .menu-grid {
     grid-template-columns: 1fr;
@@ -2317,30 +2134,12 @@ body.spa-navigating button {
     padding-bottom: clamp(4rem, 8vh, 6rem);
   }
 
-  .hero-logo {
-    width: 150px;
-    height: 150px;
-  }
-
   .carousel-nav {
     display: none;
   }
 }
 
 /* Menu Image Responsive */
-
-/* Featured Items Responsive */
-@media (max-width: 768px) {
-  .featured {
-    padding-block: 3rem;
-  }
-
-  #featured-container,
-  .featured-grid {
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 2rem;
-  }
-}
 
 /* ================== DESIGN SYSTEM OVERRIDES ================== */
 :root {
@@ -2362,7 +2161,6 @@ body.spa-navigating button {
   --shadow-md: 0 24px 56px rgba(45, 24, 13, 0.14);
   --shadow-lg: 0 38px 90px rgba(45, 24, 13, 0.18);
   --shadow-xl: 0 56px 120px rgba(45, 24, 13, 0.20);
-  --radius-sm: 14px;
   --radius-md: 22px;
   --radius-lg: 32px;
   --radius-xl: 44px;
@@ -2371,10 +2169,6 @@ body.spa-navigating button {
   --page-transition-duration: 200ms;
   --primary-color: var(--primary);
   --secondary-color: var(--primary-strong);
-  --bg-primary: #1d130d;
-  --bg-secondary: #2f1f18;
-  --text-primary: #f9efe6;
-  --text-secondary: #d6bda9;
 }
 
 /* One flat page colour: the old radial highlights on <body> showed as a
@@ -2445,21 +2239,8 @@ header {
   letter-spacing: -0.02em;
 }
 
-.logo-sm,
-.hero-logo {
+.logo-sm {
   filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.12));
-}
-
-.hero-logo {
-  background: radial-gradient(
-    circle at top,
-    rgba(255, 200, 120, 0.45),
-    rgba(0, 0, 0, 0.85)
-  );
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  box-shadow:
-    0 18px 40px rgba(0, 0, 0, 0.4),
-    inset 0 0 0 2px rgba(255, 200, 120, 0.35);
 }
 
 .navbar a {
@@ -2560,7 +2341,6 @@ header {
   box-shadow: var(--shadow-sm);
 }
 
-.featured,
 .menu-section,
 .order-section {
   margin-block: clamp(1.1rem, 2.8vw, 2rem);
@@ -2573,16 +2353,13 @@ header {
   overflow: hidden;
 }
 
-.featured,
 .menu-section,
 .order-section {
   padding-block: clamp(3rem, 4.8vw, 4.25rem);
   text-align: center;
 }
 
-#featured-container,
 #menu-container,
-.featured-grid,
 .menu-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -2594,11 +2371,6 @@ header {
 /* Premium card layout (featured + menu) */
 
 /* Menu price pill (uses existing data-price attribute; no HTML changes) */
-
-.item-card-price {
-  color: var(--primary);
-  text-shadow: 0 4px 10px rgba(230, 122, 0, 0.18);
-}
 
 .order-section {
   background: var(--background);
@@ -2741,13 +2513,11 @@ html:root .menu-section .lead {
   border-radius: var(--radius-lg);
 }
 
-#featured-container[data-loading="true"],
 #menu-container[data-loading="true"] {
   position: relative;
   min-height: 220px;
 }
 
-#featured-container[data-loading="true"]::after,
 #menu-container[data-loading="true"]::after {
   content: "";
   position: absolute;
@@ -2763,13 +2533,11 @@ html:root .menu-section .lead {
   pointer-events: none;
 }
 
-#featured-container[data-loading="true"] .loading-message,
 #menu-container[data-loading="true"] .loading-message {
   position: relative;
   z-index: 1;
 }
 
-#featured-container[data-loading="true"] > :not(.loading-message),
 #menu-container[data-loading="true"] > :not(.loading-message) {
   opacity: 0;
 }
@@ -2938,28 +2706,14 @@ main h2 {
   color: rgba(255, 255, 255, 0.96);
 }
 
-/* ".featured > h3": the section heading only. ".featured h3" also matched
-   every featured card's h3 title and painted it in --secondary (amber in
-   Ramadan: 2.91). Card titles keep --tb-product-title, like menu cards. */
-.featured > h3,
 .menu-section h2,
 .order-section h2 {
   color: var(--heading-accent, var(--secondary));
 }
 
-.featured > h3 {
-  font-size: clamp(2.05rem, 3.9vw, 2.75rem);
-  margin-bottom: 0.75rem;
-}
-
 .bakes-footer {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-}
-
-/* ================== Featured Card Surface ================== */
-#featured-container {
-  perspective: 1400px;
 }
 
 /* ================== Product Card Palette ================== */
@@ -2996,13 +2750,11 @@ main h2 {
   }
 }
 
-#featured-container[data-loading="true"],
 #menu-container[data-loading="true"] {
   position: relative;
   min-height: 220px;
 }
 
-#featured-container[data-loading="true"]::after,
 #menu-container[data-loading="true"]::after {
   content: "";
   position: absolute;
@@ -3018,13 +2770,11 @@ main h2 {
   pointer-events: none;
 }
 
-#featured-container[data-loading="true"] .loading-message,
 #menu-container[data-loading="true"] .loading-message {
   position: relative;
   z-index: 1;
 }
 
-#featured-container[data-loading="true"] > :not(.loading-message),
 #menu-container[data-loading="true"] > :not(.loading-message) {
   opacity: 0;
 }
@@ -3052,23 +2802,16 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   backface-visibility: hidden;
 }
 
-.featured,
 .menu-section,
 .order-section {
   padding-block: clamp(2.8rem, 4.8vw, 4rem);
 }
 
-#featured-container,
 #menu-container,
-.featured-grid,
 .menu-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   gap: clamp(1.2rem, 2.3vw, 1.7rem);
   margin-top: clamp(1.5rem, 3vw, 2.25rem);
-}
-
-.item-card-price {
-  margin: 0;
 }
 
 .theme-card {
@@ -3076,9 +2819,7 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 }
 
 @media (max-width: 1024px) {
-  #featured-container,
   #menu-container,
-  .featured-grid,
   .menu-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
   }
@@ -3093,15 +2834,12 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
     gap: 0.45rem;
   }
 
-  .featured,
   .menu-section,
   .order-section {
     padding-block: 2.45rem;
   }
 
-  #featured-container,
   #menu-container,
-  .featured-grid,
   .menu-grid {
     grid-template-columns: 1fr;
     gap: 1.15rem;
@@ -3128,12 +2866,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
 
 .hero-copy {
   gap: 0.9rem;
-}
-
-.hero .hero-logo,
-.hero img.hero-logo {
-  width: 96px;
-  height: 96px;
 }
 
 .hero h2 {
@@ -3169,9 +2901,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   }
 
   /* The header already shows the logo. */
-  .hero img.hero-logo {
-    display: none;
-  }
 
   .hero .lead {
     font-size: 0.95rem;
@@ -3204,56 +2933,6 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
     right: 0.75rem;
     bottom: 10px;
     font-size: 0.68rem;
-  }
-}
-
-/* ---------- Featured row ---------- */
-.storefront-featured {
-  margin-block: clamp(1rem, 2.5vw, 2rem) 0;
-  padding-block: clamp(1.4rem, 3vw, 2.5rem);
-}
-
-.storefront-featured h3 {
-  font-size: clamp(1.5rem, 3vw, 2.2rem);
-  margin-bottom: 0.35rem;
-}
-
-.storefront-featured .section-copy {
-  margin: 0.25rem auto 0;
-}
-
-.storefront-featured #featured-container {
-  margin-top: clamp(1rem, 2vw, 1.5rem);
-}
-
-/* On phones the featured row scrolls sideways (the next card peeks in), so it
-   costs one card of height instead of a full column. */
-@media (max-width: 768px) {
-  .storefront-featured {
-    padding-block: 1.25rem 0.5rem;
-  }
-
-  .storefront-featured .section-copy {
-    display: none;
-  }
-
-  .storefront-featured #featured-container {
-    grid-auto-flow: column;
-    grid-template-columns: none;
-    grid-auto-columns: minmax(220px, 78%);
-    gap: 0.9rem;
-    /* Bleeds across the gutter to the screen edge. */
-    margin: 0.75rem calc(-1 * var(--page-gutter)) 0;
-    padding: 0.6rem var(--page-gutter) 1.25rem;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x mandatory;
-    scroll-padding-inline: var(--page-gutter);
-    perspective: none;
-  }
-
-  .storefront-featured #featured-container > * {
-    scroll-snap-align: start;
   }
 }
 
@@ -3470,7 +3149,6 @@ html[data-page-header="hero"] .storefront-catalogue {
 }
 
 /* Several of these elements get a display value elsewhere; [hidden] must win. */
-.storefront-featured[hidden],
 .storefront-tools[hidden],
 .storefront-chips[hidden],
 .storefront-active[hidden],
@@ -5095,7 +4773,6 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
    panel with no inner padding would hug the cards; with it, the grid would
    sit inside the gutter. (The cart and legal panels keep theirs.) Visible
    overflow lets the phone featured row bleed to the screen edge. */
-.storefront-featured,
 .storefront-catalogue {
   background: none;
   border: 0;
@@ -5109,44 +4786,13 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 /* ================== PRODUCT CARD GRIDS (Visual Pass B) ==================
    One card size everywhere (product-card.css): two per row on phones,
    about 240px wide on larger screens (four across at the 1280 max). The
-   featured row and the product rows scroll sideways and show the same card
+   product rows scroll sideways and show the same card
    size as the grid. Sideways rows keep a little padding for the tile
    shadow and the small hover lift. */
-#featured-container,
 .storefront-catalogue #menu-container {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: 32px 24px;
   perspective: none;
-}
-
-/* Featured cards are exactly as wide as the grid's cards, and a short row
-   (fewer cards than columns) is centred under its centred heading. The
-   grid above fits floor((W + 24) / 264) columns of minmax(240px, 1fr) in
-   a row W wide; the featured row has the same W, so the same counts are
-   set here by container width: 2 below 768px, 3 to 1031px, 4 from 1032px
-   (4 is the most at the 1280 max). auto-fit drops the empty columns, so
-   justify-content can centre the rest. Change both together. */
-@media (min-width: 769px) {
-  .storefront-featured {
-    container-type: inline-size;
-  }
-
-  #featured-container {
-    grid-template-columns: repeat(auto-fit, calc((100% - 24px) / 2));
-    justify-content: center;
-  }
-
-  @container (min-width: 768px) {
-    #featured-container {
-      grid-template-columns: repeat(auto-fit, calc((100% - 2 * 24px) / 3));
-    }
-  }
-
-  @container (min-width: 1032px) {
-    #featured-container {
-      grid-template-columns: repeat(auto-fit, calc((100% - 3 * 24px) / 4));
-    }
-  }
 }
 
 /* Rows sit on the page gutter like every section; the track's 4px side
@@ -5176,18 +4822,11 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
     gap: 24px 12px;
   }
 
-  /* "safe": a short featured row is centred, but one that overflows
-     starts at the left (plain centring would push its first cards out of
-     reach). Product rows always start at the left. */
-  .storefront-featured #featured-container {
-    justify-content: safe center;
-  }
-
+  /* Product rows always start at the left. */
   .product-row-track {
     justify-content: start;
   }
 
-  .storefront-featured #featured-container,
   .product-row-track {
     grid-auto-columns: calc((100% - 12px) / 2.2);
     gap: 12px;

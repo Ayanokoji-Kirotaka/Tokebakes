@@ -3,21 +3,11 @@
 
 /* ================== LIGHT MODE (The Horizon) ================== */
 :root {
-  /* Spiritual Indigo & Twilight Gradients */
-  --primary-stop-1: #4338ca;
-  --primary-stop-2: #6366f1;
-  --primary-gradient: linear-gradient(135deg, #4338ca 0%, #6366f1 100%);
-
-  --accent-gradient: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
-
   --primary: #4338ca;
   --primary-strong: #3730a3;
   --primary-soft: rgba(67, 56, 202, 0.08);
 
   --secondary: #d97706;
-  --secondary-soft: rgba(217, 119, 6, 0.1);
-
-  --accent: #ca8a04;
 
   /* Text & Surface */
   --text: #1e1b4b;
@@ -25,7 +15,6 @@
 
   /* The "Silk" Gradient Background */
   --background: #f8fafc;
-  --bg-gradient: linear-gradient(180deg, #ffffff 0%, #eef2ff 100%);
 
   --surface: rgba(255, 255, 255, 0.9);
   --surface-2: #f1f5f9;

@@ -9,11 +9,6 @@
   --primary-soft: rgba(211, 47, 47, 0.12);
 
   --secondary: #2e7d32; /* deep holly green */
-  --secondary-soft: rgba(46, 125, 50, 0.1);
-
-  /* Metallic Gold accent for buttons/links */
-  --accent: #fbc02d; /* star-on-the-tree gold */
-  --accent-glow: rgba(251, 192, 45, 0.4);
 
   /* Text - Chocolate and Cinnamon tones */
   --text: #3e2723; /* gingerbread brown */
