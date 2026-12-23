@@ -170,10 +170,25 @@ const normalizeCarouselAsset = (value) => {
   if (lower.startsWith("images/") || lower.startsWith("/images/")) {
     const path = lower.replace(/^\/+/, "").split("?")[0].split("#")[0];
     const filename = path.split("/").pop();
-    if (!CAROUSEL_KNOWN_PUBLIC_IMAGE_FILES.has(filename)) return "";
+    if (
+      !path.startsWith("images/hero/") &&
+      !CAROUSEL_KNOWN_PUBLIC_IMAGE_FILES.has(filename)
+    ) {
+      return "";
+    }
   }
   return appendCarouselAssetVersion(normalized);
 };
+
+// Themed slide art shipped with the site: images/hero/<name>-desktop.webp plus
+// a phone crop, <name>-mobile.webp. Its dark background already carries the
+// white logo and text, so the green hero wash is off for these slides only.
+// Anything else (an uploaded photo) keeps the wash.
+const CAROUSEL_ART_PATTERN = /(^|\/)images\/hero\/[a-z0-9-]+-desktop\.webp(\?|#|$)/i;
+const CAROUSEL_ART_MOBILE_MEDIA = "(max-width: 600px)";
+const isCarouselArt = (src) => CAROUSEL_ART_PATTERN.test(String(src || ""));
+const getCarouselArtMobileSrc = (src) =>
+  String(src).replace(/-desktop\.webp/i, "-mobile.webp");
 
 // A slide keeps its place even without a usable image: it shows the
 // placeholder instead of being dropped (before A-2c, every live slide was
@@ -557,9 +572,14 @@ class HeroCarousel {
     if (this.preloadNeighborDepth <= 0) return;
     const nextIndex = (this.currentIndex + 1) % this.slides.length;
     const nextNextIndex = (this.currentIndex + 2) % this.slides.length;
-    this.preloadImage(this.slides[nextIndex]?.image);
+    const pick = (slide) =>
+      isCarouselArt(slide?.image) &&
+      window.matchMedia(CAROUSEL_ART_MOBILE_MEDIA).matches
+        ? getCarouselArtMobileSrc(slide.image)
+        : slide?.image;
+    this.preloadImage(pick(this.slides[nextIndex]));
     if (this.preloadNeighborDepth > 1 && this.slides.length > 2) {
-      this.preloadImage(this.slides[nextNextIndex]?.image);
+      this.preloadImage(pick(this.slides[nextNextIndex]));
     }
   }
 
@@ -1017,13 +1037,33 @@ class HeroCarousel {
         if (img.getAttribute("src") !== CAROUSEL_PLACEHOLDER_IMAGE) {
           img.src = CAROUSEL_PLACEHOLDER_IMAGE;
           slide.image = CAROUSEL_PLACEHOLDER_IMAGE;
-          if (this.slides[this.currentIndex] === slide) {
-            this.syncPlaceholderNote(slide);
+          slideEl.classList.remove("is-art");
+          img.parentElement?.querySelector("source")?.remove();
+          // A refresh with unchanged data replaces this.slides but keeps this
+          // DOM, so update the live object too. Otherwise the wash would stay
+          // off over the pale placeholder.
+          const live = slideEl.isConnected ? this.slides[index] : null;
+          if (live) {
+            live.image = CAROUSEL_PLACEHOLDER_IMAGE;
+            if (this.currentIndex === index) {
+              this.syncPlaceholderNote(live);
+              this.syncSlideArt(live);
+            }
           }
         }
       });
+      if (isCarouselArt(slide.image)) {
+        slideEl.classList.add("is-art");
+        const picture = document.createElement("picture");
+        const source = document.createElement("source");
+        source.media = CAROUSEL_ART_MOBILE_MEDIA;
+        source.srcset = getCarouselArtMobileSrc(slide.image);
+        picture.append(source, img);
+        slideEl.appendChild(picture);
+      } else {
+        slideEl.appendChild(img);
+      }
       img.src = slide.image || CAROUSEL_PLACEHOLDER_IMAGE;
-      slideEl.appendChild(img);
 
       if (isActive) {
         slideEl.setAttribute("aria-current", "true");
@@ -1083,7 +1123,21 @@ class HeroCarousel {
     note.hidden = !isPlaceholder;
   }
 
+  // Turns the hero wash off while a themed art slide is showing (style.css,
+  // .hero[data-slide-art]) and hides "See deals" when the slide's own button
+  // already goes there.
+  syncSlideArt(slide) {
+    const hero = this.container?.closest(".hero");
+    if (!hero) return;
+    hero.toggleAttribute("data-slide-art", isCarouselArt(slide?.image));
+    hero.toggleAttribute(
+      "data-slide-deals",
+      /[?&]view=specials\b/.test(String(slide?.cta_link || ""))
+    );
+  }
+
   updateHeroContent(slide, options = {}) {
+    this.syncSlideArt(slide);
     if (!this.syncHeroContent) return;
     if (!this.heroContent.title && !this.heroContent.subtitle) return;
 

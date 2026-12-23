@@ -4113,6 +4113,118 @@ html[data-page-header="hero"] .hero-carousel::after {
   );
 }
 
+/* Themed slide art (images/hero/, carousel.js CAROUSEL_ART_PATTERN). The art
+   has its own dark background, so the wash and the photo dimming come off for
+   these slides ONLY. Uploaded photos keep both. New art must hold white text
+   at 4.5:1 on its left half (desktop) and top 60% (phone). */
+html[data-page-header="hero"] .hero-carousel::after {
+  transition: opacity 600ms ease;
+}
+
+html[data-page-header="hero"] .hero[data-slide-art] .hero-carousel::after {
+  opacity: 0;
+}
+
+.carousel-slide.is-art .slide-image,
+.carousel-slide.is-art.active .slide-image {
+  filter: none;
+  transform: none;
+  object-position: 78% 60%;
+}
+
+/* The brown active dot disappears on brown and red art. */
+.hero[data-slide-art] .carousel-dot.active {
+  background: var(--on-brand-deep);
+}
+
+.hero[data-slide-deals] .hero-actions .btn-secondary {
+  display: none;
+}
+
+/* Fixed hero height on the home page: room for the art, and no jump between
+   slides with different text lengths. */
+@media (min-width: 601px) {
+  html[data-page-header="hero"] .hero {
+    min-height: clamp(420px, 35vw, 600px);
+  }
+
+  html[data-page-header="hero"] .hero .hero-content {
+    justify-items: start;
+    text-align: left;
+  }
+
+  html[data-page-header="hero"] .hero .hero-copy {
+    align-items: flex-start;
+    max-width: min(46vw, 560px);
+    text-align: left;
+  }
+
+  html[data-page-header="hero"] .hero .lead {
+    margin: 0;
+  }
+
+  html[data-page-header="hero"] .hero-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (min-width: 601px) and (max-width: 1360px) {
+  html[data-page-header="hero"] .hero .hero-content {
+    padding-left: 64px;
+  }
+}
+
+/* Tablets: slide the art right so it never sits under the text. */
+@media (min-width: 601px) and (max-width: 1100px) {
+  html[data-page-header="hero"] .hero .hero-copy {
+    max-width: min(42vw, 400px);
+  }
+
+  .carousel-slide.is-art .slide-image,
+  .carousel-slide.is-art.active .slide-image {
+    object-position: 44% 60%;
+  }
+}
+
+/* No arrows up to 768px, so the text can use the edge. From 769px the
+   arrows are back and the 64px above keeps them off the text. */
+@media (min-width: 601px) and (max-width: 768px) {
+  html[data-page-header="hero"] .hero .hero-content {
+    padding-left: 24px;
+  }
+}
+
+@media (min-width: 601px) and (max-width: 960px) {
+  html[data-page-header="hero"] .hero[data-slide-art] .hero-actions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* Taller here: the stacked buttons need it, and every slide keeps the same
+   height. */
+@media (min-width: 769px) and (max-width: 960px) {
+  html[data-page-header="hero"] .hero {
+    min-height: 490px;
+  }
+}
+
+@media (max-width: 600px) {
+  html[data-page-header="hero"] .hero {
+    min-height: 440px;
+    align-items: flex-start;
+  }
+
+  html[data-page-header="hero"] .hero .hero-content {
+    padding-top: 0.9rem;
+  }
+
+  .carousel-slide.is-art .slide-image,
+  .carousel-slide.is-art.active .slide-image {
+    object-position: center bottom;
+  }
+}
+
 /* Hero text over the wash (owner, 2026-12-15; A-2c keeps per-slide text). */
 html[data-page-header="hero"] .hero h2 {
   color: var(--on-brand-deep);

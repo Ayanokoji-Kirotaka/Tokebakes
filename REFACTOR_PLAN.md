@@ -46,6 +46,7 @@ than pages.
 | V-A2b | Home: transparent header over hero + hero wash + hero logo removed + search legible over a photo + slim sticky bar, one piece; hero h2/lead/secondary button recoloured; header 80/64px and logo 60/44px on all 5 pages (owner amendments) | Built; revised after owner review 2 (theme contrast fixes, SPA scroll-to-top fix, cached scroll threshold) and review 3 (one-line phone lockup folded in). **Committed locally, not pushed; awaiting owner review/push** (SW v53). Tested with stand-in images. See V-A2b below |
 | V-A2c | Per-slide hero text (`data-sync-hero-content`), CTA target (the `.hero .lead` colour moved into A-2b) | Built (owner unblocked it 2026-12-17: mechanics, not looks). **Committed locally, awaiting owner review/push** (SW v56; pause fix + placeholder note SW v57). Owner runs supabase/applied/supabase-a2c-hero-cta.sql **before** pushing. **Slide images and copy are placeholders** pending the owner. See V-A2c below |
 | V-A3 | Fact band restyle (weight, not containment) | Not started |
+| V-H | Themed hero slides: five shipped art slides in `images/hero/`, wash off for them only (SW v63) | Built, **committed locally, awaiting owner review/push**. Owner runs supabase-hero-themed-slides.sql **after** the push is live. See V-H below |
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
 | S-2 | Search redesign, stage 2: dedicated results view with its own URL; the home page's `?q=` filtered state removed | Not started. After S-1. See "Search redesign" in section 2 |
@@ -147,6 +148,40 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### V-H Themed hero slides (SW v63)
+- **What:** `images/hero/<name>-desktop.webp` (2000x720) plus a phone crop
+  `<name>-mobile.webp` (900x1000, used up to 600px through `<picture>`).
+  carousel.js recognises them by path (`CAROUSEL_ART_PATTERN`) and sets
+  `.hero[data-slide-art]`.
+- **The green hero wash is off for these files only.** Uploaded photos and
+  the placeholder keep it. New art must hold white text at 4.5:1 on its left
+  half (desktop) and top 60% (phone).
+- `.hero[data-slide-deals]` hides "See deals" on a slide whose own button
+  already goes to the deals view.
+- The home hero now has a fixed height per width range and left-aligned text
+  from 601px, for photo slides too.
+- **Changed from the supplied patch, after testing:**
+  - The arrows sat on the text at 769-860px: the 24px edge padding now stops
+    at 768px, where the arrows are hidden.
+  - The pastry art ran under the subhead at 1024px (1.5:1): the art sits
+    further right up to 1100px and the text column is capped at 400px.
+  - Stacked buttons made the hero jump between 420 and 487px at 769-960px:
+    fixed at 490px there.
+  - An art image that failed after a same-content refresh could leave the
+    wash off over the pale placeholder. The error handler now updates the
+    live slide object too.
+  - The active dot used a hardcoded #ffffff; now `--on-brand-deep`.
+- **Checked** in headless Chrome with the real fonts and a stubbed database,
+  7 slides (5 art, a pure white photo, a missing file) at 360, 390, 601, 700,
+  768, 769, 860, 900, 960, 961, 1024, 1100, 1101, 1366 and 1920: worst text
+  contrast on the art 5.2:1, no arrow or dot over text, wash on for the photo
+  and the missing file.
+- **SQL:** supabase-hero-themed-slides.sql (repo root, pending) hides the
+  current slides and adds the five. Move it to supabase/applied/ once run.
+- Known: the admin Carousel tab shows its placeholder as the preview for
+  these files (its image allow-list doesn't include `images/hero/`). Saving
+  such a slide keeps its image. Admin change, so not made here.
 
 ### V-A2c. Visual A-2c: what was built (committed locally, awaiting owner review/push, SW v56)
 Owner, 2026-12-17: unblock A-2c to test the mechanics, not the looks. No
@@ -3732,7 +3767,7 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. Currently **v49** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. (Since v58 they are network-first.) Currently **v63** (v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
