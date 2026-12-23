@@ -1,17 +1,22 @@
 /* =====================================================================
-   Product card: the one card used for every product list.
-   Markup: renderProductCard() in scripts/script.js.
+   Product card: the one card used for every product list (home grid,
+   deals view, featured row, product rows). Markup: renderProductCard() in
+   scripts/script.js. Visual Pass B (2026-12-23):
 
-     .product-card              shared shell (all rules below)
-     .product-card--menu        catalogue item; whole card opens the configurator
-     .product-card--featured    homepage featured row; centred copy
-   (A discount is drawn on either type: was/now + .product-chip--discount.
-   The specials card type was removed in Phase 8b.)
+     square photo, rounded, no frame
+       .product-chip--discount   top-left, "-26%"
+       .product-card-add         round + (quick add) bottom-right; on an
+                                 unlinked featured card a round WhatsApp link
+     name (2 lines max), category (muted), price (deals: now + struck was)
 
-   Colours come from theme tokens (--tb-card-*, --tb-product-*). Their
-   default values live in style.css next to the other palette tokens, and
-   each seasonal theme remaps them. Only neutral white highlights and
-   near-black shadows are written as literals here.
+     .product-card--menu / --featured  same look; the modifier is kept for
+                                       scripts and analytics
+
+   Colours: theme tokens only, the loose end 9 set (style.css :root, each
+   theme remaps them). The + uses the configurator "Add to Cart" pair
+   (--action-secondary / --on-action-secondary), the chip the card CTA pair
+   (--tb-card-cta-start/-end, else --primary / --tb-card-on-accent), the
+   price --accent-text. Shadows use --shadow.
 
    Loaded on every public page (the SPA never swaps <head>), after the
    theme stylesheet.
@@ -19,57 +24,14 @@
 
 /* ---------- Shell ---------- */
 .product-card {
-  --tb-card-accent: var(--tb-card-accent-base);
-  --tb-card-accent-strong: var(--tb-card-accent-base-strong);
-  --tb-card-accent-shadow: color-mix(in srgb, var(--tb-card-accent-strong) 20%, transparent);
-  --tb-card-shell-top: rgba(255, 255, 255, 0.56);
-  --tb-card-frame-top: rgba(255, 255, 255, 0.5);
-  --tb-card-frame-bottom: rgba(255, 255, 255, 0.1);
-  --tb-card-panel-top: rgba(255, 255, 255, 0.5);
-  --tb-card-panel-bottom: rgba(255, 255, 255, 0.16);
-  --tb-card-copy-align: left;
-  --tb-card-copy-items: flex-start;
-  --tb-card-copy-max: 33ch;
-  --tb-card-marker-align: flex-start;
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.18rem;
-  min-height: 100%;
-  padding: 1rem;
-  border-radius: 34px;
-  border: 1px solid
-    color-mix(in srgb, var(--tb-card-accent) 18%, rgba(255, 255, 255, 0.6));
-  background:
-    linear-gradient(
-      150deg,
-      var(--tb-card-shell-top),
-      rgba(255, 255, 255, 0.14) 36%,
-      rgba(255, 255, 255, 0.04) 100%
-    ),
-    linear-gradient(180deg, var(--tb-card-shell-start), var(--tb-card-shell-end));
-  box-shadow:
-    0 28px 72px rgba(41, 26, 16, 0.17),
-    0 8px 20px rgba(41, 26, 16, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(24px) saturate(145%);
-  -webkit-backdrop-filter: blur(24px) saturate(145%);
-  transition:
-    transform var(--motion-slow) var(--ease-soft),
-    box-shadow var(--motion-medium) ease,
-    border-color var(--motion-medium) ease,
-    filter var(--motion-medium) ease,
-    opacity var(--motion-fast) ease;
-  transform: translate3d(0, 0, 0);
-  opacity: 1;
-  overflow: hidden;
-  isolation: isolate;
-  backface-visibility: hidden;
-  will-change: transform, box-shadow;
+  min-width: 0;
+  text-align: left;
+  color: var(--text);
   animation: tbCardEnter 620ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
   animation-delay: calc(var(--tb-stagger-index, 0) * 45ms);
-  transform-style: preserve-3d;
-  perspective: 1800px;
 }
 
 /* Storefront filtering keeps cards that stay in the results; if one has to
@@ -80,195 +42,42 @@
 }
 
 .product-card[data-order-item="true"],
-.product-card[data-menu-item="true"] {
-  cursor: pointer;
-}
-
-/* Soft accent glow (before). The cursor-follow glow that used ::after was
-   removed (decorative, cost frames on low-end phones). */
-.product-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: 0;
-}
-
-.product-card::before {
-  opacity: 1;
-  transition: opacity 0.35s ease;
-  background:
-    radial-gradient(
-      circle at 18% 16%,
-      color-mix(in srgb, var(--tb-card-accent) 42%, rgba(255, 255, 255, 0.24)),
-      transparent 48%
-    ),
-    radial-gradient(circle at 84% 0%, rgba(255, 255, 255, 0.34), transparent 38%);
-}
-
-.product-card:is(:hover, :focus-within) {
-  transform: translate3d(0, -14px, 0) scale(1.028);
-  opacity: 0.98;
-  border-color: color-mix(in srgb, var(--tb-card-accent) 42%, rgba(255, 255, 255, 0.34));
-  box-shadow:
-    0 38px 94px rgba(41, 26, 16, 0.24),
-    0 14px 28px rgba(41, 26, 16, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.84);
-  filter: saturate(1.08) brightness(1.02);
-}
-
-.product-card:active {
-  transform: translateY(-2px) scale(0.996);
-  opacity: 0.93;
-}
-
-/* Product-page links (once the PDP exists). The title link is the one you
-   tab to; the image link is a mouse/touch shortcut that adds no box, so the
-   card's layout and 3D layers are unchanged. A click elsewhere on the card
-   follows the title link (initProductCardLinkInteractions). */
+.product-card[data-menu-item="true"],
 .product-card[data-href] {
   cursor: pointer;
 }
 
-.product-card-link {
-  color: inherit;
-  text-decoration: none;
-  border-radius: 6px;
-}
-
-.product-card-link:focus-visible {
-  outline: 3px solid var(--tb-card-accent);
-  outline-offset: 3px;
-}
-
-.product-card-media-link {
-  display: contents;
-  color: inherit;
-}
-
-/* ---------- Frame + media ---------- */
-.product-card-frame {
+/* ---------- Photo ---------- */
+.product-card-figure {
   position: relative;
-  z-index: 2;
-  padding: 0.7rem;
-  border-radius: 28px;
-  background:
-    linear-gradient(180deg, var(--tb-card-frame-top), var(--tb-card-frame-bottom)),
-    var(--tb-product-frame-bg);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.48),
-    0 18px 32px rgba(28, 19, 13, 0.14);
-  transform: translate3d(0, 0, 46px);
-  transition:
-    transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1),
-    box-shadow 360ms ease,
-    border-color 360ms ease;
 }
 
-.product-card-frame::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  pointer-events: none;
-}
-
-.product-card-frame::after {
-  content: "";
-  position: absolute;
-  inset: -28% 14% auto -18%;
-  height: 55%;
-  border-radius: 999px;
-  background: linear-gradient(
-    115deg,
-    rgba(255, 255, 255, 0.68),
-    rgba(255, 255, 255, 0.08) 34%,
-    rgba(255, 255, 255, 0) 62%
-  );
-  filter: blur(4px);
-  opacity: 0.58;
-  pointer-events: none;
-  transform: translate3d(0, 0, 70px)
-    rotate(-10deg);
-  transition:
-    transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1),
-    opacity 360ms ease;
-}
-
-.product-card:is(:hover, :focus-within) .product-card-frame {
-  border-color: color-mix(in srgb, var(--tb-card-accent) 28%, rgba(255, 255, 255, 0.28));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.54),
-    0 24px 42px rgba(28, 19, 13, 0.18);
-  transform: translate3d(0, 0, 56px);
-}
-
-.product-card:is(:hover, :focus-within) .product-card-frame::after {
-  opacity: 0.8;
-  transform: translate3d(0, 0, 84px)
-    rotate(-8deg);
+/* The image link is a mouse/touch shortcut (not focusable, hidden from
+   screen readers); the title link is the one you tab to. A click elsewhere
+   on the card follows the title link (initProductCardLinkInteractions). */
+.product-card-media-link {
+  display: block;
+  color: inherit;
 }
 
 .product-card-media {
   position: relative;
-  aspect-ratio: 4 / 4.85;
-  border-radius: 24px;
+  aspect-ratio: 1 / 1;
+  border-radius: 16px;
   overflow: hidden;
-  background: linear-gradient(
-    160deg,
-    color-mix(in srgb, var(--tb-card-accent) 32%, rgba(255, 255, 255, 0.58)),
-    rgba(32, 19, 13, 0.18)
-  );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 18px 34px rgba(22, 15, 10, 0.18);
-  transform: translate3d(0, 0, 72px);
-  transition:
-    transform 520ms cubic-bezier(0.2, 0.9, 0.3, 1),
-    box-shadow 360ms ease;
-}
-
-.product-card-media::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), transparent 46%);
-  pointer-events: none;
-}
-
-.product-card-media::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  opacity: 0.24;
-  background:
-    linear-gradient(180deg, rgba(8, 4, 2, 0) 18%, rgba(8, 4, 2, 0.42) 100%),
-    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.26), transparent 55%);
-  transition: opacity var(--motion-medium) var(--ease-soft);
-  pointer-events: none;
+  background: var(--surface-2);
 }
 
 .product-card-media img {
-  position: relative;
-  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   /* Fades in once decoded (prepareManagedImageElement adds .is-ready). */
   opacity: 0.001;
-  transform: scale(1.08)
-    translate3d(0, 0, 0);
-  filter: saturate(1.02) contrast(1.01);
   transition:
     opacity 320ms ease,
-    transform 720ms cubic-bezier(0.18, 0.9, 0.24, 1),
-    filter 420ms ease;
+    transform var(--motion-slow) var(--ease-soft);
 }
 
 .product-card-media.is-ready img,
@@ -276,111 +85,114 @@
   opacity: 1;
 }
 
-.product-card:is(:hover, :focus-within) .product-card-media {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    0 24px 44px rgba(22, 15, 10, 0.24);
-  transform: translate3d(0, 0, 84px);
+@media (hover: hover) {
+  .product-card:hover .product-card-media img {
+    transform: scale(1.04);
+  }
 }
 
-.product-card:is(:hover, :focus-within) .product-card-media img {
-  transform: scale(1.17)
-    translate3d(0, 0, 0);
-  filter: saturate(1.16) contrast(1.06) brightness(1.02);
-}
-
-.product-card:is(:hover, :focus-within) .product-card-media::after {
-  opacity: 0.34;
-}
-
-/* ---------- Chips on the image ---------- */
+/* ---------- Discount chip ---------- */
 .product-chip {
   position: absolute;
-  top: 0.75rem;
-  z-index: 3;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 0.3rem;
-  padding: 0.42rem 0.88rem;
+  padding: 4px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  font-size: 0.75rem;
   font-weight: 800;
-  letter-spacing: 0.02em;
-  font-size: 0.87rem;
+  line-height: 1.2;
   white-space: nowrap;
-  box-shadow:
-    0 14px 24px rgba(21, 14, 9, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(14px) saturate(145%);
+  pointer-events: none;
 }
 
 .product-chip--discount {
-  left: 0.75rem;
   color: var(--tb-card-on-accent);
   background: linear-gradient(
     90deg,
-    var(--tb-product-discount-start),
-    var(--tb-product-discount-end)
+    var(--tb-card-cta-start, var(--primary)),
+    var(--tb-card-cta-end, var(--primary))
   );
 }
 
-/* ---------- Body: title, description, price, button ---------- */
-.product-card-body {
-  position: relative;
+/* ---------- Round add button ---------- */
+.product-card-add {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
   z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--action-secondary, var(--secondary));
+  color: var(--on-action-secondary);
+  font-size: 1.25rem;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 2px 8px var(--shadow);
+  transition:
+    transform var(--motion-fast) var(--ease-soft),
+    opacity var(--motion-fast) ease;
+}
+
+.product-card-add .tb-icon {
+  width: 1em;
+  height: 1em;
+}
+
+.product-card-add:hover {
+  transform: scale(1.06);
+}
+
+.product-card-add:active {
+  transform: scale(0.94);
+}
+
+.product-card-add:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* Just added (initProductCardQuickAdd): calmer for 1.5s. */
+.product-card-add[data-added="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.product-card-add:disabled {
+  cursor: default;
+}
+
+/* Overlays stay hidden until the theme has painted (see inline head script). */
+html[data-overlay-ready="0"] .product-chip,
+html[data-overlay-ready="0"] .product-card-add {
+  visibility: hidden;
+}
+
+/* ---------- Copy: name, category, price ---------- */
+.product-card-body {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
-  gap: 0.82rem;
-  min-height: 238px;
-  padding: 1.15rem 0.3rem 0.35rem;
-  align-items: var(--tb-card-copy-items);
-  text-align: var(--tb-card-copy-align);
-  transform: translate3d(0, 0, 58px);
-  transition: transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  padding-top: 10px;
 }
 
-/* Short accent bar above the title. */
-.product-card-body::before {
-  content: "";
-  width: 56px;
-  height: 4px;
-  border-radius: 999px;
-  align-self: var(--tb-card-marker-align);
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--tb-card-accent) 72%, white 28%),
-    rgba(255, 255, 255, 0)
-  );
-  box-shadow: 0 0 18px color-mix(in srgb, var(--tb-card-accent) 28%, transparent);
-}
-
-.product-card:is(:hover, :focus-within) .product-card-body {
-  transform: translate3d(0, 0, 72px);
-}
-
-.product-card-title,
-.product-card-desc,
-.product-card-pricing {
-  transition:
-    transform 0.34s ease,
-    color 0.34s ease,
-    opacity 0.34s ease,
-    box-shadow 0.34s ease,
-    background 0.34s ease;
-}
-
-.product-card-title {
-  width: 100%;
-  max-width: var(--tb-card-copy-max);
+/* .product-card in front: beats section heading rules such as
+   ".storefront-featured h3", so featured titles match the others. */
+.product-card .product-card-title {
   margin: 0;
-  color: var(--tb-product-title);
-  font-size: clamp(1.24rem, 2.4vw, 1.62rem);
-  line-height: 1.1;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  text-wrap: balance;
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   line-clamp: 2;
@@ -388,421 +200,102 @@
   overflow: hidden;
 }
 
-.product-card-desc {
-  width: 100%;
-  max-width: var(--tb-card-copy-max);
-  margin: 0;
-  color: color-mix(in srgb, var(--tb-product-desc) 88%, white 12%);
-  font-size: 0.96rem;
-  line-height: 1.66;
-  text-wrap: pretty;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+.product-card-link {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 4px;
 }
 
-/* html:root (not plain html, and not the bare class) keeps the (0,2,1)
-   specificity of the old html:not([data-theme="dark"]) form these were
-   written as. Don't simplify: lower specificity would lose to rules this
-   one currently beats, silently changing the colour. */
-html:root .product-card-desc {
+.product-card-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.product-card-link:focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.product-card-category {
+  margin: 2px 0 0;
   color: var(--text-light);
+  font-size: 0.8125rem;
+  line-height: 1.35;
 }
 
-.product-card:is(:hover, :focus-within) .product-card-title,
-.product-card:is(:hover, :focus-within) .product-card-desc {
-  transform: translateY(-3px);
-}
-
-.product-card-pricing {
-  width: 100%;
-  max-width: min(100%, 18rem);
-  margin-top: auto;
-  padding: 0.92rem 1rem;
+.product-card-price {
   display: flex;
-  flex-direction: column;
-  align-items: var(--tb-card-copy-items);
-  gap: 0.18rem;
-  background: linear-gradient(
-    180deg,
-    var(--tb-card-panel-top),
-    var(--tb-card-panel-bottom)
-  );
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: 22px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.48),
-    0 14px 30px rgba(29, 18, 12, 0.1);
-  transform: translate3d(0, 0, 76px);
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  margin: 6px 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.3;
 }
 
-.product-card:is(:hover, :focus-within) .product-card-pricing {
-  transform: translate3d(0, 0, 92px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.54),
-    0 20px 36px rgba(29, 18, 12, 0.14);
-}
-
-.product-card-was,
 .product-card-now,
 .product-card-current {
-  margin: 0;
+  color: var(--accent-text);
 }
 
 .product-card-was {
-  color: var(--tb-product-was);
-  text-decoration: line-through;
-  text-decoration-thickness: 2px;
+  color: var(--text-light);
+  font-size: 0.8125rem;
   font-weight: 500;
 }
 
-.product-card-now,
-.product-card-current {
-  color: var(--tb-product-now);
-  letter-spacing: -0.03em;
-}
-
-.product-card-now {
-  font-size: clamp(1.28rem, 3vw, 1.7rem);
-  font-weight: 900;
-}
-
-.product-card-current {
-  font-size: clamp(1.22rem, 2.6vw, 1.5rem);
-  font-weight: 800;
-}
-
-/* Phase 8a: "Needs N days' notice" (menu_items.lead_time_days). */
-.product-card-lead {
-  width: 100%;
-  margin: 0.6rem 0 0;
-  color: var(--text-light);
-  font-size: 0.85rem;
-  font-weight: 600;
-  line-height: 1.35;
-  text-align: center;
-}
-
-.product-card-actions {
-  display: flex;
-  width: 100%;
-  margin-top: 0.95rem;
-  padding-top: 0;
-  transform: translate3d(0, 0, 96px);
-  transition: transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1);
-}
-
-.product-card:is(:hover, :focus-within) .product-card-actions {
-  transform: translate3d(0, 0, 112px);
-}
-
-.product-card-cta {
-  position: relative;
-  overflow: hidden;
-  width: 100%;
-  height: 3.08rem;
-  margin-top: auto;
-  padding: 0 1rem;
-  align-self: center;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  border-radius: 999px;
-  color: var(--tb-card-on-accent);
-  font-weight: 800;
-  font-size: 0.96rem;
-  letter-spacing: 0.01em;
-  cursor: pointer;
-  /* Loose end 9: text is --tb-card-on-accent, measured on the worst stop.
-     A theme sets --tb-card-cta-start/-end (in :root) to pin the fill where
-     the lightened start or the strong end would drop that text below 4.5
-     (Christmas). Unset, the fill is the card's own accent gradient. */
-  background: linear-gradient(
-    135deg,
-    var(--tb-card-cta-start, color-mix(in srgb, var(--tb-card-accent) 80%, white 20%)),
-    var(--tb-card-cta-end, var(--tb-card-accent-strong))
-  );
-  background-size: 180% 180%;
-  background-position: 0% 0%;
-  box-shadow:
-    0 16px 34px var(--tb-card-accent-shadow),
-    inset 0 1px 0 rgba(255, 255, 255, 0.34);
-  transform: translateZ(0);
-  transition:
-    transform var(--motion-medium) var(--ease-soft),
-    opacity var(--motion-fast) ease,
-    box-shadow var(--motion-medium) ease,
-    background-position var(--motion-medium) ease;
-}
-
-.product-card-cta::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    110deg,
-    rgba(255, 255, 255, 0.48),
-    transparent 38%,
-    transparent 62%,
-    rgba(255, 255, 255, 0.16)
-  );
-  opacity: 0.78;
-  transform: translateX(-42%);
-  transition: transform 420ms cubic-bezier(0.2, 0.9, 0.3, 1);
-}
-
-.product-card:is(:hover, :focus-within) .product-card-cta {
-  transform: translateY(-3px);
-  box-shadow:
-    0 22px 40px var(--tb-card-accent-shadow),
-    inset 0 1px 0 rgba(255, 255, 255, 0.38);
-  background-position: 100% 50%;
-}
-
-.product-card:is(:hover, :focus-within) .product-card-cta::before {
-  transform: translateX(14%);
-}
-
-.product-card-cta:active {
-  transform: translateY(-1px);
-  opacity: 0.88;
-}
-
-.product-card[data-has-cta="false"] .product-card-body {
-  padding-bottom: 0.9rem;
-}
-
-/* Quick add (Phase 7): the same CTA as "Order now". Above the stretched
-   title link, keyboard-visible, and calmer while showing "Added". */
-.product-card-cta:focus-visible {
-  outline: 3px solid var(--tb-card-accent);
-  outline-offset: 3px;
-}
-
-.product-card-cta--add[data-added="true"] {
-  opacity: 0.85;
-  cursor: default;
-}
-
-.product-card-cta:disabled {
-  cursor: default;
-}
-
-/* Featured card with no menu item behind it: a WhatsApp enquiry, quieter
-   than an add (outline, no fill), pinned to the bottom like the other cards'
-   actions so the card reads as complete. */
-.product-card-actions--ask {
-  margin-top: auto;
-}
-
-.product-card-cta--ask {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  color: var(--tb-product-title);
-  text-decoration: none;
-  background: transparent;
-  border: 1.5px solid var(--tb-card-accent);
-  box-shadow: none;
-}
-
-.product-card-cta--ask::before {
-  display: none;
-}
-
-.product-card:is(:hover, :focus-within) .product-card-cta--ask {
-  background: color-mix(in srgb, var(--tb-card-accent) 14%, transparent);
-  box-shadow: none;
-}
-
-/* Overlays stay hidden until the theme has painted (see inline head script). */
-html[data-overlay-ready="0"] .product-chip,
-html[data-overlay-ready="0"] .product-card-cta {
-  visibility: hidden;
-}
-
-/* ---------- Modifiers ---------- */
-.product-card--featured {
-  --tb-card-accent: var(--tb-card-accent-featured);
-  --tb-card-accent-strong: var(--tb-card-accent-featured-strong);
-  --tb-card-accent-shadow: color-mix(in srgb, var(--tb-card-accent-strong) 24%, transparent);
-  --tb-card-copy-align: center;
-  --tb-card-copy-items: center;
-  --tb-card-copy-max: 28ch;
-  --tb-card-marker-align: center;
-}
-
-.product-card--featured .product-card-media {
-  aspect-ratio: 1 / 1.08;
-}
-
-.product-card--menu {
-  --tb-card-accent: var(--tb-card-accent-menu);
-  --tb-card-accent-strong: var(--tb-card-accent-menu-strong);
-  --tb-card-accent-shadow: color-mix(in srgb, var(--tb-card-accent-strong) 22%, transparent);
-}
-
-.product-card--menu .product-card-body {
-  min-height: 228px;
-}
-
-/* Menu cards keep their own look: no accent glow, a framed image and centred,
-   lighter copy. (Previously these came from the old .menu-item rules.) */
-.product-card--menu::before {
-  display: none;
-}
-
-.product-card--menu .product-card-media img {
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-  background: linear-gradient(
-    180deg,
-    var(--tb-card-img-bg-start),
-    var(--tb-card-img-bg-end)
-  );
-  border: 1px solid var(--tb-card-img-border);
-  border-radius: calc(var(--radius-lg) - 4px);
-  box-shadow: none;
-  image-rendering: -webkit-optimize-contrast;
-}
-
-.product-card--menu:hover .product-card-media img {
-  border-radius: 14px;
-}
-
-.product-card--menu .product-card-title {
-  position: relative;
-  color: var(--text);
-  font-size: 1.35rem;
-  font-weight: 700;
-  line-height: 1.2;
-  text-align: center;
-}
-
-.product-card--menu .product-card-desc,
-.product-card--menu .product-card-current {
-  position: relative;
-  color: var(--text-light);
-  font-size: 1rem;
-  line-height: 1.55;
-  text-align: center;
-}
-
-.product-card--menu .product-card-desc,
-.product-card--menu .product-card-current {
-  margin-bottom: 1rem;
-}
-
-/* Kept from the old menu card: on hover the copy and price panel drop their
-   margins, so the panel moves up. Revisit with the Phase 2 catalogue card. */
-.product-card--menu:hover .product-card-desc,
-.product-card--menu:hover .product-card-pricing {
-  margin: 0;
-}
-
-/* The price panel stays flat until the card is hovered. */
-.product-card--menu .product-card-pricing {
-  transform: none;
-}
-
-.product-card--menu .product-card-pricing {
-  max-width: 100%;
-}
-
-/* Menu cards: label above the price. */
-.product-card--menu .product-card-pricing::before {
-  content: "Fully Customizable";
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 0.35rem;
-  padding: 0.36rem 0.78rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--tb-card-accent) 14%, rgba(255, 255, 255, 0.56));
-  color: var(
-    --tb-card-pill-text,
-    color-mix(in srgb, var(--tb-card-accent-strong) 82%, var(--tb-card-ink) 18%)
-  );
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-/* ---------- Small screens ---------- */
-@media (max-width: 768px) {
-  .product-card {
-    padding: 0.82rem;
-    border-radius: 28px;
-  }
-
-  .product-card:is(:hover, :focus-within) {
-    transform: translate3d(0, -8px, 0) scale(1.018);
-  }
-
-  .product-card-frame {
-    padding: 0.56rem;
-    border-radius: 22px;
-  }
-
+@media (min-width: 769px) {
   .product-card-media {
-    border-radius: 20px;
-    aspect-ratio: 1 / 1.1;
+    border-radius: 18px;
+  }
+
+  .product-chip {
+    top: 10px;
+    left: 10px;
+    padding: 4px 10px;
+    font-size: 0.8125rem;
+  }
+
+  .product-card-add {
+    right: 10px;
+    bottom: 10px;
+    width: 46px;
+    height: 46px;
   }
 
   .product-card-body {
-    min-height: 0;
-    padding: 1rem 0.2rem 0.28rem;
-    gap: 0.72rem;
+    padding-top: 12px;
   }
 
-  .product-card-pricing {
-    max-width: 100%;
-    padding: 0.84rem 0.92rem;
+  .product-card .product-card-title,
+  .product-card-price {
+    font-size: 1rem;
   }
 
-  .product-card-title {
-    font-size: clamp(1.18rem, 5vw, 1.42rem);
-  }
-
-  .product-card-desc {
-    font-size: 0.93rem;
-  }
-
-  .product-card--menu .product-card-desc,
-  .product-card--menu .product-card-current {
-    margin-bottom: 0.75rem;
-  }
-
-  .product-card--menu .product-card-pricing::before {
-    font-size: 0.64rem;
-    letter-spacing: 0.12em;
+  .product-card-category,
+  .product-card-was {
+    font-size: 0.875rem;
   }
 }
 
 /* ---------- Search snippet (storefront, description matches only) ----------
-   Built by TBStorefront with a <mark> around the hit. Unlike the description
-   it stays on the compact phone card, clamped to two lines. */
+   Built by TBStorefront with a <mark> around the hit, under the title. The
+   card shows no description, so this is the only place a description
+   match is visible. Two lines max. */
 .product-card-snippet {
   position: relative;
   z-index: 1;
   margin: 0;
-  font-size: 0.85rem;
+  margin-top: 4px;
+  font-size: 0.8125rem;
   line-height: 1.4;
-  text-align: center;
   color: var(--tb-product-desc);
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-}
-
-/* The snippet already shows the relevant part of the description. */
-.product-card-snippet ~ .product-card-desc {
-  display: none;
 }
 
 /* html:root (not plain html, and not the bare class) keeps the (0,2,1)
@@ -820,137 +313,14 @@ html:root .product-card-snippet {
   padding: 0 0.1em;
 }
 
-/* ---------- Compact card: storefront catalogue grid on phones ----------
-   Two columns (grid set in style.css, "Storefront" block). Each card is about
-   175px wide, so it shows image, title and price only, and the image is
-   capped at 1:1 so two rows fit on one phone screen. The description, the
-   "Fully Customizable" pill and the accent bar return on wider screens and
-   on the product page. The 3D layer offsets are dropped: at this size they
-   only blur the edges. The featured row and the other pages keep the full card. */
-@media (max-width: 768px) {
-  [data-catalogue="true"] > .product-card {
-    gap: 0;
-    padding: 0.4rem;
-    border-radius: 18px;
-  }
-
-  /* script.js injects "#menu-container .product-card { contain-intrinsic-size:
-     360px 420px }" for off-screen cards; the id selector is needed to beat it,
-     or not-yet-drawn compact cards reserve 420px each and the page jumps. */
-  #menu-container[data-catalogue="true"] > .product-card {
-    contain-intrinsic-size: auto 270px;
-  }
-
-  [data-catalogue="true"] > .product-card:is(:hover, :focus-within) {
-    transform: translate3d(0, -3px, 0);
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-frame {
-    padding: 0.25rem;
-    border-radius: 14px;
-    transform: none;
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-media {
-    aspect-ratio: 1 / 1;
-    border-radius: 11px;
-    transform: none;
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-media img {
-    aspect-ratio: auto;
-    border-radius: 11px;
-  }
-
-  [data-catalogue="true"] > .product-card .product-chip {
-    top: 0.4rem;
-    padding: 0.22rem 0.5rem;
-    font-size: 0.68rem;
-    gap: 0.2rem;
-  }
-
-  [data-catalogue="true"] > .product-card .product-chip--discount {
-    left: 0.4rem;
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-body {
-    min-height: 0;
-    gap: 0.35rem;
-    padding: 0.55rem 0.2rem 0.15rem;
-    transform: none;
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-body::before {
-    display: none;
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-title {
-    font-size: 0.95rem;
-    line-height: 1.22;
-    letter-spacing: -0.01em;
-    min-height: calc(2 * 1.22em); /* two lines, so prices line up across a row */
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-snippet {
-    font-size: 0.78rem;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-
-  /* !important: script.js injects a mobile line-clamp rule with !important. */
-  [data-catalogue="true"] > .product-card .product-card-desc {
-    display: none !important;
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-pricing {
-    padding: 0.35rem 0.5rem;
-    border-radius: 12px;
-    gap: 0;
-    transform: none;
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-pricing::before {
-    display: none;
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-current,
-  [data-catalogue="true"] > .product-card .product-card-now {
-    margin: 0;
-    font-size: 1rem;
-    line-height: 1.3;
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-was {
-    font-size: 0.75rem;
-    line-height: 1.3;
-  }
-
-  [data-catalogue="true"] > .product-card .product-card-lead {
-    margin-top: 0.35rem;
-    font-size: 0.72rem;
-  }
-
-  /* Specials view: "Order now" sized for a ~175px card. */
-  [data-catalogue="true"] > .product-card .product-card-cta {
-    height: 2.4rem;
-    padding: 0 0.6rem;
-    font-size: 0.84rem;
-  }
-}
-
 /* ---------- Reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   .product-card,
-  .product-card:hover,
-  .product-card:active,
-  .product-card::before,
   .product-card-media img,
-  .product-card-media::after,
-  .product-card-cta {
+  .product-card-add {
     animation: none !important;
     transition: none !important;
     transform: none !important;
-    filter: none !important;
   }
 }
 
@@ -963,13 +333,8 @@ html:root .product-card-snippet {
 .product-card-skeleton {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.5rem;
   min-height: 100%;
-  padding: 1rem;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
 }
 
 .tb-skel {
@@ -986,7 +351,9 @@ html:root .product-card-snippet {
 }
 
 .tb-skel--media {
-  aspect-ratio: 4 / 4.85;
+  aspect-ratio: 1 / 1;
+  border-radius: 16px;
+  margin-bottom: 0.25rem;
 }
 
 .tb-skel--title {
@@ -1020,33 +387,15 @@ html:root .product-card-snippet {
   align-items: start;
 }
 
-.pdp-skeleton .tb-skel--media {
-  aspect-ratio: 1 / 1;
-}
-
 .pdp-skeleton-info {
   display: grid;
   gap: 0.85rem;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 1000px) {
   .pdp-skeleton {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 2.5rem;
-  }
-}
-
-/* Compact catalogue card on phones (mirrors "Compact card" above). */
-@media (max-width: 768px) {
-  [data-catalogue="true"] > .product-card-skeleton {
-    gap: 0.45rem;
-    padding: 0.4rem;
-    border-radius: var(--radius-md);
-  }
-
-  [data-catalogue="true"] > .product-card-skeleton .tb-skel--media {
-    aspect-ratio: 1 / 1;
-    border-radius: calc(var(--radius-md) / 2);
   }
 }
 

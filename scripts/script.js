@@ -1336,7 +1336,7 @@ function syncQuickAddButtons(root = document) {
   if (!root?.querySelectorAll) return;
   root.querySelectorAll(".product-card[data-quick-add-id]").forEach((card) => {
     if (!menuItemNeedsOptions(card.dataset.quickAddId)) return;
-    card.querySelector(".product-card-actions")?.remove();
+    card.querySelector("[data-quick-add='true']")?.remove();
     delete card.dataset.quickAddId;
     card.dataset.hasCta = "false";
   });
@@ -2473,6 +2473,7 @@ function resolveFeaturedMenuLinks(featuredItems, menuItems) {
       // featured card shows the linked menu item's, never its own.
       original_price: normalizeOriginalPrice(linked.original_price),
       lead_time_days: normalizeLeadTimeDays(linked.lead_time_days),
+      category: linked.category,
     };
   });
 }
@@ -2482,11 +2483,26 @@ const PRODUCT_CARD_MODIFIERS = {
   featured: "product-card--featured",
 };
 
-// One card for every list. What varies by context:
-//   menu      price; whole card opens the configurator (until the PDP exists)
-//   featured  price + link only when linked to a menu item; otherwise view-only
-// A discount (original_price above price, Phase 8a) draws was/now + the chip
-// in either context; there is no separate special card type since Phase 8b.
+// "birthday-cakes" -> "Birthday Cakes". The storefront chips use it too.
+function formatCategoryLabel(raw) {
+  return toSafeString(raw)
+    .trim()
+    .replace(/[-_]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+// One card for every list (Visual Pass B, 2026-12-23): square photo with
+// the discount chip (top-left) and a round add button (bottom-right), then
+// name, category and price. No description, no lead time (both are on the
+// product page). What varies by context:
+//   menu      price; the card opens the product page
+//   featured  price + link only when linked to a menu item; otherwise
+//             view-only with a round WhatsApp "ask" button
+// A discount (original_price above price, Phase 8a) draws now + struck was
+// + the chip in either context.
 function renderProductCard(
   item,
   context = "menu",
@@ -2513,13 +2529,16 @@ function renderProductCard(
   const imageHints = getAdaptiveImageHints(index, { belowFold });
   const placeholder =
     PUBLIC_IMAGE_PLACEHOLDERS[contextKey] || PUBLIC_IMAGE_PLACEHOLDERS.menu;
-  const discount = getComputedDiscount(item?.original_price, item?.price);
+  const discount = showPricing
+    ? getComputedDiscount(item?.original_price, item?.price)
+    : null;
   const titleText = toSafeString(item?.title, "Product");
   const descriptionText = toSafeString(item?.description, "");
+  const categoryText = showPricing ? formatCategoryLabel(item?.category) : "";
   const priceValue = Math.max(0, toMoney(item?.price, 0));
   const itemId = normalizeItemId(item?.id);
   const width = Number(item?.width) > 0 ? Number(item.width) : 800;
-  const height = Number(item?.height) > 0 ? Number(item.height) : 600;
+  const height = Number(item?.height) > 0 ? Number(item.height) : 800;
 
   const card = document.createElement("article");
   card.className = `product-card ${PRODUCT_CARD_MODIFIERS[contextKey]}`;
@@ -2527,6 +2546,7 @@ function renderProductCard(
   card.dataset.context = contextKey;
   card.dataset.id = itemId;
   card.dataset.item = titleText;
+  // Read by getMenuItemFromElement (configurator fallback); not displayed.
   card.dataset.description = descriptionText;
   card.dataset.price = String(priceValue);
   card.dataset.hasCta = showActionCta ? "true" : "false";
@@ -2541,8 +2561,8 @@ function renderProductCard(
     card.setAttribute("aria-label", `Customize ${titleText}`);
   }
 
-  const frame = document.createElement("div");
-  frame.className = "product-card-frame";
+  const figure = document.createElement("div");
+  figure.className = "product-card-figure";
   const media = document.createElement("div");
   media.className = "product-card-media";
 
@@ -2554,21 +2574,13 @@ function renderProductCard(
   image.setAttribute("fetchpriority", imageHints.fetchPriority);
   image.width = width;
   image.height = height;
-  image.sizes = "(max-width: 640px) 92vw, (max-width: 1024px) 45vw, 360px";
+  image.sizes = "(max-width: 768px) 46vw, (max-width: 1280px) 25vw, 300px";
   image.addEventListener("error", () => {
     image.src = placeholder;
   });
   media.appendChild(image);
   prepareManagedImageElement(image, { parent: media, timeoutMs: 2200 });
 
-  if (discount) {
-    const discountChip = document.createElement("span");
-    discountChip.className = "product-chip product-chip--discount";
-    discountChip.textContent = `-${discount.percent}% OFF`;
-    media.appendChild(discountChip);
-  }
-
-  frame.appendChild(media);
   if (href) {
     // Image link for mouse/touch (and SPA hover prefetch). Not focusable and
     // hidden from screen readers: the title link below is the real link.
@@ -2577,11 +2589,42 @@ function renderProductCard(
     mediaLink.href = href;
     mediaLink.tabIndex = -1;
     mediaLink.setAttribute("aria-hidden", "true");
-    mediaLink.appendChild(frame);
-    card.appendChild(mediaLink);
+    mediaLink.appendChild(media);
+    figure.appendChild(mediaLink);
   } else {
-    card.appendChild(frame);
+    figure.appendChild(media);
   }
+
+  if (discount) {
+    const discountChip = document.createElement("span");
+    discountChip.className = "product-chip product-chip--discount";
+    discountChip.textContent = `-${discount.percent}%`;
+    figure.appendChild(discountChip);
+  }
+
+  // The round button sits on the photo but outside both links (a button
+  // inside <a> is invalid, and a click on it must not open the page).
+  if (showQuickAdd) {
+    card.dataset.quickAddId = quickAddId;
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "product-card-add";
+    add.dataset.quickAdd = "true";
+    add.setAttribute("aria-label", `Add ${titleText} to cart`);
+    add.appendChild(tbIcon("plus"));
+    figure.appendChild(add);
+  } else if (showAskLink) {
+    const ask = document.createElement("a");
+    ask.className = "product-card-add product-card-add--ask";
+    ask.href = `https://wa.me/${BUSINESS_PHONE_WAME}?text=${encodeURIComponent(
+      `Hi Toke Bakes, I'd like to ask about "${titleText}".`,
+    )}`;
+    ask.setAttribute("aria-label", `Ask about ${titleText} on WhatsApp`);
+    ask.appendChild(tbIcon("whatsapp"));
+    figure.appendChild(ask);
+  }
+
+  card.appendChild(figure);
 
   const body = document.createElement("div");
   body.className = "product-card-body";
@@ -2589,7 +2632,6 @@ function renderProductCard(
   const title = document.createElement("h3");
   title.className = "product-card-title";
   if (href) {
-    // Buttons stay siblings of the links (a button inside <a> is invalid).
     const link = document.createElement("a");
     link.className = "product-card-link";
     link.href = href;
@@ -2600,74 +2642,32 @@ function renderProductCard(
   }
   body.appendChild(title);
 
-  if (descriptionText) {
-    const description = document.createElement("p");
-    description.className = "product-card-desc";
-    description.textContent = descriptionText;
-    body.appendChild(description);
+  if (categoryText) {
+    const category = document.createElement("p");
+    category.className = "product-card-category";
+    category.textContent = categoryText;
+    body.appendChild(category);
   }
 
-  if (showPricing) {
-    const pricing = document.createElement("div");
-    pricing.className = "product-card-pricing";
+  if (showPricing && priceValue > 0) {
+    const pricing = document.createElement("p");
+    pricing.className = "product-card-price";
+    const now = document.createElement("span");
+    now.className = discount ? "product-card-now" : "product-card-current";
+    now.textContent = formatNairaValue(
+      discount ? discount.currentPrice : priceValue,
+    );
+    pricing.appendChild(now);
     if (discount) {
-      const wasLine = document.createElement("p");
-      wasLine.className = "product-card-was";
-      wasLine.textContent = `Was ${formatNairaValue(discount.originalPrice)}`;
-      pricing.appendChild(wasLine);
-
-      const nowLine = document.createElement("p");
-      nowLine.className = "product-card-now";
-      nowLine.textContent = `Now ${formatNairaValue(discount.currentPrice)}`;
-      pricing.appendChild(nowLine);
-    } else {
-      const priceLine = document.createElement("p");
-      priceLine.className = "product-card-current";
-      priceLine.textContent =
-        priceValue > 0 ? formatNairaValue(priceValue) : "";
-      pricing.appendChild(priceLine);
+      const was = document.createElement("s");
+      was.className = "product-card-was";
+      const wasLabel = document.createElement("span");
+      wasLabel.className = "storefront-sr-only";
+      wasLabel.textContent = "Was ";
+      was.append(wasLabel, formatNairaValue(discount.originalPrice));
+      pricing.append(" ", was);
     }
     body.appendChild(pricing);
-  }
-
-  // Lead time (Phase 8a): a property of the menu item, so only cards that
-  // stand for one (not an unlinked featured card).
-  const leadTimeLabel = showPricing
-    ? formatLeadTimeLabel(item?.lead_time_days)
-    : "";
-  if (leadTimeLabel) {
-    const lead = document.createElement("p");
-    lead.className = "product-card-lead";
-    lead.textContent = leadTimeLabel;
-    body.appendChild(lead);
-  }
-
-  if (showActionCta) {
-    const actions = document.createElement("div");
-    actions.className = "product-card-actions";
-    if (showQuickAdd) {
-      card.dataset.quickAddId = quickAddId;
-      const add = document.createElement("button");
-      add.type = "button";
-      add.className = "product-card-cta product-card-cta--add";
-      add.dataset.quickAdd = "true";
-      add.textContent = "Add to cart";
-      add.setAttribute("aria-label", `Add ${titleText} to cart`);
-      actions.appendChild(add);
-    } else if (showAskLink) {
-      actions.classList.add("product-card-actions--ask");
-      const ask = document.createElement("a");
-      ask.className = "product-card-cta product-card-cta--ask";
-      ask.href = `https://wa.me/${BUSINESS_PHONE_WAME}?text=${encodeURIComponent(
-        `Hi Toke Bakes, I'd like to ask about "${titleText}".`,
-      )}`;
-      const askLabel = document.createElement("span");
-      askLabel.textContent = "Ask about this";
-      ask.append(tbIcon("whatsapp"), askLabel);
-      ask.setAttribute("aria-label", `Ask about ${titleText} on WhatsApp`);
-      actions.appendChild(ask);
-    }
-    body.appendChild(actions);
   }
 
   card.appendChild(body);
@@ -2943,13 +2943,7 @@ window.TBStorefront = (function createStorefront() {
   }
 
   function labelForCategory(raw) {
-    return toSafeString(raw)
-      .trim()
-      .replace(/[-_]+/g, " ")
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-      .join(" ");
+    return formatCategoryLabel(raw);
   }
 
   function buildEntries(items) {
@@ -4547,21 +4541,37 @@ window.TBProductPage = (function createProductPage() {
     return nav;
   }
 
-  // Was/now pricing with the discount chip (Phase 8a original_price), or the
-  // plain price.
+  // The price on its own line. On a deal (Phase 8a original_price): the new
+  // price, the old one struck through, and the short chip, as on the cards.
   function buildPriceBlock(item) {
     const discount = getComputedDiscount(item.original_price, item.price);
-    if (!discount) {
-      return el("p", "pdp-price", formatNairaValue(item.price));
-    }
-    const pricing = el("div", "pdp-pricing");
-    pricing.appendChild(
-      el("p", "pdp-price-was", `Was ${formatNairaValue(discount.originalPrice)}`),
+    const price = el("p", "pdp-price");
+    price.appendChild(
+      el(
+        "span",
+        "pdp-price-now",
+        formatNairaValue(discount ? discount.currentPrice : item.price),
+      ),
     );
-    const now = el("p", "pdp-price", `Now ${formatNairaValue(discount.currentPrice)}`);
-    now.appendChild(el("span", "pdp-discount", `-${discount.percent}% OFF`));
-    pricing.appendChild(now);
-    return pricing;
+    if (discount) {
+      const was = el("s", "pdp-price-was");
+      was.appendChild(el("span", "storefront-sr-only", "Was "));
+      was.appendChild(document.createTextNode(formatNairaValue(discount.originalPrice)));
+      price.appendChild(was);
+      price.appendChild(el("span", "pdp-discount", `-${discount.percent}%`));
+    }
+    return price;
+  }
+
+  // The product's own notice period as a small pill (only when it has one;
+  // never a generic notice).
+  function buildLeadPill(item) {
+    const label = formatLeadTimeLabel(item.lead_time_days);
+    if (!label) return null;
+    const pill = el("p", "pdp-lead");
+    pill.appendChild(tbIcon("clock", "tb-icon--fa7"));
+    pill.appendChild(el("span", "", label));
+    return pill;
   }
 
   function buildMedia(item, placeholder) {
@@ -4585,29 +4595,42 @@ window.TBProductPage = (function createProductPage() {
     return media;
   }
 
-  function buildShareRow(id, title) {
-    const shareUrl = getShareUrl(id);
-    const row = el("div", "pdp-share");
+  // One Share button (Visual Pass B). The page draws two: a round one on
+  // the photo (phones) and a "Share" pill next to the name (larger screens);
+  // CSS shows one. The shared URL is the one the old WhatsApp / Copy link
+  // buttons used (/api/p?id=..., which carries the preview card).
+  function buildShareButton(id, title, variant) {
+    const button = el("button", `pdp-share-btn pdp-share-btn--${variant}`);
+    button.type = "button";
+    button.dataset.pdpShare = "true";
+    button.dataset.shareUrl = getShareUrl(id);
+    button.dataset.shareTitle = toSafeString(title);
+    button.appendChild(tbIcon("share"));
+    if (variant === "pill") {
+      button.appendChild(el("span", "", "Share"));
+    } else {
+      button.setAttribute("aria-label", "Share this product");
+    }
+    return button;
+  }
 
-    const whatsapp = el("a", "pdp-share-btn");
-    whatsapp.href = `https://wa.me/?text=${encodeURIComponent(
-      `${title} - ${shareUrl}`,
-    )}`;
-    whatsapp.target = "_blank";
-    whatsapp.rel = "noopener noreferrer";
-    whatsapp.appendChild(tbIcon("whatsapp"));
-    whatsapp.appendChild(el("span", "", "Share on WhatsApp"));
-
-    const copy = el("button", "pdp-share-btn");
-    copy.type = "button";
-    copy.dataset.pdpCopy = "true";
-    copy.dataset.shareUrl = shareUrl;
-    copy.appendChild(tbIcon("link"));
-    copy.appendChild(el("span", "", "Copy link"));
-
-    row.appendChild(whatsapp);
-    row.appendChild(copy);
-    return row;
+  // navigator.share where there is one; else (or if it fails for any reason
+  // but the customer closing the sheet) copy the link and say so.
+  async function shareProduct(url, title) {
+    if (!url) return;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title, text: title, url });
+        return;
+      } catch (error) {
+        if (error && error.name === "AbortError") return;
+      }
+    }
+    const ok = await copyText(url);
+    showNotification(
+      ok ? "Link copied" : "Couldn't copy the link",
+      ok ? "success" : "warning",
+    );
   }
 
   function trackView(metadata) {
@@ -4702,17 +4725,10 @@ window.TBProductPage = (function createProductPage() {
   }
 
   // ---------- product views ----------
-  // One quiet block under the buttons: the product's own notice period, if
-  // it has one (never a generic one), then how ordering works.
-  function buildOrderInfo(item) {
+  // The quiet line under the buttons: how ordering works. (The notice
+  // period is the pill under the price since Visual Pass B.)
+  function buildOrderInfo() {
     const box = el("div", "pdp-order-info");
-    const leadTimeLabel = formatLeadTimeLabel(item.lead_time_days);
-    if (leadTimeLabel) {
-      const lead = el("p", "pdp-lead");
-      lead.appendChild(tbIcon("clock", "tb-icon--fa7"));
-      lead.appendChild(el("span", "", leadTimeLabel));
-      box.appendChild(lead);
-    }
     const line = el("p", "pdp-delivery");
     const part = (icon, iconClass, text) => {
       const span = el("span", "pdp-delivery-part");
@@ -4745,25 +4761,48 @@ window.TBProductPage = (function createProductPage() {
     const categoryLabel = item.category
       ? window.TBStorefront?.labelForCategory?.(item.category) || item.category
       : "";
+    const categoryKey = item.category
+      ? window.TBStorefront?.foldKey?.(item.category) || ""
+      : "";
     const trail = [{ label: "Shop", href: "index.html" }];
-    if (categoryLabel) trail.push({ label: categoryLabel });
+    if (categoryLabel) {
+      trail.push({
+        label: categoryLabel,
+        href: categoryKey
+          ? `index.html?category=${encodeURIComponent(categoryKey)}`
+          : "",
+      });
+    }
     trail.push({ label: item.title });
-    root.appendChild(buildBreadcrumb(trail));
 
+    // Visual Pass B order: breadcrumb, name, price, lead-time pill,
+    // description, divider, message box, quantity + buttons, delivery line.
+    // The breadcrumb is inside the grid so phones can put it under the
+    // full-width photo (style.css, "Product page").
     const article = el("article", "pdp");
-    article.appendChild(buildMedia(item, PUBLIC_IMAGE_PLACEHOLDERS.menu));
+    article.appendChild(buildBreadcrumb(trail));
+
+    const figure = el("div", "pdp-figure");
+    figure.appendChild(buildMedia(item, PUBLIC_IMAGE_PLACEHOLDERS.menu));
+    figure.appendChild(buildShareButton(itemId, item.title, "round"));
+    article.appendChild(figure);
 
     const info = el("div", "pdp-info");
-    info.appendChild(el("h1", "pdp-title", item.title));
+    const head = el("div", "pdp-head");
+    head.appendChild(el("h1", "pdp-title", item.title));
+    head.appendChild(buildShareButton(itemId, item.title, "pill"));
+    info.appendChild(head);
     info.appendChild(buildPriceBlock(item));
+    const leadPill = buildLeadPill(item);
+    if (leadPill) info.appendChild(leadPill);
     if (item.description) {
       info.appendChild(el("p", "pdp-description", item.description));
     }
+    info.appendChild(el("hr", "pdp-divider"));
 
     const panel = el("div", "pdp-configurator pc-inline");
     panel.innerHTML = buildConfiguratorMarkup("inline"); // static template
     info.appendChild(panel);
-    info.appendChild(buildOrderInfo(item));
 
     const added = el("p", "pdp-added");
     added.setAttribute("role", "status");
@@ -4774,7 +4813,7 @@ window.TBProductPage = (function createProductPage() {
     added.appendChild(cartLink);
     info.appendChild(added);
 
-    info.appendChild(buildShareRow(itemId, item.title));
+    info.appendChild(buildOrderInfo());
     article.appendChild(info);
     root.appendChild(article);
 
@@ -4892,15 +4931,13 @@ window.TBProductPage = (function createProductPage() {
       return;
     }
 
-    const copyButton = target.closest("[data-pdp-copy]");
-    if (copyButton) {
+    const shareButton = target.closest("[data-pdp-share]");
+    if (shareButton) {
       event.preventDefault();
-      copyText(copyButton.dataset.shareUrl || "").then((ok) => {
-        showNotification(
-          ok ? "Link copied" : "Couldn't copy the link",
-          ok ? "success" : "warning",
-        );
-      });
+      shareProduct(
+        shareButton.dataset.shareUrl || "",
+        shareButton.dataset.shareTitle || document.title,
+      );
     }
   });
 
@@ -6011,21 +6048,21 @@ function buildConfiguratorMarkup(mode = "modal") {
     return `
       <div class="pc-options pc-inline-options" data-pc="options"></div>
       <div class="pc-custom-msg">
-        <label for="pdp-custom-message">Custom Message (Optional)</label>
-        <textarea id="pdp-custom-message" data-pc="customMessage" maxlength="160" placeholder="Write a custom cake message or instructions"></textarea>
+        <label for="pdp-custom-message">Message on the cake <span class="pc-optional">(optional)</span></label>
+        <textarea id="pdp-custom-message" data-pc="customMessage" maxlength="160" placeholder="e.g. Happy Birthday Ada"></textarea>
       </div>
       <div class="pc-total-row">
         <div class="pc-qty-wrap">
-          <button type="button" class="pc-qty-btn" data-pc="qtyMinus" aria-label="Decrease quantity">-</button>
+          <button type="button" class="pc-qty-btn" data-pc="qtyMinus" aria-label="Decrease quantity">−</button>
           <span class="pc-qty-value" data-pc="qtyValue" aria-live="polite">1</span>
           <button type="button" class="pc-qty-btn" data-pc="qtyPlus" aria-label="Increase quantity">+</button>
         </div>
-        <div class="pc-total-price" data-pc="totalPrice">₦0</div>
+        <div class="pc-total"><span class="pc-total-label">Total</span> <span class="pc-total-price" data-pc="totalPrice">₦0</span></div>
       </div>
       <div class="pc-error-note" data-pc="errorNote" aria-live="polite"></div>
       <div class="pc-action-row">
-        <button type="button" class="pc-action-btn add" data-pc="addToCart">Add to Cart</button>
-        <button type="button" class="pc-action-btn order" data-pc="orderNow">Order Now</button>
+        <button type="button" class="pc-action-btn add" data-pc="addToCart">Add to cart<span class="pc-add-price"> · <span data-pc="addPrice">₦0</span></span></button>
+        <button type="button" class="pc-action-btn order" data-pc="orderNow">Order now</button>
       </div>
     `;
   }
@@ -6090,6 +6127,7 @@ function bindConfiguratorSurface(root, options = {}) {
     customMessage: part("customMessage"),
     qtyValue: part("qtyValue"),
     totalPrice: part("totalPrice"),
+    addPrice: part("addPrice"), // inline only: "Add to cart · ₦X" on PC
     errorNote: part("errorNote"),
     qtyMinus: part("qtyMinus"),
     qtyPlus: part("qtyPlus"),
@@ -6467,6 +6505,7 @@ function renderConfiguratorTotals() {
 
   dom.qtyValue.textContent = String(quantity);
   dom.totalPrice.textContent = `₦${formatPrice(totalPrice)}`;
+  if (dom.addPrice) dom.addPrice.textContent = `₦${formatPrice(totalPrice)}`;
   setConfiguratorError("");
 }
 
@@ -6798,10 +6837,10 @@ function initProductCardQuickAdd() {
       });
       showNotification("Item added to cart", "success");
 
-      button.textContent = "Added";
+      // The round button keeps its + icon; data-added dims it for the same
+      // 1.5s the old text button showed "Added". The toast announces it.
       button.dataset.added = "true";
       setTimeout(() => {
-        button.textContent = "Add to cart";
         delete button.dataset.added;
         button.disabled = false;
       }, 1500);
@@ -7518,7 +7557,7 @@ function ensureHomeEnhancementStyles() {
     #featured-container .product-card,
     #menu-container .product-card {
       content-visibility: auto;
-      contain-intrinsic-size: 360px 420px;
+      contain-intrinsic-size: auto 330px;
     }
     .menu-item h3,
     .cms-menu-item h3,

@@ -3579,11 +3579,16 @@ html[data-page-header="hero"] .storefront-catalogue {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
-  margin: 0 0 1.25rem;
+  margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.88rem;
+  font-size: 0.875rem;
   color: var(--text-light);
+}
+
+/* Message states (not found, error) draw the breadcrumb outside .pdp. */
+#pdp-root > .pdp-breadcrumb ol {
+  margin-bottom: 1.25rem;
 }
 
 .pdp-breadcrumb li + li::before {
@@ -3607,18 +3612,41 @@ html[data-page-header="hero"] .storefront-catalogue {
   color: var(--text);
 }
 
+/* Visual Pass B (2026-12-23), the "Toke Bakes product page redesign" mock.
+   Phones: full-width photo with a round Share button, then breadcrumb and
+   the info column. From 1000px: breadcrumb across the top, photo left,
+   info right. No panel around the configurator. */
 .pdp {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "crumb"
+    "figure"
+    "info";
   gap: 1.5rem;
   align-items: start;
 }
 
+.pdp > .pdp-breadcrumb {
+  grid-area: crumb;
+}
+
+.pdp-figure {
+  grid-area: figure;
+  position: relative;
+}
+
+.pdp-info {
+  grid-area: info;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .pdp-media {
   overflow: hidden;
-  border-radius: var(--radius-md);
+  border-radius: 24px;
   background: var(--surface-2);
-  box-shadow: var(--shadow-sm);
   aspect-ratio: 1 / 1;
 }
 
@@ -3629,66 +3657,309 @@ html[data-page-header="hero"] .storefront-catalogue {
   object-fit: cover;
 }
 
-.pdp-info {
-  display: grid;
-  gap: 0.75rem;
-  min-width: 0;
+.pdp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
 }
 
 .pdp-title {
   margin: 0;
+  min-width: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.7rem, 4vw, 2.5rem);
-  line-height: 1.1;
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  line-height: 1.12;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
-.pdp-pricing {
-  display: grid;
-  gap: 0.15rem;
+/* ---- Share: round on the photo (phones), pill by the name (larger) ---- */
+.pdp-share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--motion-fast) ease,
+    border-color var(--motion-fast) ease;
 }
 
+.pdp-share-btn .tb-icon {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.pdp-share-btn:focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.pdp-share-btn--pill {
+  flex: none;
+  margin-top: 0.35rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+}
+
+.pdp-share-btn--pill:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.pdp-share-btn--round {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  display: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  font-size: 1.1rem;
+  box-shadow: 0 2px 10px var(--shadow);
+}
+
+/* ---- Price, lead-time pill, description ---- */
 .pdp-price {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-  margin: 0;
-  font-size: 1.35rem;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  margin: 0.65rem 0 0;
+  font-size: clamp(1.5rem, 2.5vw, 1.75rem);
   font-weight: 700;
+  line-height: 1.2;
   color: var(--accent-text);
 }
 
 .pdp-price-was {
-  margin: 0;
   color: var(--text-light);
-  text-decoration: line-through;
+  font-size: 1rem;
+  font-weight: 500;
 }
 
-/* Phase 8a: "Needs N days' notice" (menu_items.lead_time_days). */
-/* Under the buttons (2026-12-23): the product's notice period, then how
-   ordering works. Small, muted, no box. The icons are the ones the old fact
-   row under the hero used. */
-.pdp-order-info {
-  display: grid;
-  gap: 0.35rem;
-  margin-top: 0.25rem;
+.pdp-discount {
+  align-self: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--tb-card-cta-start, var(--primary)),
+    var(--tb-card-cta-end, var(--primary))
+  );
+  color: var(--tb-card-on-accent);
+  font-size: 0.8125rem;
+  font-weight: 800;
+}
+
+.pdp-lead {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.8rem 0 0;
+  padding: 0.375rem 0.75rem;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.pdp-lead .tb-icon {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+}
+
+.pdp-description {
+  margin: 1rem 0 0;
+  max-width: 65ch;
   color: var(--text-light);
-  font-size: 0.85rem;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.pdp-divider {
+  width: 100%;
+  height: 1px;
+  margin: 1.4rem 0;
+  border: 0;
+  background: var(--border-strong, var(--border));
+}
+
+/* ---- Configurator, inline: no panel. Phones: stepper + "Total" on one
+   row, Add to cart and Order now side by side below. ---- */
+.pdp-configurator {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.pdp-configurator .pc-options,
+.pdp-configurator .pc-custom-msg {
+  margin-top: 0;
+}
+
+.pdp-configurator .pc-options[hidden] {
+  display: none;
+}
+
+.pdp-configurator .pc-custom-msg {
+  gap: 0.5rem;
+}
+
+.pdp-configurator .pc-custom-msg label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pdp-configurator .pc-optional {
+  font-weight: 400;
+  color: var(--text-light);
+}
+
+.pdp-configurator .pc-custom-msg textarea {
+  min-height: 84px;
+  resize: vertical;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 0.95rem;
+}
+
+.pdp-configurator .pc-custom-msg textarea::placeholder {
+  color: var(--text-light);
+}
+
+.pdp-configurator .pc-total-row {
+  gap: 1rem;
+}
+
+.pdp-configurator .pc-qty-wrap {
+  flex: none;
+  gap: 0;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.pdp-configurator .pc-qty-btn {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.pdp-configurator .pc-qty-btn:focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: -3px;
+}
+
+.pdp-configurator .pc-qty-value {
+  min-width: 1.75rem;
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.pdp-configurator .pc-total {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.25;
+}
+
+.pdp-configurator .pc-total-label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-light);
+}
+
+.pdp-configurator .pc-total-price {
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* The error note stays in the DOM (it is a live region) but takes no room
+   while empty, so it doesn't add a second gap above the buttons. */
+.pdp-configurator .pc-error-note:empty {
+  min-height: 0;
+  margin-top: -1.1rem;
+}
+
+.pdp-configurator .pc-action-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pdp-configurator .pc-action-btn {
+  min-height: 52px;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.pdp-configurator .pc-action-btn:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+.pdp-configurator .pc-add-price {
+  display: none;
+}
+
+.pdp-added {
+  margin: 0.9rem 0 0;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pdp-added[hidden] {
+  display: none;
+}
+
+.pdp-added a,
+.pdp-back-link {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+/* ---- Delivery line under the buttons (2026-12-23). Small, muted, no box.
+   The icons are the ones the old fact row under the hero used. ---- */
+.pdp-order-info {
+  margin-top: 1rem;
+  color: var(--text-light);
+  font-size: 0.8125rem;
   line-height: 1.4;
 }
 
-.pdp-lead,
 .pdp-delivery {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  justify-content: center;
+  gap: 0.4rem 0.5rem;
   margin: 0;
-}
-
-.pdp-lead {
-  font-weight: 600;
 }
 
 .pdp-delivery-part {
@@ -3710,86 +3981,6 @@ html[data-page-header="hero"] .storefront-catalogue {
   height: 1.2em;
 }
 
-.pdp-discount {
-  padding: 0.15rem 0.55rem;
-  border-radius: 999px;
-  background: var(--primary-soft);
-  color: var(--text);
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
-.pdp-description {
-  margin: 0;
-  color: var(--text-light);
-  line-height: 1.65;
-}
-
-.pdp-configurator {
-  display: grid;
-  gap: 0.9rem;
-  margin-top: 0.4rem;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.pdp-configurator .pc-options,
-.pdp-configurator .pc-custom-msg {
-  margin-top: 0;
-}
-
-.pdp-configurator .pc-options[hidden] {
-  display: none;
-}
-
-.pdp-configurator .pc-total-price {
-  font-size: 1.1rem;
-}
-
-/* The error note stays in the DOM (it is a live region) but takes no room
-   while empty, so it doesn't add a second gap above the buttons. */
-.pdp-configurator .pc-error-note:empty {
-  min-height: 0;
-  margin-top: -0.9rem;
-}
-
-.pdp-configurator .pc-action-btn,
-.pdp-order-now {
-  min-height: 48px;
-}
-
-.pdp-order-now {
-  justify-self: start;
-  min-width: 12rem;
-  margin-top: 0.4rem;
-}
-
-.pdp-added {
-  margin: 0;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.pdp-added[hidden] {
-  display: none;
-}
-
-.pdp-added a,
-.pdp-back-link {
-  color: var(--accent-text);
-  font-weight: 700;
-}
-
-.pdp-share {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-top: 0.4rem;
-}
-
-.pdp-share-btn,
 .pdp-retry {
   display: inline-flex;
   align-items: center;
@@ -3810,8 +4001,6 @@ html[data-page-header="hero"] .storefront-catalogue {
     border-color var(--motion-fast) ease;
 }
 
-.pdp-share-btn:hover,
-.pdp-share-btn:focus-visible,
 .pdp-retry:hover,
 .pdp-retry:focus-visible {
   border-color: var(--primary);
@@ -3844,25 +4033,171 @@ html[data-page-header="hero"] .storefront-catalogue {
   gap: 1rem;
 }
 
-@media (min-width: 900px) {
+/* PC (above 768px): stepper, "Add to cart · ₦X" and Order now on one row;
+   the separate Total goes (the add button carries it). */
+@media (min-width: 769px) {
+  /* Add to cart carries the total, so it gets the larger share; Order now
+     never shrinks below its label. */
+  .pdp-configurator {
+    grid-template-columns: auto minmax(0, 1.5fr) minmax(max-content, 1fr);
+    column-gap: 12px;
+  }
+
+  .pdp-configurator > * {
+    grid-column: 1 / -1;
+  }
+
+  .pdp-configurator .pc-total-row,
+  .pdp-configurator .pc-action-row {
+    display: contents;
+  }
+
+  /* Auto-placed in order: options, message, then stepper / add / order on
+     one row; the error note (between them in the markup) moves below. */
+  .pdp-configurator .pc-qty-wrap {
+    grid-column: 1;
+  }
+
+  .pdp-configurator .pc-action-btn.add {
+    grid-column: 2;
+  }
+
+  .pdp-configurator .pc-action-btn.order {
+    grid-column: 3;
+  }
+
+  .pdp-configurator .pc-error-note {
+    order: 1;
+  }
+
+  .pdp-configurator .pc-error-note:empty {
+    margin-top: 0;
+  }
+
+  .pdp-configurator .pc-total {
+    display: none;
+  }
+
+  .pdp-configurator .pc-add-price {
+    display: inline;
+  }
+
+  .pdp-configurator .pc-qty-btn {
+    width: 48px;
+    height: 52px;
+  }
+
+  .pdp-configurator .pc-action-btn {
+    min-height: 54px;
+    padding-inline: 0.75rem;
+  }
+
+  .pdp-configurator .pc-add-price {
+    white-space: nowrap;
+  }
+
+  .pdp-delivery {
+    justify-content: flex-start;
+    gap: 0.4rem 1.25rem;
+    font-size: 0.875rem;
+  }
+
+  .pdp-delivery-sep {
+    display: none;
+  }
+}
+
+@media (min-width: 1000px) {
   .pdp-section {
-    padding-top: 2rem;
+    padding-top: 1.5rem;
   }
 
   .pdp {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 2.5rem;
+    grid-template-areas:
+      "crumb crumb"
+      "figure info";
+    gap: 0 clamp(2rem, 4.4vw, 3.5rem);
   }
 
-  .pdp-media {
+  .pdp > .pdp-breadcrumb {
+    margin-bottom: 1.5rem;
+  }
+
+  .pdp-figure {
     position: sticky;
     top: calc(var(--nav-height) + 1rem);
   }
+
+  .pdp-info {
+    padding-top: 0.5rem;
+  }
 }
 
+/* Small laptops: a little more room for the info column, so the action row
+   ("Add to cart · ₦X" with a six-figure total) stays on one line. */
+@media (min-width: 1000px) and (max-width: 1199px) {
+  .pdp {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+}
+
+/* Phones: photo first, edge to edge, with the round Share button; the
+   breadcrumb (without the product name, the h1 is right under it) follows. */
 @media (max-width: 768px) {
   .pdp-section {
-    padding-block: 1rem 2.5rem;
+    padding-block: 0 2.5rem;
+  }
+
+  #pdp-root > .pdp-breadcrumb,
+  #pdp-root > .pdp-message {
+    padding-top: 1rem;
+  }
+
+  .pdp {
+    grid-template-areas:
+      "figure"
+      "crumb"
+      "info";
+    gap: 0;
+  }
+
+  .pdp-figure {
+    margin-inline: calc(-1 * var(--page-gutter));
+  }
+
+  .pdp-media {
+    border-radius: 0;
+  }
+
+  .pdp-share-btn--round {
+    display: inline-flex;
+  }
+
+  .pdp-share-btn--pill {
+    display: none;
+  }
+
+  .pdp > .pdp-breadcrumb {
+    margin: 1.25rem 0 0.875rem;
+  }
+
+  .pdp > .pdp-breadcrumb li:last-child {
+    display: none;
+  }
+
+  .pdp-skeleton > .tb-skel--media {
+    margin-inline: calc(-1 * var(--page-gutter));
+    border-radius: 0;
+  }
+}
+
+/* Tablets (single column, 600-999px): a square photo would be as tall as
+   the screen is wide and push the name and buttons below the fold. */
+@media (min-width: 600px) and (max-width: 999px) {
+  .pdp-media,
+  .pdp-skeleton > .tb-skel--media {
+    aspect-ratio: 3 / 2;
   }
 }
 
@@ -4766,4 +5101,61 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   overflow: visible;
+}
+
+/* ================== PRODUCT CARD GRIDS (Visual Pass B) ==================
+   One card size everywhere (product-card.css): two per row on phones,
+   about 240px wide on larger screens (four across at the 1280 max). The
+   featured row and the product rows scroll sideways and show the same card
+   size as the grid. Cards no longer lift on hover, so the rows need no
+   extra room for shadows. */
+#featured-container,
+.storefront-catalogue #menu-container {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 32px 24px;
+  perspective: none;
+}
+
+/* A short featured row (fewer cards than columns) is centred under its
+   centred heading; columns stop at the grid's own card width. */
+#featured-container {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 302px));
+  justify-content: center;
+}
+
+/* Rows sit on the page gutter like every section; the track's 4px side
+   padding (room for focus rings) is pulled back into the gutter. */
+.product-row {
+  max-width: none;
+}
+
+.product-row-track {
+  grid-auto-columns: calc((100% - 2 * 24px) / 3);
+  gap: 24px;
+  margin-inline: -4px;
+  padding: 4px 4px 1rem;
+  scroll-padding-inline: 4px;
+}
+
+@media (min-width: 1024px) {
+  .product-row-track {
+    grid-auto-columns: calc((100% - 3 * 24px) / 4);
+  }
+}
+
+@media (max-width: 768px) {
+  .storefront-catalogue #menu-container {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 12px;
+  }
+
+  /* justify-content: centring an overflowing scroller would push its
+     first cards out of reach on the left. */
+  .storefront-featured #featured-container,
+  .product-row-track {
+    justify-content: start;
+    grid-auto-columns: calc((100% - 12px) / 2.2);
+    gap: 12px;
+    padding-block: 4px 1rem;
+  }
 }

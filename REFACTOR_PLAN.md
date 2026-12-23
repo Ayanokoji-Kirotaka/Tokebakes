@@ -50,6 +50,7 @@ than pages.
 | — | Content sync fix: updates that needed a manual refresh, "New updates are now live" never shown (outside the phases, update-sync.js) | Built, **committed locally, awaiting owner review/push**. Same SW v63 as V-H. See "Content sync fix" below |
 | — | Bigger desktop logo with a readable "CAKES": header-banner-white.webp 480x256 (was 480x231), 72px tall above 768px (was 60px), header padding 0.25rem so it fits the 80px band; #logo-critical on all five pages in step; phones unchanged (SW v64) | Built, **committed locally, awaiting owner review/push**. Checked at 769/1024/1366/1920 on home, product, order and privacy: header 80px, logo not clipped, page and hero positions unchanged, search moves 7px right (47px+ from the logo), slim bar unchanged |
 | — | Page layout pass (SW v65): fact row under the hero removed (settings data and admin fields untouched; the fact_* columns now drive nothing on the storefront); product page gets a quiet "Delivery across Abuja · Order on WhatsApp" line under the buttons, with the product's own "Needs N days' notice" moved there from under the price; one gutter for everything below the hero (`--page-gutter` 16/24/32px at <600/600/1024px, `--page-max` 1280px content width, one rule in "PAGE LAYOUT" at the end of style.css; sections set only padding-block); featured row and "Shop all" lose their panel (a panel with no inner padding would hug the cards), cart and legal panels keep theirs with edges on the gutter line; thin quiet scrollbar (webkit rules + scrollbar-width/color where webkit isn't supported) | Built, **committed locally, awaiting owner review/push**. Checked at 360/390/768/1024/1366/1920 on home, product, order (privacy/terms at 360/768/1366): every section and footer row on the same edge (16/16/24/32/43/320px), no sideways scroll, product line 33px clear of the buttons. Also fixed: the legal pages put the panel class on `<main>`, which the SPA never swaps, so after privacy -> home the whole home page (hero included) sat in the 900px panel; the panel is now a section inside main. The featured panel also sat flush left on wide screens (margin 0 instead of auto). Not done: the header still has its own layout (logo at 103px at 1366 vs the gutter's 43px); putting it on the token is a follow-up if wanted. |
+| V-B | Visual Pass B: new product cards + product page redesign, from the owner's Design canvas mock "Toke Bakes product page redesign" (SW v66) | **Done.** Built, **committed locally, awaiting owner review/push**. Checked at 360/390/768/1024/1366/1920 on home, deals view, a sale product, a product with a lead time and one without, in all six themes (layout and contrast), plus the cart flow from the + button and from the product page. See "V-B Visual Pass B" below; the admin round it leaves is listed there |
 | — | Dark mode removed: storefront + admin, light only, `color-scheme: light`, html canvas = theme `--background`, theme-color #033421 (outside the phases, owner 2026-12-16) | Built, **committed locally, awaiting owner review/push** (SW v55). See "Dark mode removed" below |
 | S-1 | Search redesign, stage 1: dropdown of matches under the header search field (desktop and phone) | Not started. **After Visual Pass B** (owner, 2026-12-16). See "Search redesign" in section 2 |
 | S-2 | Search redesign, stage 2: dedicated results view with its own URL; the home page's `?q=` filtered state removed | Not started. After S-1. See "Search redesign" in section 2 |
@@ -151,6 +152,89 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### V-B Visual Pass B: cards + product page (2026-12-23, SW v66)
+Follows the owner's Design canvas mock "Toke Bakes product page redesign"
+(phone and PC artboards).
+
+**Cards** (`renderProductCard`, the only builder; `styles/product-card.css`
+rewritten). Every list uses the same card: home grid, deals view, featured
+row, "You might also like" / "Popular right now".
+- Square photo, 16px radius (18px above 768px), no frame, border or shadow.
+- Discount chip top-left, short form "-26%" (same floor rule).
+- Round + (44px, 46px above 768px) bottom-right: the same quick add as the
+  old "Add to cart" (`data-quick-add`, same cart entry and configuration_key,
+  same toast, 1.5s calm state via `data-added`; the icon stays).
+  aria-label "Add {name} to cart". It sits outside both links, so it never
+  opens the product page. Products with required options still get no +
+  (the card goes to the product page). An unlinked featured card gets a
+  round WhatsApp "ask" link in the same place.
+- Under the photo, left-aligned: name (2 lines, then ellipsis), category
+  (muted, `formatCategoryLabel`, new top-level; the storefront's
+  `labelForCategory` now calls it), price. Deals: new price, then the old
+  one struck through and smaller (`<s>` with a hidden "Was ").
+- Gone from cards: description, "Fully Customizable", lead time, accent bar,
+  glass/3D layers, hover lift. The search snippet stays (it is the only
+  place a description match shows), two lines, under the title.
+- Featured titles now match the rest (`.product-card .product-card-title`
+  beats `.storefront-featured h3`). Featured cards take the linked menu
+  item's category (`resolveFeaturedMenuLinks`).
+- Colours: the + uses the configurator Add to Cart pair
+  (`--action-secondary` / `--on-action-secondary`), the chip the card CTA
+  pair (`--tb-card-cta-start/-end`, else `--primary`, text
+  `--tb-card-on-accent`), prices `--accent-text`, category and old price
+  `--text-light`. No literals except shadows via `--shadow`.
+- Grids ("PRODUCT CARD GRIDS" at the end of style.css): 2 per row on
+  phones; about 240px columns above (4 across at the 1280 max). A short
+  featured row is centred under its heading. The featured row and product
+  rows scroll sideways on phones at 2 cards plus a peek, the same size as
+  the grid; product rows show 3 (4 from 1024px) on larger screens.
+- The old `--tb-product-*` / `--tb-card-shell-*` / `--tb-card-img-*` palette
+  tokens in style.css and the themes are no longer read by the card. Left
+  in place (harmless); can be removed in a later cleanup.
+
+**Product page** (`renderMenuProduct`, style.css "Product page").
+- Order: breadcrumb, name, price (own line; deals: new, struck old, chip),
+  the product's own lead time as a pill with a clock (only if set),
+  description, thin divider, "Message on the cake (optional)", quantity +
+  buttons, then the quiet delivery line. No panel around the configurator.
+- Phones: photo full width at the top with a round Share button on its
+  top-right corner, then the breadcrumb (without the product name). Stepper
+  left, "Total ₦X" right, Add to cart and Order now side by side below.
+- Above 768px: stepper, "Add to cart · ₦X" and Order now on one row (the
+  separate Total is hidden; `data-pc="addPrice"` is updated by
+  `renderConfiguratorTotals`). Share is a pill next to the name.
+- Two columns (breadcrumb across the top) from 1000px; 1000-1199px gives
+  the info column 6/11 so the action row stays on one line with a
+  six-figure total (measured ₦425,000 at 1000/1024/1199). 600-999px is one
+  column with a 3:2 photo, so the name and buttons are not pushed below the
+  fold.
+- Share: one button (two drawn, CSS shows one). `navigator.share({title,
+  text, url})` with the same `/api/p?id=` URL the old WhatsApp / Copy link
+  buttons used. AbortError (sheet closed) is ignored; no share API, or any
+  other error, copies the link and shows "Link copied".
+- Category crumb now links to `index.html?category={key}`.
+- Sprite: `plus` and `share` symbols added on all five pages.
+- Add to cart / Order now / options / message / WhatsApp sheet unchanged
+  (same `data-pc` parts and handlers; inline labels now "Add to cart",
+  "Order now"; the modal keeps its own).
+
+**Checked** (Supabase mocked, nothing reached production): 6 widths x home,
+deals, sale product, lead-time product, plain product x 6 themes; no
+sideways scroll; card and page order/position checks all pass. Lowest
+contrast: Independence Day chip and Order now 4.58, Christmas price 4.90,
+chip 4.98; everything else above 5. Cart: + adds the same entry as before
+and stays on the page, a second + merges (qty 2), the card body opens the
+product page, product page quantity/total/message/add/Order now and a
+required option with a price adjustment all work, share/abort/copy as
+above. Sync scenarios A, B, FETCH, PDP, CART, SPA still pass; admin page
+loads clean.
+
+**Admin round (next, owner 2026-12-23):**
+- Go through the admin tab by tab with the owner and clean each up.
+- Remove the Featured tab.
+- Rename the Menu tab to Products.
+- Mobile: tapping Edit doesn't scroll up to the edit form.
 
 ### Content sync fix (2026-12-23, SW v63 shared with V-H)
 Content sometimes needed a manual refresh, and "New updates are now live"
@@ -3831,7 +3915,7 @@ image files (section 7).
 - After changing any JS file, run `node --check` on it. There is no test suite.
 - Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
   Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. (Since v58 they are network-first.) Currently **v63** (v25 = Phase 2, v26 = the mobile-nav
+  keep the old ones. (Since v58 they are network-first.) Currently **v66** (v63 = themed hero slides + content sync fix, v64 = bigger desktop logo, v65 = page layout pass, v66 = Visual Pass B; v25 = Phase 2, v26 = the mobile-nav
   auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
   v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
   v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
@@ -3882,23 +3966,10 @@ image files (section 7).
   plus an aria-hidden image link. Buttons stay siblings of the links.
 - Card CSS is entirely in `styles/product-card.css`. It is linked on every
   public page after the theme stylesheet.
-- **Compact catalogue card on phones (≤768px).** The storefront grid
-  (`#menu-container[data-catalogue="true"]`) shows 2 columns (style.css,
-  "Storefront" block). Its cards use the "Compact card" section of
-  product-card.css:
-  - 1:1 image, 2-line title, price only;
-  - the description, the "Fully Customizable" pill and the accent bar are
-    hidden;
-  - no 3D layer offsets.
-  Measured: 4 cards fully visible once the grid reaches the top of the
-  screen on 360×640 to 412×915. The featured row and the other pages keep
-  the full card.
-  - `contain-intrinsic-size` must use the id selector
-    `#menu-container[data-catalogue="true"] > .product-card`, because
-    script.js injects `#menu-container .product-card { contain-intrinsic-size:
-    360px 420px }`.
-  - Description hiding needs `!important`, because script.js injects a
-    mobile line-clamp with `!important`.
+- **One card size everywhere since Visual Pass B (SW v66).** The compact
+  phone card and its `[data-catalogue]` rules are gone; see "V-B Visual
+  Pass B". script.js's injected `contain-intrinsic-size` for off-screen
+  grid cards is now `auto 330px`.
 - The public pages scroll inside `<body>` (both `html` and `body` set
   `overflow`), not the window. `window.scrollY` / `scrollTo` don't move the
   page; use `element.scrollIntoView` or `document.body.scrollTop`.
