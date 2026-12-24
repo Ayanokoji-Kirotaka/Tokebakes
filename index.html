@@ -334,13 +334,6 @@
       })();
     </script>
     <script>
-      // Hide the static fallback hero copy until carousel.js has the first
-      // slide's text (or knows there are none). 4 s cap so it never sticks.
-      (function holdHeroCopy() {
-        const root = document.documentElement;
-        root.classList.add("tb-hero-pending");
-        setTimeout(() => root.classList.remove("tb-hero-pending"), 4000);
-      })();
       (function warmHeroImageFromCache() {
         try {
           const raw = localStorage.getItem("hero_carousel_data");
@@ -621,21 +614,27 @@
         </div>
 
         <div class="hero-inner hero-content">
-          <div class="hero-copy">
-            <h2>The cake everyone photographs, the flavour everyone remembers.</h2>
-            <!-- Fallback copy (REFACTOR_PLAN, Visual Pass COPY), shown when
-                 there are no slides. With slides, carousel.js swaps in each
-                 slide's title (h2), subtitle (.lead) and CTA (first .btn). The
-                 live slide text is placeholder too, pending the owner (A-2c). -->
-            <p class="lead">
-              Custom cakes and everyday pastries, baked to order. Browse below, or
-              message us on WhatsApp.
-            </p>
+          <!-- The copy below is the FIRST live slide's title (h2), subtitle
+               (.lead) and button (first .btn), so it shows at once with the
+               static first slide above (R-1 follow-up: no hidden copy, no
+               flash). Keep it in step with admin > Carousel, slide 1, along
+               with the image. carousel.js swaps in each slide's text as it
+               turns. data-fallback-* is the copy shown when there are no
+               slides (REFACTOR_PLAN, Visual Pass COPY); "Shop now" then
+               opens all products. -->
+          <div
+            class="hero-copy"
+            data-fallback-title="The cake everyone photographs, the flavour everyone remembers."
+            data-fallback-subtitle="Custom cakes and everyday pastries, baked to order. Browse below, or message us on WhatsApp."
+            data-fallback-cta-text="Shop now"
+            data-fallback-cta-link="index.html?view=all"
+          >
+            <h2>Sweet Season, Sweeter Desserts</h2>
+            <p class="lead">Layered treats for every gathering, all through the holidays.</p>
             <div class="hero-actions">
               <!-- A slide's link to a home ?category= / ?view= URL opens that
-                   page of the shop in place (script.js, TBStorefront). With
-                   no slides, "Shop now" opens all products. -->
-              <a class="btn" href="index.html?view=all" data-storefront-link>Shop now</a>
+                   page of the shop in place (script.js, TBStorefront). -->
+              <a class="btn" href="index.html?category=desserts" data-storefront-link>Shop desserts</a>
               <a class="btn btn-secondary" href="index.html?view=specials" data-storefront-view="specials">See deals</a>
             </div>
           </div>

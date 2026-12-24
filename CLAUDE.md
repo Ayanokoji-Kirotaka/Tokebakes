@@ -22,8 +22,9 @@ Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
 - Money goes through toMoney / addMoney / multiplyMoney, displayed as "₦12,500" (sign, no space, whole naira, rounded) via formatPrice.
 - When the first live hero slide changes (admin > Carousel), update the
   static first slide in index.html (`.carousel-track` > `[data-static-slide]`:
-  the `<source>` -mobile.webp and `<img>` -desktop.webp) and the name in the
-  inline `warmHeroImageFromCache` check.
+  the `<source>` -mobile.webp and `<img>` -desktop.webp), the name in the
+  inline `warmHeroImageFromCache` check, and the hero copy below it (h2,
+  `.lead`, first `.btn` text + href = that slide's title, subtitle, CTA).
 - Grep for a top-level name before declaring it. Classic scripts share one global
   scope; a duplicate top-level const is a SyntaxError that blanks the page.
 - Local dev writes to PRODUCTION Supabase. There is no staging. No destructive writes.

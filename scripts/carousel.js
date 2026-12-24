@@ -374,7 +374,11 @@ class HeroCarousel {
       subtitle: document.querySelector(".hero-content .lead"),
       cta: document.querySelector(".hero-content .btn"),
     };
-    this.defaultHero = {
+    // index.html's copy is the first live slide's text (shown at once); the
+    // no-slides copy is in .hero-copy's data-fallback-* attributes.
+    const heroCopyEl = document.querySelector(".hero-content .hero-copy");
+    const fallback = heroCopyEl ? heroCopyEl.dataset : {};
+    const shown = {
       title: this.heroContent.title ? this.heroContent.title.textContent : "",
       subtitle: this.heroContent.subtitle
         ? this.heroContent.subtitle.textContent
@@ -382,6 +386,15 @@ class HeroCarousel {
       ctaText: this.heroContent.cta ? this.heroContent.cta.textContent : "",
       ctaLink: this.heroContent.cta ? this.heroContent.cta.getAttribute("href") : "",
     };
+    this.defaultHero = {
+      title: fallback.fallbackTitle || shown.title,
+      subtitle: fallback.fallbackSubtitle || shown.subtitle,
+      ctaText: fallback.fallbackCtaText || shown.ctaText,
+      ctaLink: fallback.fallbackCtaLink || shown.ctaLink,
+    };
+    // What is on screen now: the first update with the same text changes
+    // nothing (no rewrite, no fade-in).
+    this.heroState = shown;
 
     if (typeof window !== "undefined") {
       window.__tokeCarouselReady = false;
@@ -447,7 +460,6 @@ class HeroCarousel {
         !loadResult?.fromCache &&
         Boolean(this.track?.querySelector(".carousel-slide[data-static-slide]"));
       if (!holdStaticSlide) this.setupCarousel({ preferredIndex: 0 });
-      if (loadResult?.fromCache) this.revealHeroCopy();
       this.syncTransitionDurationFromCss();
       await this.waitForFirstSlideReady();
       this.hideLoadingState();
@@ -460,7 +472,7 @@ class HeroCarousel {
         this.refresh(true, {
           showLoading: false,
           forceRebuild: !loadResult?.fromCache,
-        }).catch(() => this.revealHeroCopy());
+        }).catch(() => {});
       }
     } finally {
       this.announceReady();
@@ -661,15 +673,6 @@ class HeroCarousel {
       image.addEventListener("error", finish, { once: true });
       setTimeout(finish, timeoutMs);
     });
-  }
-
-  // index.html hides the static fallback copy (html.tb-hero-pending) so it
-  // doesn't flash before the first slide's text. Shown once a slide's text is
-  // in, or once we know there are no slides (the head script caps it at 4 s).
-  revealHeroCopy() {
-    try {
-      document.documentElement.classList.remove("tb-hero-pending");
-    } catch {}
   }
 
   announceReady() {
@@ -967,7 +970,9 @@ class HeroCarousel {
     this.container.classList.add("is-empty");
     if (this.track) this.track.innerHTML = "";
     // The static first slide set data-slide-art on the hero; no slide now.
-    this.syncSlideArt(null);
+    // updateHeroContent(null) clears it and puts the no-slides copy
+    // (data-fallback-*) in place of the first slide's text.
+    this.updateHeroContent(null, { animate: false });
     if (this.dotsContainer) this.dotsContainer.innerHTML = "";
     if (this.navContainer) this.navContainer.innerHTML = "";
 
@@ -1726,7 +1731,6 @@ class HeroCarousel {
       previousSignature === nextSignature &&
       !options.forceRebuild
     ) {
-      this.revealHeroCopy();
       this.announceReady();
       return loadResult;
     }
@@ -1740,7 +1744,6 @@ class HeroCarousel {
           }
         : { preferredIndex: 0 }
     );
-    this.revealHeroCopy();
     this.syncTransitionDurationFromCss();
     await this.waitForFirstSlideReady();
     this.setupEventListeners();
