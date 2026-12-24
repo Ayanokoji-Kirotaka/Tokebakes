@@ -107,188 +107,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..800&amp;family=Manrope:wght@400;500;600;700&amp;display=swap" />
     <link rel="stylesheet" href="styles/style.css" id="base-stylesheet" />
-    <script>
-      (function () {
-        const normalizeAssetPath = (value) => {
-          if (value === null || value === undefined) return "";
-          return String(value)
-            .trim()
-            .replace(/\s+\.(?=[a-z0-9]+($|\?))/gi, ".");
-        };
-        const fixLegacyThemePath = (value) => {
-          const cssFile = normalizeAssetPath(value) || "styles/style.css";
-          const legacyMap = {
-            "style.css": "styles/style.css",
-            "theme-christmas.css": "styles/theme-christmas.css",
-            "theme-valentine.css": "styles/theme-valentine.css",
-            "theme-ramadan.css": "styles/theme-ramadan.css",
-            "theme-halloween.css": "styles/theme-halloween.css",
-            "theme-independenceday.css": "styles/theme-independenceday.css",
-            "theme-independence-day.css": "styles/theme-independenceday.css",
-          };
-          return legacyMap[cssFile] || cssFile;
-        };
-
-        const lsGet = (key) => {
-          try {
-            return localStorage.getItem(key);
-          } catch {
-            return null;
-          }
-        };
-        const lsSet = (key, value) => {
-          try {
-            localStorage.setItem(key, value);
-          } catch {}
-        };
-
-        const savedThemeRaw =
-          lsGet("toke_bakes_global_theme_css") ||
-          lsGet("toke_bakes_css_theme") ||
-          "styles/style.css";
-        const savedTheme = fixLegacyThemePath(savedThemeRaw);
-        // First-paint canvas colour: each theme's exact --background, so the
-        // page (and the strip Android exposes when the address bar hides)
-        // matches before the stylesheet arrives. Removed once the theme CSS
-        // is in; style.css's html rule owns it from then on.
-        const THEME_BACKGROUNDS = {
-          "styles/style.css": "#f7ede3",
-          "styles/theme-christmas.css": "#fdfdfd",
-          "styles/theme-valentine.css": "#fff5f7",
-          "styles/theme-ramadan.css": "#f8fafc",
-          "styles/theme-halloween.css": "#fff4ec",
-          "styles/theme-independenceday.css": "#ffffff",
-        };
-        const themeVersion =
-          lsGet("toke_bakes_global_theme_updated_at") ||
-          lsGet("toke_bakes_theme_last_update") ||
-          "";
-
-        if (savedThemeRaw !== savedTheme) {
-          lsSet("toke_bakes_css_theme", savedTheme);
-          lsSet("toke_bakes_global_theme_css", savedTheme);
-        }
-
-        document.documentElement.setAttribute("data-overlay-ready", "0");
-        document.documentElement.classList.add("admin-pre-init");
-        document.documentElement.classList.add("preload-no-transitions");
-        try {
-          document.documentElement.style.colorScheme = "light";
-          document.documentElement.style.backgroundColor =
-            THEME_BACKGROUNDS[savedTheme] || THEME_BACKGROUNDS["styles/style.css"];
-        } catch {}
-        let preloadStyle = document.getElementById("theme-preload-style");
-        if (!preloadStyle) {
-          preloadStyle = document.createElement("style");
-          preloadStyle.id = "theme-preload-style";
-          preloadStyle.textContent =
-            "html.theme-loading body.admin-root > :not(#sync-status-indicator){visibility:hidden!important;}";
-          document.head.appendChild(preloadStyle);
-        }
-        document.documentElement.classList.add("theme-loading");
-
-        const DEFAULT_THEME_CSS = "styles/style.css";
-        const baseStylesheet = document.getElementById("base-stylesheet");
-        const link = document.createElement("link");
-        link.rel = "stylesheet";
-        link.id = "theme-stylesheet";
-        link.dataset.loaded = "false";
-        let baseStylesReady = !baseStylesheet;
-        let themeReady = false;
-        let overlayRevealed = false;
-        let themeReadyDispatched = false;
-        let triedDefaultFallback = false;
-
-        const dispatchThemeReady = () => {
-          if (themeReadyDispatched) return;
-          themeReadyDispatched = true;
-          window.dispatchEvent(new CustomEvent("theme:ready"));
-        };
-
-        const revealAdminUi = () => {
-          if (overlayRevealed || !themeReady || !baseStylesReady) return;
-          overlayRevealed = true;
-          document.documentElement.classList.remove("theme-loading");
-          document.documentElement.style.removeProperty("background-color");
-          document.documentElement.setAttribute("data-overlay-ready", "1");
-          requestAnimationFrame(() => {
-            document.documentElement.classList.remove("admin-pre-init");
-            document.documentElement.classList.remove("preload-no-transitions");
-          });
-          dispatchThemeReady();
-        };
-
-        const finalizeThemeReady = () => {
-          if (themeReady) return;
-          themeReady = true;
-          link.dataset.loaded = "true";
-          revealAdminUi();
-        };
-
-        const applyThemeHref = (
-          cssFile,
-          useStoredVersion = true,
-          cacheBust = false,
-        ) => {
-          const normalized = fixLegacyThemePath(cssFile || DEFAULT_THEME_CSS);
-          // Default theme: the base link's exact URL (no ?v), so the sheet is
-          // reused, not fetched and parsed twice (C-1).
-          const suffix =
-            useStoredVersion && themeVersion && normalized !== DEFAULT_THEME_CSS
-              ? `?v=${themeVersion}`
-              : cacheBust
-                ? `?v=${Date.now()}`
-                : "";
-          link.href = `${normalized}${suffix}`;
-        };
-
-        link.addEventListener("load", () => finalizeThemeReady(), {
-          once: true,
-        });
-        link.addEventListener(
-          "error",
-          () => {
-            if (!triedDefaultFallback) {
-              triedDefaultFallback = true;
-              applyThemeHref(DEFAULT_THEME_CSS, false, true);
-              return;
-            }
-            finalizeThemeReady();
-          },
-          { once: true },
-        );
-        if (baseStylesheet) {
-          const markBaseStylesReady = () => {
-            baseStylesReady = true;
-            revealAdminUi();
-          };
-          if (baseStylesheet.sheet) {
-            baseStylesReady = true;
-          } else {
-            baseStylesheet.addEventListener("load", markBaseStylesReady, {
-              once: true,
-            });
-            baseStylesheet.addEventListener("error", markBaseStylesReady, {
-              once: true,
-            });
-          }
-        }
-        applyThemeHref(savedTheme, true, false);
-        document.head.appendChild(link);
-        setTimeout(() => {
-          baseStylesReady = true;
-          finalizeThemeReady();
-          revealAdminUi();
-        }, 3200);
-        setTimeout(() => {
-          if (overlayRevealed) return;
-          baseStylesReady = true;
-          themeReady = true;
-          link.dataset.loaded = "true";
-          revealAdminUi();
-        }, 5200);
-      })();
-    </script>
+    <script src="scripts/admin-boot.js"></script>
     <link rel="stylesheet" href="styles/admin.css" />
     <link rel="shortcut icon" href="images/icons/favicon.webp" type="image/png" />
     <link
@@ -298,18 +117,16 @@
       type="font/woff2"
       crossorigin="anonymous"
     />
-    <link
-      rel="preload"
-      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
-      as="style"
-      onload="
-        this.onload = null;
-        this.rel = 'stylesheet';
-      "
-    />
+    <!-- Font Awesome (admin only) with Subresource Integrity: the browser
+         refuses the file if cdnjs ever serves different bytes. The old
+         preload + onload swap is gone (inline handlers are blocked by the
+         CSP); this plain link is what actually applied the sheet anyway. -->
     <link
       rel="stylesheet"
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+      integrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
     />
     <link rel="icon" href="images/icons/favicon.webp" type="image/webp" />
     <link
@@ -1099,10 +916,7 @@
                     loading="lazy"
                     decoding="async"
                     alt="Default Theme Preview"
-                    onerror="
-                      this.src =
-                        'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkRFRkFVTFQgVEhFTUU8L3RleHQ+PC9zdmc+'
-                    "
+                    data-fallback-src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmZlNWNjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkRFRkFVTFQgVEhFTUU8L3RleHQ+PC9zdmc+"
                   />
                 </div>
 
@@ -1139,10 +953,7 @@
                     loading="lazy"
                     decoding="async"
                     alt="Valentine Theme Preview"
-                    onerror="
-                      this.src =
-                        'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZjhjY2NjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFmaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPlZBTEVOVElORSBUSEVNRTwvdGV4dD48L3N2Zz4='
-                    "
+                    data-fallback-src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZjhjY2NjIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFmaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPlZBTEVOVElORSBUSEVNRTwvdGV4dD48L3N2Zz4="
                   />
                 </div>
 
@@ -1179,10 +990,7 @@
                     loading="lazy"
                     decoding="async"
                     alt="Ramadan Theme Preview"
-                    onerror="
-                      this.src =
-                        'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmRmNWI1Ii8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPlJBTUFEQU4gVEhFTUU8L3RleHQ+PC9zdmc+'
-                    "
+                    data-fallback-src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmRmNWI1Ii8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPlJBTUFEQU4gVEhFTUU8L3RleHQ+PC9zdmc+"
                   />
                 </div>
 
@@ -1219,10 +1027,7 @@
                     loading="lazy"
                     decoding="async"
                     alt="Christmas Theme Preview"
-                    onerror="
-                      this.src =
-                        'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZDMzMmYyIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkNIUklTVE1BUyBUSEVNRTwvdGV4dD48L3N2Zz4='
-                    "
+                    data-fallback-src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZDMzMmYyIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkNIUklTVE1BUyBUSEVNRTwvdGV4dD48L3N2Zz4="
                   />
                 </div>
 
@@ -1259,10 +1064,7 @@
                     loading="lazy"
                     decoding="async"
                     alt="Halloween Theme Preview"
-                    onerror="
-                      this.src =
-                        'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmY2ZjAwIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkhBTExPV0VFTiBUSEVNRTwvdGV4dD48L3N2Zz4='
-                    "
+                    data-fallback-src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZmY2ZjAwIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iIzMzMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPkhBTExPV0VFTiBUSEVNRTwvdGV4dD48L3N2Zz4="
                   />
                 </div>
 
@@ -1299,10 +1101,7 @@
                     loading="lazy"
                     decoding="async"
                     alt="Independence Day Theme Preview"
-                    onerror="
-                      this.src =
-                        'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjMDA4NzUxIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPklOREVQRU5ERU5DRSBEQVk8L3RleHQ+PC9zdmc+'
-                    "
+                    data-fallback-src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjMDA4NzUxIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtZmFtaWx5PSJBcmlhbCIgZm9udC1zaXplPSIyNCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPklOREVQRU5ERU5DRSBEQVk8L3RleHQ+PC9zdmc+"
                   />
                 </div>
 

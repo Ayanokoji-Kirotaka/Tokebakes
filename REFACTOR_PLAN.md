@@ -65,6 +65,7 @@ than pages.
 | CAT-1 | Categories as records (many per product, one main) + header menu editor: SQL, admin Categories and Menu tabs, multi-category product form, storefront header/menu/rows/pages/cards/breadcrumbs/search/related read the records | Built, **committed locally (16d8c02 SQL, 3ba24b6 admin, storefront after it), not pushed**. Owner runs `supabase/supabase-categories.sql` **after the push is live**. See "CAT-1" below |
 | P-4 | Aesthetic polish after CAT-1: no "All products" / missing header links on first load (cached links + heading drawn at parse time, held space and fade-in on a first visit), steadier product page skeleton, new empty-cart illustration, admin Categories row buttons tidied | Built, **committed locally (b23d988, 379377b, admin tidy after them), not pushed**. No SQL. See "P-4" below |
 | R-1 | Announcement bar fix, admin "Home page" tab, warmer cart page, PWA/service worker retired, one scroll handler, global refresh fixes, PageSpeed follow-ups (fonts link, hero preload, card thumbnails, accessibility) | Built, **committed locally (544b912..HEAD), not pushed**. Owner runs two additive SQL files. See "R-1" below |
+| SEC-1 | Security round: headers + enforced CSP (`script-src 'self'`, every inline script moved to scripts/), escapeHtml quotes, cart row and admin cards without innerHTML/inline handlers, hero CTA link check, SRI on Font Awesome, hardening + read-only audit SQL | Built, **committed locally, awaiting owner review/push**. Owner runs `supabase/security-audit-readonly.sql` (read-only) and `supabase/supabase-security-hardening.sql` (any time) plus the Auth dashboard checklist. See "SEC-1" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -163,6 +164,34 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### SEC-1 Security round, part 1 (2026-12-24)
+One commit, not pushed. No storage key, cart shape or content_version sync
+changed; no policy loosened, `is_admin()` untouched.
+- **Headers** in the new `vercel.json`: enforced CSP (`script-src 'self'`,
+  styles keep `'unsafe-inline'`, only Google Fonts, cdnjs and the project's
+  Supabase host allowed), `frame-ancestors 'none'` + X-Frame-Options,
+  nosniff, Referrer-Policy, Permissions-Policy, HSTS; the admin also gets
+  `X-Robots-Tag: noindex` and `no-store` (robots.txt no longer names it).
+  `api/p.js` sends its own CSP with the sha256 of its redirect script.
+- **Inline scripts moved out** (no hashes): `boot-theme.js` (head of the 5
+  pages, `data-page="home"` on index), `boot-flash.js`, `boot-header.js`,
+  `boot-heading.js`, `boot-cart.js`, `legacy-redirect.js` (target in
+  `<html data-redirect>`), `admin-boot.js` (also the theme-preview image
+  fallback, was `onerror`). The static hero name is `<html data-static-hero>`.
+  JSON-LD stays inline. Each file sits exactly where its inline script was.
+- **Code:** both `escapeHtml` escape quotes; order-page cart row and admin
+  product cards built with createElement + listeners; hero `cta_link` checked
+  on the storefront (https, /path or page.html only); SRI on Font Awesome.
+- **SQL:** `log_site_event` allowlist, metadata filter and size cap,
+  per-session rate guard; "Most loved" counts once per session;
+  `bump_update_signal` / `bump_content_version` not callable by anon; hero
+  link CHECK; bucket MIME/size limits; object listing admin-only; fixed
+  search_path. Guards abort with no change if live signatures differ.
+- **Verified:** CSP check on every page and admin tab at 360/1366: zero
+  violations, console errors or failed requests (the old pages with the same
+  header: many violations, so the check is real). SQL tested in PGlite, run
+  twice. LCP/CLS A/B against the mock, old vs new: within run-to-run noise.
 
 ### P-4 Aesthetic polish after CAT-1 (2026-12-24)
 Three commits, not pushed, no SQL. One new storage key,

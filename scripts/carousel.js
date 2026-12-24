@@ -154,6 +154,18 @@ const appendCarouselAssetVersion = (value) => {
   }
 };
 
+// Hero button links (security round): the same rule as the flash bar link
+// and the site_settings CHECK: https://…, a /path on this site, or a page
+// like order.html[?…|#…]. Anything else (javascript:, data:, //host) is
+// ignored and the button keeps the page's own link. The admin already
+// only saves links like these; this guards the storefront too.
+const CAROUSEL_CTA_LINK_PATTERN =
+  /^(https:\/\/[^\/\s][^\s]*|\/[^\/\s][^\s]*|[A-Za-z0-9_-]+\.html([?#][^\s]*)?)$/;
+const isSafeCarouselCtaLink = (value) =>
+  typeof value === "string" &&
+  value.length <= 500 &&
+  CAROUSEL_CTA_LINK_PATTERN.test(value.trim());
+
 const normalizeCarouselAsset = (value) => {
   if (value === null || value === undefined) return "";
   const normalized = String(value)
@@ -1190,7 +1202,9 @@ class HeroCarousel {
       title: slide?.title || this.defaultHero.title,
       subtitle: slide?.subtitle || this.defaultHero.subtitle,
       ctaText: slide?.cta_text || this.defaultHero.ctaText,
-      ctaLink: slide?.cta_link || this.defaultHero.ctaLink,
+      ctaLink: isSafeCarouselCtaLink(slide?.cta_link)
+        ? slide.cta_link.trim()
+        : this.defaultHero.ctaLink,
     };
     const previousState = this.heroState || {};
     let didChange = false;

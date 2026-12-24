@@ -3268,7 +3268,7 @@ if (
 // "list": a category (?category=), the deals (?view=specials), all products
 // (?view=all) or a search (?q=), with a heading, a count and the full grid,
 // no hero, so the header is the solid band. html[data-shop-view] drives the
-// CSS; the inline script in index.html's <head> sets it before first paint
+// CSS; scripts/boot-theme.js (index.html's <head>) sets it before first paint
 // with the same rule as shopViewForUrl (keep them in step).
 function shopViewForUrl(href) {
   let params;
@@ -7372,6 +7372,9 @@ window.addEventListener("popstate", () => {
 /* Storage keys */
 const CART_KEY = "toke_bakes_cart_v1";
 const THEME_KEY = "toke_bakes_theme";
+// Cart row image when an entry has none (was inline in the row markup).
+const CART_ROW_PLACEHOLDER_IMAGE =
+  "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iODAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0iI2ZmZTVjYyIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTIiIGZpbGw9IiMzMzMiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj5DYXJ0PC90ZXh0Pjwvc3ZnPg==";
 
 /* Business info */
 const BUSINESS_PHONE_WAME = "2347063466822";
@@ -7651,9 +7654,15 @@ function saveCart(cart) {
 
 // Escape HTML for security (already defined in admin.js, but defined here too)
 function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text === null || text === undefined ? "" : String(text);
-  return div.innerHTML;
+  // String replace, not a div round-trip (security round): the old
+  // div.textContent -> innerHTML trick does not escape quotes, and this is
+  // also used inside attribute values.
+  return String(text === null || text === undefined ? "" : text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 /* ================== FIXED CART VALIDATION FUNCTIONS ================== */
@@ -9864,48 +9873,71 @@ async function renderCartOnOrderPage(shouldValidate = true) {
       const unitPrice = getCartItemUnitPrice(item);
       const quantity = Math.max(1, Math.floor(parseNumber(item.quantity, 1)));
       const optionLines = getOrderItemOptionLines(item);
-      const optionLinesHtml =
-        optionLines.length > 0
-          ? `<ul class="cart-option-lines">${optionLines
-              .map((line) => `<li>${escapeHtml(line)}</li>`)
-              .join("")}</ul>`
-          : "";
 
-      row.innerHTML = `
-        <img src="${escapeHtml(
-          item.image ||
-          "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iODAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0iI2ZmZTVjYyIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTIiIGZpbGw9IiMzMzMiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj5DYXJ0PC90ZXh0Pjwvc3ZnPg==",
-        )}"
-             alt="${escapeHtml(item.name)}" width="76" height="76" loading="lazy" decoding="async" />
-        <div class="item-info">
-          <div class="cart-row-head">
-            <strong class="cart-row-name">${escapeHtml(item.name)}</strong>
-            <button class="remove-item">Remove</button>
-          </div>
-          ${
-            isUnavailable
-              ? `
-            <div class="cart-row-unavailable">
-              ${tbIconMarkup("alert")} This item is no longer available
-            </div>
-          `
-              : ""
-          }
-          ${optionLinesHtml}
-          <div class="qty-controls">
-            <button class="qty-btn decrease" ${
-              isUnavailable || quantity <= 1 ? "disabled" : ""
-            }>-</button>
-            <span class="qty-display">${quantity}</span>
-            <button class="qty-btn increase" ${
-              isUnavailable ? "disabled" : ""
-            }>+</button>
-            <div class="cart-row-total">₦${formatPrice(
-              multiplyMoney(unitPrice, quantity),
-            )}</div>
-          </div>
-        </div>
-      `;
+      // createElement + textContent (security round): name, image URL and
+      // option text come from the cart in localStorage (first from the
+      // database), so none of them goes through innerHTML. Same markup and
+      // classes as before.
+      const img = document.createElement("img");
+      img.src = toSafeString(item.image) || CART_ROW_PLACEHOLDER_IMAGE;
+      img.alt = toSafeString(item.name);
+      img.width = 76;
+      img.height = 76;
+      img.loading = "lazy";
+      img.decoding = "async";
+
+      const info = document.createElement("div");
+      info.className = "item-info";
+
+      const head = document.createElement("div");
+      head.className = "cart-row-head";
+      const nameEl = document.createElement("strong");
+      nameEl.className = "cart-row-name";
+      nameEl.textContent = toSafeString(item.name);
+      const removeBtn = document.createElement("button");
+      removeBtn.className = "remove-item";
+      removeBtn.textContent = "Remove";
+      head.append(nameEl, removeBtn);
+      info.appendChild(head);
+
+      if (isUnavailable) {
+        const note = document.createElement("div");
+        note.className = "cart-row-unavailable";
+        note.append(tbIcon("alert"), " This item is no longer available");
+        info.appendChild(note);
+      }
+
+      if (optionLines.length > 0) {
+        const list = document.createElement("ul");
+        list.className = "cart-option-lines";
+        optionLines.forEach((line) => {
+          const li = document.createElement("li");
+          li.textContent = line;
+          list.appendChild(li);
+        });
+        info.appendChild(list);
+      }
+
+      const qty = document.createElement("div");
+      qty.className = "qty-controls";
+      const decrease = document.createElement("button");
+      decrease.className = "qty-btn decrease";
+      decrease.textContent = "-";
+      decrease.disabled = Boolean(isUnavailable) || quantity <= 1;
+      const qtyDisplay = document.createElement("span");
+      qtyDisplay.className = "qty-display";
+      qtyDisplay.textContent = String(quantity);
+      const increase = document.createElement("button");
+      increase.className = "qty-btn increase";
+      increase.textContent = "+";
+      increase.disabled = Boolean(isUnavailable);
+      const total = document.createElement("div");
+      total.className = "cart-row-total";
+      total.textContent = `₦${formatPrice(multiplyMoney(unitPrice, quantity))}`;
+      qty.append(decrease, qtyDisplay, increase, total);
+      info.appendChild(qty);
+
+      row.append(img, info);
 
       cartContainer.appendChild(row);
     });

@@ -16,14 +16,19 @@ Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
 - Loosen an RLS policy or is_admin(). Never put a service_role key in frontend code.
 - innerHTML with database values. Use createElement + textContent, or escapeHtml.
 - Hardcode colours. Use CSS custom properties; 6 themes work by redefining them.
+- Add an inline `<script>` (JSON-LD excepted) or an inline `on*=` handler, in HTML
+  or in JS-built markup. vercel.json sends a CSP with `script-src 'self'`: they are
+  blocked in production. Put code in scripts/ (blocking `<script src>` if it must
+  run before first paint) and use addEventListener. A new external origin
+  (fonts, images, API) must be added to that CSP.
 
 ## Always
 - Check: run `node --check` on every JS file you changed. There is no test suite.
 - Money goes through toMoney / addMoney / multiplyMoney, displayed as "₦12,500" (sign, no space, whole naira, rounded) via formatPrice.
 - When the first live hero slide changes (admin > Carousel), update the
   static first slide in index.html (`.carousel-track` > `[data-static-slide]`:
-  the `<source>` -mobile.webp and `<img>` -desktop.webp), the name in the
-  inline `warmHeroImageFromCache` check, and the hero copy below it (h2,
+  the `<source>` -mobile.webp and `<img>` -desktop.webp), the
+  `data-static-hero` attribute on index.html's `<html>`, and the hero copy below it (h2,
   `.lead`, first `.btn` text + href = that slide's title, subtitle, CTA).
 - Grep for a top-level name before declaring it. Classic scripts share one global
   scope; a duplicate top-level const is a SyntaxError that blanks the page.

@@ -4579,33 +4579,57 @@ function buildMenuAdminCardElement(item = {}) {
   const description = toSafeString(item.description);
   const orderValue = parseDisplayOrderValue(item.display_order, 0);
   const priceValue = toMoney(item.price, 0);
-  const escapedId = escapeHtml(id);
-
   const card = document.createElement("div");
   card.className = "item-card";
   card.dataset.id = id;
   card.dataset.order = String(orderValue);
   card.dataset.item = title;
   card.dataset.price = String(priceValue);
-  card.innerHTML = `
-    <img src="${imgSrc}" alt="${escapeHtml(title)}" class="item-card-img" loading="lazy" decoding="async"
-         onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.menu}';">
-    <div class="item-card-content">
-      <h3 class="item-card-title">${escapeHtml(title)}</h3>
-      <p class="item-card-desc">${escapeHtml(description)}</p>
-      <div class="item-card-actions">
-        <button class="btn-edit" onclick="editMenuItem('${escapedId}')">
-          <i class="fas fa-edit"></i> Edit
-        </button>
-        <button class="btn-options" onclick="openMenuOptionsManager('${escapedId}')">
-          <i class="fas fa-sliders-h"></i> Options
-        </button>
-        <button class="btn-delete" onclick="deleteMenuItem('${escapedId}')">
-          <i class="fas fa-trash"></i> Delete
-        </button>
-      </div>
-    </div>
-  `;
+
+  // createElement + listeners (security round): the old innerHTML used
+  // inline onclick/onerror attributes, which the Content-Security-Policy
+  // blocks, and put the image URL into src unescaped.
+  const img = document.createElement("img");
+  img.className = "item-card-img";
+  img.src = imgSrc;
+  img.alt = title;
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.addEventListener(
+    "error",
+    () => {
+      img.src = ADMIN_IMAGE_PLACEHOLDERS.menu;
+    },
+    { once: true },
+  );
+
+  const content = document.createElement("div");
+  content.className = "item-card-content";
+  const heading = document.createElement("h3");
+  heading.className = "item-card-title";
+  heading.textContent = title;
+  const desc = document.createElement("p");
+  desc.className = "item-card-desc";
+  desc.textContent = description;
+
+  const actions = document.createElement("div");
+  actions.className = "item-card-actions";
+  const addAction = (className, iconClass, label, handler) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    const icon = document.createElement("i");
+    icon.className = iconClass;
+    button.append(icon, ` ${label}`);
+    button.addEventListener("click", () => handler(id));
+    actions.appendChild(button);
+  };
+  addAction("btn-edit", "fas fa-edit", "Edit", editMenuItem);
+  addAction("btn-options", "fas fa-sliders-h", "Options", openMenuOptionsManager);
+  addAction("btn-delete", "fas fa-trash", "Delete", deleteMenuItem);
+
+  content.append(heading, desc, actions);
+  card.append(img, content);
 
   return card;
 }
@@ -5160,9 +5184,15 @@ function isUuidLike(value) {
 
 // Escape HTML for safety
 function escapeHtml(text) {
-  const div = document.createElement("div");
-  div.textContent = text;
-  return div.innerHTML;
+  // String replace, not a div round-trip (security round): the old
+  // div.textContent -> innerHTML trick does not escape quotes, and this is
+  // also used inside attribute values.
+  return String(text === null || text === undefined ? "" : text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function toSafeString(value, fallback = "") {

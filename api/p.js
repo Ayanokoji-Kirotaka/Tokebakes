@@ -14,6 +14,8 @@
 // anon key (the same one scripts/config.js ships to every browser), so RLS
 // applies exactly as on the site. Never put a service_role key here.
 
+const crypto = require("crypto");
+
 const SUPABASE_URL =
   process.env.SUPABASE_URL || "https://pxegqpnugoygqccpvdqf.supabase.co";
 const SUPABASE_ANON_KEY =
@@ -28,6 +30,32 @@ const FETCH_TIMEOUT_MS = 4000;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HOST_PATTERN = /^[a-z0-9.-]+(:\d{1,5})?$/i;
+
+// The page's one inline script (the redirect). target is built only from a
+// validated UUID; JSON.stringify keeps it a plain string literal, and "<" is
+// escaped so it cannot close the script.
+function redirectScript(target) {
+  return `location.replace(${JSON.stringify(target).replace(/</g, "\\u003c")});`;
+}
+
+// Content-Security-Policy for this response (security round). vercel.json
+// leaves /api/ out because this page has a per-request inline script; the
+// policy allows exactly that script by its sha256 and nothing else runs.
+// The meta refresh sends people on even where the script is blocked.
+function contentSecurityPolicy(target) {
+  const hash = crypto
+    .createHash("sha256")
+    .update(redirectScript(target), "utf8")
+    .digest("base64");
+  return [
+    "default-src 'none'",
+    `script-src 'sha256-${hash}'`,
+    "img-src 'self' data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -97,9 +125,6 @@ function renderPage({ title, description, image, pageUrl, target }) {
   const i = escapeHtml(image);
   const u = escapeHtml(pageUrl);
   const href = escapeHtml(target);
-  // target is built only from a validated UUID; JSON.stringify keeps it a
-  // plain string literal, and "<" is escaped so it cannot close the script.
-  const jsTarget = JSON.stringify(target).replace(/</g, "\\u003c");
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -124,7 +149,7 @@ function renderPage({ title, description, image, pageUrl, target }) {
 </head>
 <body>
 <p><a href="${href}">Continue to ${t}</a></p>
-<script>location.replace(${jsTarget});</script>
+<script>${redirectScript(target)}</script>
 </body>
 </html>`;
 }
@@ -172,5 +197,8 @@ module.exports = async function handler(req, res) {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", cacheControl);
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Content-Security-Policy", contentSecurityPolicy(target));
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.end(renderPage(page));
 };

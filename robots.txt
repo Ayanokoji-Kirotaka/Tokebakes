@@ -1,5 +1,4 @@
 User-agent: *
 Allow: /
-Disallow: /admin-panel.html
 
 Sitemap: https://tokebakes-ten.vercel.app/sitemap.xml

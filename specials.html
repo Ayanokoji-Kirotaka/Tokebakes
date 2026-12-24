@@ -1,5 +1,5 @@
 ﻿<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-redirect="index.html" data-redirect-view="specials">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -9,17 +9,7 @@
          value (index.html?view=specials). This page only forwards old
          links, keeping any ?query and #hash. SPA clicks never load it:
          SPAManager.LEGACY_ROUTES maps specials.html to the same URL. -->
-    <script>
-      (function () {
-        var target = "index.html?view=specials";
-        try {
-          var params = new URLSearchParams(location.search);
-          params.set("view", "specials");
-          target = "index.html?" + params.toString();
-        } catch (e) {}
-        location.replace(target + location.hash);
-      })();
-    </script>
+    <script src="scripts/legacy-redirect.js"></script>
     <meta http-equiv="refresh" content="0; url=index.html?view=specials" />
     <meta name="robots" content="noindex,follow" />
     <link rel="canonical" href="https://tokebakes-ten.vercel.app/index.html" />

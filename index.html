@@ -1,34 +1,8 @@
 ﻿<!DOCTYPE html>
-<html lang="en" data-page-header="hero">
+<html lang="en" data-page-header="hero" data-static-hero="images/hero/festive">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <script>
-      // Home layout round: which view of the shop this URL is, before first
-      // paint. "list" (a category, the deals, all products or a search) has
-      // no hero, so the header is the solid band; "home" keeps the hero.
-      // Same rule as shopViewForUrl() in script.js; keep them in step.
-      (function initShopView() {
-        try {
-          var p = new URLSearchParams(window.location.search);
-          var view = String(p.get("view") || "").trim().toLowerCase();
-          var list =
-            String(p.get("q") || "").trim() !== "" ||
-            String(p.get("category") || "").trim() !== "" ||
-            view === "specials" ||
-            view === "all";
-          var root = document.documentElement;
-          root.setAttribute("data-shop-view", list ? "list" : "home");
-          if (list) root.setAttribute("data-page-header", "band");
-          // A category page: the static "All products" heading stays
-          // invisible until presetCatalogueHeading (after the heading) has
-          // put the name or a placeholder bar in.
-          if (!view && String(p.get("category") || "").trim() !== "") {
-            root.setAttribute("data-heading-pending", "");
-          }
-        } catch (e) {}
-      })();
-    </script>
     <title>Toke Bakes | Artisan Cakes, Cupcakes and Pastries</title>
     <meta
       name="description"
@@ -114,64 +88,6 @@
         height: 100px;
       }
     </style>
-    <script>
-      (function initLoaderThemePreload() {
-        const normalizeAssetPath = (value) => {
-          if (value === null || value === undefined) return "";
-          return String(value)
-            .trim()
-            .replace(/\s+\.(?=[a-z0-9]+($|\?))/gi, ".");
-        };
-        const fixLegacyThemePath = (value) => {
-          const cssFile = normalizeAssetPath(value) || "styles/style.css";
-          const legacyMap = {
-            "style.css": "styles/style.css",
-            "theme-christmas.css": "styles/theme-christmas.css",
-            "theme-valentine.css": "styles/theme-valentine.css",
-            "theme-ramadan.css": "styles/theme-ramadan.css",
-            "theme-halloween.css": "styles/theme-halloween.css",
-            "theme-independenceday.css": "styles/theme-independenceday.css",
-            "theme-independence-day.css": "styles/theme-independenceday.css",
-          };
-          return legacyMap[cssFile] || cssFile;
-        };
-        const lsGet = (key) => {
-          try {
-            return localStorage.getItem(key);
-          } catch {
-            return null;
-          }
-        };
-        const savedThemeRaw =
-          lsGet("toke_bakes_global_theme_css") ||
-          lsGet("toke_bakes_css_theme") ||
-          "styles/style.css";
-        const savedTheme = fixLegacyThemePath(savedThemeRaw);
-
-        // First-paint colours per theme. background = that theme's exact
-        // --background (the inline html colour is removed once the theme CSS
-        // is in; style.css's html rule owns it from then on).
-        const PALETTES = {
-          "styles/style.css": { background: "#f7ede3", primary: "#e67a00" },
-          "styles/theme-christmas.css": { background: "#fdfdfd", primary: "#c62828" },
-          "styles/theme-valentine.css": { background: "#fff5f7", primary: "#ff2d55" },
-          "styles/theme-ramadan.css": { background: "#f8fafc", primary: "#0b6b3a" },
-          "styles/theme-halloween.css": { background: "#fff4ec", primary: "#ff7a00" },
-          "styles/theme-independenceday.css": { background: "#ffffff", primary: "#1e4db7" },
-        };
-
-        const palette =
-          PALETTES[savedTheme] || PALETTES["styles/style.css"] || null;
-        const colors = palette;
-        if (!colors) return;
-
-        const css = document.documentElement.style;
-        css.setProperty("--tb-loader-bg", colors.background);
-        try {
-          document.documentElement.style.backgroundColor = colors.background;
-        } catch {}
-      })();
-    </script>
     <!-- Google Fonts: the font CSS as its own link (R-1; it used to be an
          @import inside style.css). Only fonts.gstatic.com is preconnected:
          the stylesheet link opens fonts.googleapis.com at once anyway, and
@@ -205,174 +121,7 @@
         "priceRange": "$$"
       }
     </script>
-    <script>
-      (function () {
-        const normalizeAssetPath = (value) => {
-          if (value === null || value === undefined) return "";
-          return String(value)
-            .trim()
-            .replace(/\s+\.(?=[a-z0-9]+($|\?))/gi, ".");
-        };
-        const fixLegacyThemePath = (value) => {
-          const cssFile = normalizeAssetPath(value) || "styles/style.css";
-          const legacyMap = {
-            "style.css": "styles/style.css",
-            "theme-christmas.css": "styles/theme-christmas.css",
-            "theme-valentine.css": "styles/theme-valentine.css",
-            "theme-ramadan.css": "styles/theme-ramadan.css",
-            "theme-halloween.css": "styles/theme-halloween.css",
-            "theme-independenceday.css": "styles/theme-independenceday.css",
-            "theme-independence-day.css": "styles/theme-independenceday.css",
-          };
-          return legacyMap[cssFile] || cssFile;
-        };
-
-        const lsGet = (key) => {
-          try {
-            return localStorage.getItem(key);
-          } catch {
-            return null;
-          }
-        };
-        const lsSet = (key, value) => {
-          try {
-            localStorage.setItem(key, value);
-          } catch {}
-        };
-
-        const savedThemeRaw = lsGet("toke_bakes_global_theme_css") || lsGet("toke_bakes_css_theme") || "styles/style.css";
-        const savedTheme = fixLegacyThemePath(savedThemeRaw);
-        const themeVersion = lsGet("toke_bakes_global_theme_updated_at") || lsGet("toke_bakes_theme_last_update") || "";
-
-        if (savedThemeRaw !== savedTheme) {
-          lsSet("toke_bakes_css_theme", savedTheme);
-          lsSet("toke_bakes_global_theme_css", savedTheme);
-        }
-
-        const page = window.location.pathname.split("/").pop() || "";
-        const isHomePage = page === "" || page === "index.html" || page === "index";
-        if (!isHomePage) {
-          document.documentElement.setAttribute("data-loader-seen", "1");
-          document.documentElement.setAttribute("data-app-ready", "1");
-        } else {
-          document.documentElement.classList.add("home-shell-gated");
-          document.documentElement.setAttribute("data-app-ready", "0");
-        }
-        document.documentElement.setAttribute("data-overlay-ready", "0");
-        document.documentElement.classList.add("preload-no-transitions");
-        try {
-          document.documentElement.style.colorScheme = "light";
-          const preloadBg = (
-            document.documentElement.style.getPropertyValue("--tb-loader-bg") || ""
-          ).trim();
-          document.documentElement.style.backgroundColor =
-            preloadBg || "#f7ede3";
-        } catch {}
-        let preloadStyle = document.getElementById("theme-preload-style");
-        if (!preloadStyle) {
-          preloadStyle = document.createElement("style");
-          preloadStyle.id = "theme-preload-style";
-          preloadStyle.textContent =
-            "html.theme-loading:not([data-loader-seen=1]) body > :not(#sync-status-indicator){visibility:hidden!important;}html.home-shell-gated:not(.app-ready) body > :not(#sync-status-indicator){visibility:hidden!important;}";
-          document.head.appendChild(preloadStyle);
-        }
-        document.documentElement.classList.add("theme-loading");
-        const DEFAULT_THEME_CSS = "styles/style.css";
-        const link = document.createElement("link");
-        link.rel = "stylesheet";
-        link.id = "theme-stylesheet";
-        link.dataset.loaded = "false";
-        let themeReady = false;
-        let triedDefaultFallback = false;
-
-        const finalizeThemeReady = () => {
-          if (themeReady) return;
-          themeReady = true;
-          link.dataset.loaded = "true";
-          document.documentElement.classList.remove("theme-loading");
-          document.documentElement.style.removeProperty("background-color");
-          document.documentElement.setAttribute("data-overlay-ready", "1");
-          // The theme is the only gate: once it is ready the page shows, and
-          // each section fills in behind its own skeleton (Phase 6).
-          document.documentElement.setAttribute("data-loader-seen", "1");
-          document.documentElement.setAttribute("data-app-ready", "1");
-          document.documentElement.classList.add("app-ready");
-          requestAnimationFrame(() => {
-            document.documentElement.classList.remove("preload-no-transitions");
-          });
-          window.dispatchEvent(new CustomEvent("theme:ready"));
-        };
-
-        const applyThemeHref = (cssFile, useStoredVersion = true, cacheBust = false) => {
-          const normalized = fixLegacyThemePath(cssFile || DEFAULT_THEME_CSS);
-          // Default theme: the base link's exact URL (no ?v), so the sheet is
-          // reused, not fetched and parsed twice (C-1).
-          const suffix = useStoredVersion && themeVersion && normalized !== DEFAULT_THEME_CSS
-            ? `?v=${themeVersion}`
-            : cacheBust
-              ? `?v=${Date.now()}`
-              : "";
-          link.href = `${normalized}${suffix}`;
-        };
-
-        link.addEventListener(
-          "load",
-          () => finalizeThemeReady(),
-          { once: true }
-        );
-        link.addEventListener(
-          "error",
-          () => {
-            if (!triedDefaultFallback) {
-              triedDefaultFallback = true;
-              applyThemeHref(DEFAULT_THEME_CSS, false, true);
-              return;
-            }
-            finalizeThemeReady();
-          },
-          { once: true }
-        );
-        applyThemeHref(savedTheme, true, false);
-        document.head.appendChild(link);
-        setTimeout(() => {
-          finalizeThemeReady();
-        }, 3200);
-      })();
-    </script>
-    <script>
-      (function warmHeroImageFromCache() {
-        try {
-          const raw = localStorage.getItem("hero_carousel_data");
-          if (!raw) return;
-
-          const parsed = JSON.parse(raw);
-          const slides = Array.isArray(parsed?.data) ? parsed.data : [];
-          const first = slides.find((slide) => slide && slide.image);
-          if (!first || !first.image) return;
-
-          let imageUrl = String(first.image).trim();
-          if (!imageUrl) return;
-          // Shipped art has a phone crop; carousel.js serves it at <=600px.
-          if (
-            /(^|\/)images\/hero\/[a-z0-9-]+-desktop\.webp(\?|#|$)/i.test(imageUrl) &&
-            window.matchMedia &&
-            window.matchMedia("(max-width: 600px)").matches
-          ) {
-            imageUrl = imageUrl.replace(/-desktop\.webp/i, "-mobile.webp");
-          }
-          // Already in the page: the static first slide in .carousel-track.
-          if (/^images\/hero\/festive-(desktop|mobile)\.webp$/.test(imageUrl)) return;
-
-          const img = new Image();
-          img.decoding = "async";
-          img.fetchPriority = "high";
-          img.src = imageUrl;
-          if (typeof img.decode === "function") {
-            img.decode().catch(() => {});
-          }
-        } catch {}
-      })();
-    </script>
+    <script src="scripts/boot-theme.js" data-page="home"></script>
     <link rel="stylesheet" href="styles/product-card.css" />
     <meta name="theme-color" content="#033421" />
     <link rel="apple-touch-icon" href="images/icons/icon-192-v3.png" />
@@ -407,54 +156,7 @@
       <symbol id="tb-i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
       <symbol id="tb-i-share" viewBox="0 0 24 24"><path d="M12 3v13M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
-    <script>
-      // Announcement bar before the first paint (R-1 follow-up): drawn from
-      // what script.js showed last (toke_bakes_flash_bar_early), so it no
-      // longer pushes the page down when script.js runs. script.js re-checks
-      // the settings and replaces this bar (or removes it). Text via
-      // textContent only. Keep identical on every public page.
-      (function () {
-        try {
-          var s = JSON.parse(localStorage.getItem("toke_bakes_flash_bar_early") || "null");
-          if (!s || typeof s.text !== "string" || !s.text) return;
-          if (typeof s.endsAt === "number" && s.endsAt <= Date.now()) return;
-          if (localStorage.getItem("toke_bakes_flash_bar_dismissed_v2") === s.hash) return;
-          var bar = document.createElement("div");
-          bar.id = "tb-flash-bar";
-          bar.className = "flash-bar";
-          bar.setAttribute("role", "region");
-          bar.setAttribute("aria-label", "Announcement");
-          var p = document.createElement("p");
-          p.className = "flash-bar__text";
-          if (s.link) {
-            var a = document.createElement("a");
-            a.className = "flash-bar__link";
-            a.setAttribute("href", String(s.link));
-            if (/^https:\/\//i.test(s.link)) a.setAttribute("rel", "noopener");
-            a.textContent = s.text;
-            p.appendChild(a);
-          } else {
-            p.textContent = s.text;
-          }
-          bar.appendChild(p);
-          var b = document.createElement("button");
-          b.type = "button";
-          b.className = "flash-bar__close";
-          b.setAttribute("aria-label", "Dismiss announcement");
-          b.innerHTML = '<svg class="tb-icon tb-icon--w75" aria-hidden="true" focusable="false"><use href="#tb-i-xmark"></use></svg>';
-          b.addEventListener("click", function () {
-            try {
-              localStorage.setItem("toke_bakes_flash_bar_dismissed_v2", s.hash);
-              localStorage.removeItem("toke_bakes_flash_bar_early");
-            } catch (e) {}
-            bar.remove();
-          });
-          bar.appendChild(b);
-          var me = document.currentScript;
-          me.parentNode.insertBefore(bar, me);
-        } catch (e) {}
-      })();
-    </script>
+    <script src="scripts/boot-flash.js"></script>
     <header id="site-header">
       <div class="header-inner">
         <a class="brand brand-home" href="index.html" aria-label="Toke Bakes shop home">
@@ -594,91 +296,7 @@
         </div>
       </div>
     </header>
-    <script>
-      // Header links at first paint (no wait for script.js): the links as
-      // TBHeaderNav last drew them (toke_bakes_header_links_v1, script.js).
-      // No saved copy (first visit): the space is held and they fade in
-      // once script.js knows them. Text via textContent; same-site links only.
-      (function drawSavedHeaderLinks() {
-        try {
-          var root = document.documentElement;
-          var header = document.getElementById("site-header");
-          if (!header) return;
-          var wide = window.innerWidth > 768;
-          var saved = JSON.parse(localStorage.getItem("toke_bakes_header_links_v1") || "null");
-          var links = saved && Object.prototype.toString.call(saved.links) === "[object Array]" ? saved.links : null;
-          // PC: the layout header links need from the list's width (as
-          // TBHeaderNav measure() decides it, less exactly).
-          var layoutFor = function (natural) {
-            return window.innerWidth >= (Number(natural) || 430) + 660 ? "inline" : "row";
-          };
-          if (!links) {
-            root.setAttribute("data-header-links", "pending");
-            var pendingNav = header.querySelector("[data-header-cats]");
-            var pendingList = header.querySelector("[data-header-cats-list]");
-            if (wide && pendingNav && pendingList) {
-              // A placeholder pill the size of a typical menu holds the space.
-              var skel = document.createElement("li");
-              skel.className = "header-cats-skel";
-              skel.setAttribute("aria-hidden", "true");
-              pendingList.appendChild(skel);
-              pendingNav.hidden = false;
-              root.setAttribute("data-header-cats", layoutFor(0));
-            }
-            return;
-          }
-          var safe = /^(\/(?!\/)[^\s]*|[A-Za-z0-9_-]+\.html([?#][^\s]*)?)$/;
-          links = links.filter(function (l) {
-            return l && typeof l.key === "string" && typeof l.label === "string" &&
-              typeof l.href === "string" && safe.test(l.href);
-          }).slice(0, 24);
-          if (!links.length) return;
-          var current = "";
-          var page = window.location.pathname.split("/").pop();
-          if (page === "" || page === "index.html" || page === "index") {
-            var p = new URLSearchParams(window.location.search);
-            var view = String(p.get("view") || "").trim().toLowerCase();
-            var cat = String(p.get("category") || "").toLowerCase();
-            try { cat = cat.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) {}
-            cat = cat.replace(/\s+/g, " ").trim();
-            if (view === "specials") current = "view:specials";
-            else if (!view && cat) current = "category:" + cat;
-          }
-          var signature = links.map(function (l) { return l.key + "=" + l.label; }).join("|");
-          var fill = function (list, className) {
-            if (!list) return;
-            for (var i = 0; i < links.length; i++) {
-              var li = document.createElement("li");
-              var a = document.createElement("a");
-              a.className = className;
-              a.href = links[i].href;
-              a.setAttribute("data-nav-key", links[i].key);
-              a.textContent = links[i].label;
-              if (current && links[i].key === current) {
-                a.classList.add("is-active");
-                a.setAttribute("aria-current", "page");
-              }
-              li.appendChild(a);
-              list.appendChild(li);
-            }
-            list.setAttribute("data-nav-signature", signature);
-          };
-          fill(header.querySelector("[data-header-cats-list]"), "header-cats-link");
-          fill(header.querySelector("[data-header-menu-list]"), "header-menu-link");
-          var nav = header.querySelector("[data-header-cats]");
-          var toggle = header.querySelector("[data-header-menu-toggle]");
-          if (nav) nav.hidden = false;
-          if (toggle) toggle.hidden = false;
-          if (wide) {
-            var sameWidth = Math.abs(Number(saved.vw) - window.innerWidth) <= 1;
-            var layout = sameWidth && (saved.layout === "row" || saved.layout === "inline")
-              ? saved.layout
-              : layoutFor(saved.natural);
-            root.setAttribute("data-header-cats", layout);
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <script src="scripts/boot-header.js"></script>
 
     <main id="main-content">
       <section class="hero" data-slide-art>
@@ -766,51 +384,7 @@
         aria-labelledby="catalogue-heading"
       >
         <h2 id="catalogue-heading" class="storefront-heading">All products</h2>
-        <script>
-          // A list URL never shows "All products" while script.js loads:
-          // the deals / results heading, the category's saved name
-          // (toke_bakes_categories_cache_v1), or a bar the size of the
-          // heading until the name is known (TBStorefront swaps it in).
-          // Same order as getListHeading() in script.js.
-          (function presetCatalogueHeading() {
-            try {
-              var h = document.getElementById("catalogue-heading");
-              var p = new URLSearchParams(window.location.search);
-              var view = String(p.get("view") || "").trim().toLowerCase();
-              var cat = String(p.get("category") || "");
-              var q = String(p.get("q") || "").trim();
-              if (view === "specials") { h.textContent = "Deals"; return; }
-              if (!view && cat.trim()) {
-                var fold = function (v) {
-                  var t = String(v == null ? "" : v).toLowerCase();
-                  try { t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) {}
-                  return t.replace(/\s+/g, " ").trim();
-                };
-                var key = fold(cat);
-                var cached = JSON.parse(localStorage.getItem("toke_bakes_categories_cache_v1") || "null");
-                var rows = cached && Object.prototype.toString.call(cached.data) === "[object Array]" ? cached.data : [];
-                for (var i = 0; i < rows.length; i++) {
-                  if (rows[i] && fold(rows[i].slug) === key && String(rows[i].name || "").trim()) {
-                    h.textContent = String(rows[i].name).trim().slice(0, 60);
-                    return;
-                  }
-                }
-                var bar = document.createElement("span");
-                bar.className = "tb-skel storefront-heading-skel";
-                bar.setAttribute("aria-hidden", "true");
-                bar.textContent = "Loading";
-                h.textContent = "";
-                h.appendChild(bar);
-                h.setAttribute("aria-busy", "true");
-                return;
-              }
-              if (q) h.textContent = "Results for '" + q + "'";
-            } catch (e) {
-            } finally {
-              document.documentElement.removeAttribute("data-heading-pending");
-            }
-          })();
-        </script>
+        <script src="scripts/boot-heading.js"></script>
         <div class="storefront-tools" data-storefront-tools hidden>
           <div
             class="storefront-active"
@@ -884,20 +458,6 @@
 
     <script src="scripts/carousel.js" defer></script>
     <script src="scripts/spa-manager.js" defer></script>
-    <script>
-      // Failsafe: never leave the home page hidden if the theme step stalls.
-      setTimeout(function () {
-        try {
-          var root = document.documentElement;
-          root.setAttribute("data-loader-seen", "1");
-          root.setAttribute("data-app-ready", "1");
-          root.classList.add("app-ready");
-          root.classList.remove("theme-loading");
-          root.style.removeProperty("background-color");
-          root.setAttribute("data-overlay-ready", "1");
-        } catch (e) {}
-      }, 4000);
-    </script>
     <script src="scripts/script.js" defer></script>
   </body>
 </html>
