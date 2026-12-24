@@ -5465,6 +5465,54 @@ window.TBSearchSuggest = (function createSearchSuggest() {
   return { refresh, closeThen, close: () => closeThen(() => {}) };
 })();
 
+// ================== SCROLL FRAME (R-1) ==================
+// One passive window-scroll listener for everything that follows the page
+// scroll (the home header's slim switch, the desktop scroll thumb). It
+// reads the scroll position once per animation frame and hands it to the
+// subscribers, so no subscriber runs on every scroll event and nothing reads
+// layout between writes in the same frame. Subscribers must only WRITE
+// (attributes, transform, opacity); anything that needs layout reads
+// (sizes, offsets) measures on resize / ResizeObserver / pageshow instead.
+// Inner scrollers (cart drawer, carousel track, chips, chat) are ignored.
+// No top-level names other than window.TBScrollFrame.
+window.TBScrollFrame = (function createScrollFrame() {
+  const root = document.documentElement;
+  const subscribers = new Set();
+  let frame = 0;
+  function readPos() {
+    return Math.max(
+      window.scrollY || 0,
+      root.scrollTop || 0,
+      document.body ? document.body.scrollTop : 0
+    );
+  }
+  function run() {
+    frame = 0;
+    const pos = readPos();
+    subscribers.forEach((fn) => {
+      try {
+        fn(pos);
+      } catch {}
+    });
+  }
+  document.addEventListener(
+    "scroll",
+    (event) => {
+      const t = event.target;
+      if (t !== document && t !== document.body && t !== root) return;
+      if (!frame) frame = requestAnimationFrame(run);
+    },
+    { passive: true, capture: true }
+  );
+  return {
+    subscribe(fn) {
+      subscribers.add(fn);
+      return () => subscribers.delete(fn);
+    },
+    readPos,
+  };
+})();
+
 // ================== HOME HEADER STATE (Visual A-2b) ==================
 // On the home page (html[data-page-header="hero"]) the header is
 // transparent over the hero and scrolls away with it. Once the hero has
@@ -5483,8 +5531,10 @@ window.TBSearchSuggest = (function createSearchSuggest() {
 // 84px scroll-margin landed the jump 84px short of it, since the catalogue
 // starts right at the hero's bottom, so the bar waited for the next scroll.)
 //
-// Cost per scroll event: one scrollTop read and a compare. The hero's end
-// (as a scroll offset) is cached and re-measured only when it can move:
+// Cost per frame while scrolling (R-1: via window.TBScrollFrame, one rAF
+// per frame, not per scroll event): a compare against the cached threshold
+// and at most one attribute write. The hero's end (as a scroll offset) is
+// cached and re-measured only when it can move, never in the scroll path:
 // the hero resizes (ResizeObserver: slides, fonts, viewport), a direct
 // child of <body> is added or removed (the flash bar above the header),
 // resize, pageshow (bfcache Back) and spa:navigated (new hero element).
@@ -5504,6 +5554,7 @@ window.TBSearchSuggest = (function createSearchSuggest() {
   let dirty = true;
   let lastPos = null;
 
+  // ResizeObserver callbacks run after layout, so measuring there is free.
   const heroObserver =
     typeof ResizeObserver === "function"
       ? new ResizeObserver(() => {
@@ -5511,6 +5562,17 @@ window.TBSearchSuggest = (function createSearchSuggest() {
           sync(false);
         })
       : null;
+  // Body children added/removed (the flash bar) or a jump: measure in the
+  // next frame, before that frame's writes, never in the scroll callback.
+  let measureFrame = 0;
+  function scheduleMeasure() {
+    dirty = true;
+    if (measureFrame) return;
+    measureFrame = requestAnimationFrame(() => {
+      measureFrame = 0;
+      sync(false);
+    });
+  }
 
   function scrollPos() {
     return Math.max(
@@ -5552,13 +5614,13 @@ window.TBSearchSuggest = (function createSearchSuggest() {
       : null;
   }
 
-  function sync(animate) {
+  function sync(animate, knownPos) {
     if (dirty) measure();
     if (heroEnd === null) {
       if (root.hasAttribute(ATTR)) root.removeAttribute(ATTR);
       return;
     }
-    const pos = scrollPos();
+    const pos = typeof knownPos === "number" ? knownPos : scrollPos();
     const step = lastPos === null ? Infinity : Math.abs(pos - lastPos);
     lastPos = pos;
 
@@ -5581,17 +5643,16 @@ window.TBSearchSuggest = (function createSearchSuggest() {
 
   window.TBHomeHeader = { sync, refresh };
 
-  // Passive capture on document: the window's scroll events arrive with
-  // the document as target (and a <body> scroller's would too). Scrolls of
-  // inner scrollers (cart drawer, carousel track, chat) are ignored.
-  document.addEventListener(
-    "scroll",
-    (event) => {
-      const t = event.target;
-      if (t === document || t === document.body || t === root) sync(true);
-    },
-    { passive: true, capture: true }
-  );
+  // Window scrolls arrive once per frame from TBScrollFrame. A pending
+  // re-measure (dirty) is left to its own frame (scheduleMeasure), so the
+  // scroll path only compares and writes.
+  window.TBScrollFrame.subscribe((pos) => {
+    if (dirty) {
+      scheduleMeasure();
+      return;
+    }
+    sync(true, pos);
+  });
   window.addEventListener("resize", refresh, { passive: true });
   window.addEventListener("pageshow", refresh);
   window.addEventListener("spa:navigated", refresh);
@@ -5599,9 +5660,7 @@ window.TBSearchSuggest = (function createSearchSuggest() {
   // belt-and-braces check at the moment the hash changes.
   window.addEventListener("hashchange", () => sync(true));
   if (document.body && typeof MutationObserver === "function") {
-    new MutationObserver(() => {
-      dirty = true;
-    }).observe(document.body, { childList: true });
+    new MutationObserver(scheduleMeasure).observe(document.body, { childList: true });
   }
   sync(false);
 })();
@@ -5666,31 +5725,75 @@ window.TBScrollThumb = (function createScrollThumb() {
     return window.scrollY || root.scrollTop || 0;
   }
 
+  // R-1: sizes are measured only when they can change (resize, the body
+  // ResizeObserver, pageshow, SPA swaps); a scroll frame only moves the
+  // thumb (transform) with the position TBScrollFrame already read.
+  let viewportH = 0;
+  let sizeDirty = true;
+  let lastHeight = -1;
+  let lastOffset = -1;
+
+  function measureSize() {
+    sizeDirty = false;
+    viewportH = window.innerHeight;
+    const scrollHeight = root.scrollHeight;
+    maxScroll = Math.max(0, scrollHeight - viewportH);
+    thumbSize =
+      maxScroll < 1
+        ? 0
+        : Math.max(MIN_THUMB, Math.round((viewportH * viewportH) / scrollHeight));
+  }
+
+  function place(pos) {
+    if (maxScroll < 1) {
+      if (!track.hasAttribute("data-disabled")) track.setAttribute("data-disabled", "");
+      return;
+    }
+    if (track.hasAttribute("data-disabled")) track.removeAttribute("data-disabled");
+    const ratio = Math.min(1, Math.max(0, pos / maxScroll));
+    const offset = Math.round(ratio * (viewportH - thumbSize));
+    if (thumbSize !== lastHeight) {
+      lastHeight = thumbSize;
+      bar.style.height = `${thumbSize}px`;
+    }
+    if (offset !== lastOffset) {
+      lastOffset = offset;
+      bar.style.transform = `translateY(${offset}px)`;
+    }
+  }
+
   function layout() {
     frame = 0;
     if (!active() || !ensure()) return;
-    const viewport = window.innerHeight;
-    maxScroll = Math.max(0, root.scrollHeight - viewport);
-    if (maxScroll < 1) {
-      track.setAttribute("data-disabled", "");
-      return;
-    }
-    track.removeAttribute("data-disabled");
-    thumbSize = Math.max(MIN_THUMB, Math.round((viewport * viewport) / root.scrollHeight));
-    const ratio = Math.min(1, Math.max(0, scrollPos() / maxScroll));
-    bar.style.height = `${thumbSize}px`;
-    bar.style.transform = `translateY(${Math.round(ratio * (viewport - thumbSize))}px)`;
+    if (sizeDirty) measureSize();
+    place(scrollPos());
   }
 
   function update() {
+    sizeDirty = true;
     if (!frame) frame = requestAnimationFrame(layout);
+  }
+
+  function reveal() {
+    if (!track.classList.contains("is-visible")) track.classList.add("is-visible");
+    scheduleHide();
   }
 
   function show() {
     if (!active() || !ensure()) return;
-    update();
-    track.classList.add("is-visible");
-    scheduleHide();
+    if (!frame) frame = requestAnimationFrame(layout);
+    reveal();
+  }
+
+  // Called inside TBScrollFrame's frame: writes only.
+  function onScrollFrame(pos) {
+    if (!active() || !ensure()) return;
+    if (sizeDirty) {
+      if (!frame) frame = requestAnimationFrame(layout);
+    } else {
+      place(pos);
+    }
+    reveal();
   }
 
   function scheduleHide() {
@@ -5742,14 +5845,7 @@ window.TBScrollThumb = (function createScrollThumb() {
     scheduleHide();
   }
 
-  document.addEventListener(
-    "scroll",
-    (event) => {
-      const t = event.target;
-      if (t === document || t === document.body || t === root) show();
-    },
-    { passive: true, capture: true }
-  );
+  window.TBScrollFrame.subscribe(onScrollFrame);
   document.addEventListener("pointermove", onPointerMove, { passive: true });
   document.addEventListener("pointerup", endDrag);
   document.addEventListener("pointercancel", endDrag);

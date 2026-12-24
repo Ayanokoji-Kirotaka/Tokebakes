@@ -3992,6 +3992,11 @@ html[data-page-header="hero"] .storefront-catalogue {
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  /* R-1: the base header rule transitioned background and box-shadow;
+     the header only ever animates transform/opacity. */
+  transition:
+    transform var(--motion-fast) var(--ease-soft),
+    opacity var(--motion-fast) ease;
 }
 
 /* Header state (Visual A-2a): html[data-page-header] is "hero" on
