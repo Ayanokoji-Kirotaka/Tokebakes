@@ -8,7 +8,16 @@ class DataSyncManager {
     this.syncBus = null;
     this.destroyBound = false;
     this.refreshUnsubscribe = null;
+    // Content versions this tab's own saves produced. When the update bus
+    // echoes one back, the lists still refresh but no "synced" toast shows
+    // (the save already said so). Other tabs/devices have other versions.
+    this.ownWrittenVersions = new Set();
     this.init();
+  }
+
+  isOwnContentVersion(version) {
+    const value = Number(version);
+    return Number.isFinite(value) && value > 0 && this.ownWrittenVersions.has(value);
   }
 
   init() {
@@ -66,6 +75,13 @@ class DataSyncManager {
       queueStatsPanelRefresh(700);
     }
     const normalizedType = normalizeChangeType(itemType || "all");
+    const ownVersion = Number(extra?.contentVersion);
+    if (Number.isFinite(ownVersion) && ownVersion > 0) {
+      this.ownWrittenVersions.add(ownVersion);
+      if (this.ownWrittenVersions.size > 50) {
+        this.ownWrittenVersions.delete(this.ownWrittenVersions.values().next().value);
+      }
+    }
 
     if (this.syncBus && typeof this.syncBus.publishDataUpdate === "function") {
       recordAdminLog("sync", "Publishing admin change", {
@@ -362,6 +378,9 @@ function ensureDataSyncManager() {
 const dataSync = {
   notifyDataChanged(...args) {
     ensureDataSyncManager().notifyDataChanged(...args);
+  },
+  isOwnContentVersion(version) {
+    return ensureDataSyncManager().isOwnContentVersion(version);
   },
 };
 let adminPopupActive = false;
@@ -1111,6 +1130,7 @@ function cacheItemsForType(itemType, items) {
       map.set(String(item.id), item);
     }
   });
+  if (itemType === "menu") syncMenuThumbsPanel();
 }
 
 function getCachedItemForType(itemType, id) {
@@ -1123,6 +1143,7 @@ function removeCachedItemForType(itemType, id) {
   const map = itemStateCache[itemType];
   if (!map) return;
   map.delete(String(id));
+  if (itemType === "menu") syncMenuThumbsPanel();
 }
 
 function clearAllItemStateCache() {
@@ -3299,6 +3320,55 @@ function setMenuThumbsStatus(text) {
   if (el) el.textContent = toSafeString(text);
 }
 
+// Products whose photo is in our storage but has no small copy yet (the ones
+// backfillMenuThumbs can fix). Read from the loaded product list.
+function countMenuItemsMissingThumb() {
+  const map = itemStateCache.menu;
+  if (!map) return 0;
+  const bucket = STORAGE_BUCKETS.menu;
+  let missing = 0;
+  for (const item of map.values()) {
+    if (
+      item &&
+      !toSafeString(item.image_thumb).trim() &&
+      extractStoragePath(toSafeString(item.image), bucket)
+    ) {
+      missing += 1;
+    }
+  }
+  return missing;
+}
+
+// The Products tab box: hidden while every product photo has a small copy;
+// otherwise "N products need a small copy" + Fix now. Runs whenever the
+// cached product list changes (cacheItemsForType / upsert / remove).
+function syncMenuThumbsPanel() {
+  const panel = document.getElementById("menu-thumbs-panel");
+  if (!panel) return;
+  if (adminActionLocks.has("menu-thumbs-backfill")) return; // mid-run: it syncs at the end
+  const button = document.getElementById("menu-thumbs-backfill");
+  const missing = adminMenuThumbColumn === null ? 0 : countMenuItemsMissingThumb();
+  if (!missing) {
+    panel.hidden = true;
+    return;
+  }
+  if (adminMenuThumbColumn === false) {
+    // Older database: Fix now would only fail. Say what turns it on.
+    setMenuThumbsStatus(
+      "Small product photos are off. Run supabase/supabase-menu-image-thumb.sql in the Supabase SQL editor to turn them on.",
+    );
+    if (button) button.hidden = true;
+  } else {
+    setMenuThumbsStatus(
+      missing === 1
+        ? "1 product needs a small copy of its photo, so the shop opens faster."
+        : `${missing} products need a small copy of their photo, so the shop opens faster.`,
+    );
+    if (button) button.hidden = false;
+  }
+  panel.hidden = false;
+}
+
 // R-1: makes the 480px copy for products saved before small copies existed.
 // The owner presses it once after running the SQL; safe to press again
 // (only products without a copy are touched).
@@ -3381,10 +3451,11 @@ async function backfillMenuThumbs() {
     } else if (!failed) {
       text = `Made ${made} small ${made === 1 ? "copy" : "copies"}. The shop picks them up within a minute.`;
     } else {
-      text = `Made ${made} of ${total}. ${failed} failed: press the button again to retry them.`;
+      text = `Made ${made} of ${total}. ${failed} failed: press Fix now again to retry them.`;
     }
-    setMenuThumbsStatus(text);
     showNotification(text, failed ? "warning" : "success");
+    syncMenuThumbsPanel(); // hides the box once nothing is missing
+    if (failed) setMenuThumbsStatus(text);
   } else if (!actionResult.skipped) {
     const message = actionResult.error?.message || "Could not make the small copies";
     setMenuThumbsStatus(message);
@@ -3664,6 +3735,8 @@ async function refreshAdminUiFromSync(changeType = "all", payload = {}) {
 
   if (normalizedType === "all" && payload?.forcedGlobalRefresh) {
     showNotification("Global refresh applied. Sync complete.", "success");
+  } else if (dataSync.isOwnContentVersion(payload?.contentVersion)) {
+    // This tab's own save coming back: refreshed quietly.
   } else if (normalizedType === "all") {
     // An ordinary save of site-wide content (Content / Home page tabs).
     showNotification("Admin synced latest changes.", "info");
@@ -4600,39 +4673,120 @@ function buildCarouselAdminCardElement(item = {}, badgeOrder = null) {
   if (!id) return null;
   const alt = toSafeString(item.alt, "Carousel image");
   const orderValue = parseDisplayOrderValue(item.display_order, 0);
+  // The bubble is the slide's place in the list (refreshOrderBadges keeps it
+  // right); the stored display_order is never shown.
   const badgeValue =
     Number.isFinite(Number(badgeOrder)) && Number(badgeOrder) > 0
       ? Math.trunc(Number(badgeOrder))
-      : orderValue + 1;
+      : 1;
   const isActive = parseRecordBoolean(item.is_active, true);
-  const escapedId = escapeHtml(id);
 
   const card = document.createElement("div");
   card.className = "carousel-admin-item";
   card.dataset.id = id;
   card.dataset.order = String(orderValue);
-  card.innerHTML = `
-    <div class="carousel-slide-badge ${isActive ? "active" : "inactive"}">
-      <i class="fas fa-${isActive ? "check-circle" : "pause-circle"}"></i>
-      ${isActive ? "Active" : "Inactive"}
-    </div>
-    <div class="carousel-slide-number" data-order-badge="true">${badgeValue}</div>
-    <img src="${resolveImageForDisplay(resolveRecordImage(item), ADMIN_IMAGE_PLACEHOLDERS.carousel)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async"
-         onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.carousel}';">
-    <div class="carousel-admin-overlay">
-      <p><strong>Alt Text:</strong> ${escapeHtml(alt)}</p>
-      <p><strong>Order:</strong> <span data-order-label="true">${badgeValue}</span></p>
-      <div class="carousel-admin-actions">
-        <button class="btn-edit" onclick="editCarouselItem('${escapedId}')">
-          <i class="fas fa-edit"></i> Edit
-        </button>
-        <button class="btn-delete" onclick="deleteCarouselItem('${escapedId}')">
-          <i class="fas fa-trash"></i> Delete
-        </button>
-      </div>
-    </div>
-  `;
 
+  const badge = document.createElement("div");
+  badge.className = `carousel-slide-badge ${isActive ? "active" : "inactive"}`;
+  const badgeIcon = document.createElement("i");
+  badgeIcon.className = `fas fa-${isActive ? "check-circle" : "pause-circle"}`;
+  badgeIcon.setAttribute("aria-hidden", "true");
+  badge.append(badgeIcon, document.createTextNode(` ${isActive ? "Active" : "Inactive"}`));
+
+  const number = document.createElement("div");
+  number.className = "carousel-slide-number";
+  number.dataset.orderBadge = "true";
+  number.setAttribute("aria-label", `Slide ${badgeValue}`);
+  number.textContent = String(badgeValue);
+
+  const img = document.createElement("img");
+  img.alt = alt;
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.addEventListener(
+    "error",
+    () => {
+      img.src = ADMIN_IMAGE_PLACEHOLDERS.carousel;
+    },
+    { once: true },
+  );
+  img.src = resolveImageForDisplay(
+    resolveRecordImage(item),
+    ADMIN_IMAGE_PLACEHOLDERS.carousel,
+  );
+
+  const overlay = document.createElement("div");
+  overlay.className = "carousel-admin-overlay";
+
+  const title = document.createElement("p");
+  title.className = "carousel-admin-title";
+  title.textContent = toSafeString(item.title).trim() || "(No title)";
+
+  const ctaText = toSafeString(item.cta_text).trim();
+  const ctaLink = toSafeString(item.cta_link).trim();
+  const button = document.createElement("p");
+  button.className = "carousel-admin-cta";
+  const buttonLabel = document.createElement("strong");
+  buttonLabel.textContent = "Button: ";
+  button.appendChild(buttonLabel);
+  button.appendChild(
+    document.createTextNode(
+      ctaText && ctaLink ? `${ctaText} → ${describeCarouselCtaLink(ctaLink)}` : "No button",
+    ),
+  );
+
+  const description = document.createElement("p");
+  description.className = "carousel-admin-alt";
+  const descriptionLabel = document.createElement("strong");
+  descriptionLabel.textContent = "Photo description: ";
+  description.append(descriptionLabel, document.createTextNode(alt));
+
+  const actions = document.createElement("div");
+  actions.className = "carousel-admin-actions";
+
+  const moves = document.createElement("div");
+  moves.className = "carousel-admin-moves";
+  [
+    ["up", "fa-arrow-up", "earlier"],
+    ["down", "fa-arrow-down", "later"],
+  ].forEach(([direction, icon, word]) => {
+    const move = document.createElement("button");
+    move.type = "button";
+    move.className = "btn btn-secondary btn-small home-section-move carousel-move";
+    move.dataset.direction = direction;
+    move.setAttribute(
+      "aria-label",
+      `Move slide "${toSafeString(item.title).trim() || alt}" ${word}`,
+    );
+    const moveIcon = document.createElement("i");
+    moveIcon.className = `fas ${icon}`;
+    moveIcon.setAttribute("aria-hidden", "true");
+    move.appendChild(moveIcon);
+    move.addEventListener("click", () => moveCarouselSlide(id, direction));
+    moves.appendChild(move);
+  });
+
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "btn-edit";
+  const editIcon = document.createElement("i");
+  editIcon.className = "fas fa-edit";
+  editIcon.setAttribute("aria-hidden", "true");
+  edit.append(editIcon, document.createTextNode(" Edit"));
+  edit.addEventListener("click", () => editCarouselItem(id));
+
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "btn-delete";
+  const removeIcon = document.createElement("i");
+  removeIcon.className = "fas fa-trash";
+  removeIcon.setAttribute("aria-hidden", "true");
+  remove.append(removeIcon, document.createTextNode(" Delete"));
+  remove.addEventListener("click", () => deleteCarouselItem(id));
+
+  actions.append(moves, edit, remove);
+  overlay.append(title, button, description, actions);
+  card.append(badge, number, img, overlay);
   return card;
 }
 
@@ -4655,6 +4809,11 @@ function refreshOrderBadges(itemType) {
     if (badge) badge.textContent = badgeValue;
     const label = card.querySelector("[data-order-label='true']");
     if (label) label.textContent = badgeValue;
+    // Carousel arrows: first can't go up, last can't go down.
+    card.querySelectorAll(".carousel-move").forEach((move) => {
+      move.disabled =
+        move.dataset.direction === "up" ? index === 0 : index === cards.length - 1;
+    });
   });
 }
 
@@ -4666,6 +4825,7 @@ function syncCachedListAfterUpsert(itemType, item) {
   if (map) {
     map.set(id, item);
   }
+  if (itemType === "menu") syncMenuThumbsPanel();
   cacheTempImageForItem(id, resolveRecordImage(item));
 
   if (!endpoint) return;
@@ -4853,6 +5013,7 @@ function removeItemFromUi(itemType, id) {
   setTimeout(() => {
     if (target && target.parentElement) {
       target.remove();
+      refreshOrderBadges(itemType); // positions close up
     }
   }, 160);
 }
@@ -7283,6 +7444,10 @@ async function saveMenuItem(e) {
       if (upload && adminMenuThumbColumn === true) {
         formData.image_thumb = upload.thumbUrl || null;
       }
+      // The product still saves; the owner hears once and can use Fix now.
+      const thumbFailed = Boolean(
+        upload && adminMenuThumbColumn === true && !upload.thumbUrl,
+      );
 
       const result = await saveItem("menu", formData, { itemId });
 
@@ -7329,6 +7494,11 @@ async function saveMenuItem(e) {
           "Product saved without a photo. The shop shows a placeholder until you add one.",
           "warning",
         );
+      } else if (thumbFailed) {
+        showNotification(
+          "Product saved, but its small photo copy could not be made. The shop shows the full photo for now; use Fix now above the product list to try again.",
+          "warning",
+        );
       } else if (normalization.normalized) {
         showNotification(
           "Product saved and display order normalized successfully.",
@@ -7337,8 +7507,19 @@ async function saveMenuItem(e) {
       } else {
         showNotification("Product saved successfully!", "success");
       }
+      // Category links and order fixes after the save move the version on
+      // again; report the latest so this tab knows the echo is its own.
+      let notifyVersion = result.contentVersion;
+      if (multiCategory || normalization.normalized) {
+        try {
+          const latest = Number((await fetchServerUpdateSignal()).contentVersion);
+          if (Number.isFinite(latest) && latest > Number(notifyVersion || 0)) {
+            notifyVersion = latest;
+          }
+        } catch {}
+      }
       dataSync.notifyDataChanged(result.operation, "menu", {
-        contentVersion: result.contentVersion,
+        contentVersion: notifyVersion,
       });
       return result;
     },
@@ -7988,11 +8169,11 @@ async function renderCarouselItems(forceRefresh = false) {
   if (!container) return;
 
   try {
-    const items = await loadDataFromSupabase(
-      API_ENDPOINTS.CAROUSEL,
-      null,
-      forceRefresh,
-    );
+    const [items] = await Promise.all([
+      loadDataFromSupabase(API_ENDPOINTS.CAROUSEL, null, forceRefresh),
+      // Category / product names for the cards' "Button:" line.
+      loadCarouselCtaChoices().catch(() => {}),
+    ]);
     const sortedItems = Array.isArray(items)
       ? items.slice().sort(compareRecordsByDisplayOrder)
       : [];
@@ -8025,8 +8206,32 @@ async function renderCarouselItems(forceRefresh = false) {
       return;
     }
 
+    // Keep keyboard focus on the same button when the list is redrawn
+    // (after a move, and again when the sync echo redraws it).
+    const active = document.activeElement;
+    const activeCard =
+      active && container.contains(active) ? active.closest("[data-id]") : null;
+    let focusSelector = "";
+    if (activeCard) {
+      if (active.classList.contains("carousel-move")) {
+        focusSelector = `.carousel-move[data-direction="${active.dataset.direction === "up" ? "up" : "down"}"]`;
+      } else if (active.classList.contains("btn-edit")) {
+        focusSelector = ".btn-edit";
+      } else if (active.classList.contains("btn-delete")) {
+        focusSelector = ".btn-delete";
+      }
+    }
     container.replaceChildren(fragment);
     refreshOrderBadges("carousel");
+    if (activeCard && focusSelector) {
+      const card = Array.from(container.children).find(
+        (node) => node.dataset && node.dataset.id === activeCard.dataset.id,
+      );
+      const target =
+        card?.querySelector(`${focusSelector}:not(:disabled)`) ||
+        card?.querySelector(".carousel-move:not(:disabled)");
+      if (target) target.focus({ preventScroll: true });
+    }
     cacheItemsForType("carousel", sortedItems);
   } catch (error) {
     console.error(`Error rendering carousel items:`, error);
@@ -8040,6 +8245,391 @@ async function renderCarouselItems(forceRefresh = false) {
   }
 }
 
+// ================== CAROUSEL: SLIDE ORDER + BUTTON PICKER ==================
+// Slides are ordered by the arrows on their cards (positions 1, 2, 3...);
+// the form has no number field. The button link is built from a choice
+// (category, Deals, all products, a product, custom) and stored in the same
+// format as before (index.html?category=cakes, product.html?id=...), so the
+// storefront (carousel.js) reads it unchanged.
+
+const carouselCtaState = {
+  categories: [], // { slug, name }
+  products: [], // { id, title }
+  productId: "",
+};
+
+const CAROUSEL_HTTPS_LINK_PATTERN = /^https:\/\/[^\s/?#]+\.[^\s/?#]+([/?#]\S*)?$/i;
+const CAROUSEL_CUSTOM_LINK_HELP =
+  "Use a page on this site (e.g. order.html) or a full address starting https://.";
+
+function getSortedCarouselSlides() {
+  const map = itemStateCache.carousel;
+  return map ? Array.from(map.values()).sort(compareRecordsByDisplayOrder) : [];
+}
+
+// The first active slide is the one index.html also has built in.
+function getFirstLiveCarouselSlideId() {
+  const first = getSortedCarouselSlides().find((slide) =>
+    parseRecordBoolean(slide?.is_active, true),
+  );
+  return first ? toSafeString(first.id) : "";
+}
+
+function foldCarouselKey(value) {
+  return toSafeString(value).trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+// Categories from the categories table; while that table doesn't exist, the
+// category text the products use (what ?category= matched before).
+async function loadCarouselCtaChoices() {
+  let state = null;
+  try {
+    state = await loadAdminCategories();
+  } catch (error) {
+    debugWarn("Carousel button picker: categories not loaded", error);
+  }
+  let products = toArray(state?.products);
+  if (!products.length) {
+    try {
+      products = toArray(await loadDataFromSupabase(API_ENDPOINTS.MENU));
+    } catch {}
+  }
+  carouselCtaState.products = products
+    .map((row) => ({
+      id: toSafeString(row?.id).trim(),
+      title: toSafeString(row?.title).trim() || "(Untitled product)",
+    }))
+    .filter((row) => row.id)
+    .sort((a, b) => a.title.localeCompare(b.title));
+
+  if (state && !state.missing && state.rows.length) {
+    carouselCtaState.categories = state.rows
+      .filter((row) => row.slug)
+      .map((row) => ({ slug: row.slug, name: row.name || row.slug }));
+  } else {
+    const byKey = new Map();
+    products.forEach((row) => {
+      const key = foldCarouselKey(row?.category);
+      if (key && !byKey.has(key)) {
+        byKey.set(key, { slug: key, name: formatHomeCategoryLabel(row.category) });
+      }
+    });
+    carouselCtaState.categories = Array.from(byKey.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+  }
+  renderCarouselCtaCategoryOptions();
+}
+
+function renderCarouselCtaCategoryOptions() {
+  const select = document.getElementById("carousel-cta-category");
+  if (!select) return;
+  const keep = select.value;
+  const fragment = document.createDocumentFragment();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = carouselCtaState.categories.length
+    ? "Choose a category"
+    : "No categories yet";
+  fragment.appendChild(placeholder);
+  carouselCtaState.categories.forEach((category) => {
+    const option = document.createElement("option");
+    option.value = category.slug;
+    option.textContent = category.name;
+    fragment.appendChild(option);
+  });
+  select.replaceChildren(fragment);
+  if (keep && carouselCtaState.categories.some((c) => c.slug === keep)) {
+    select.value = keep;
+  }
+}
+
+function renderCarouselCtaProductList() {
+  const list = document.getElementById("carousel-cta-product-list");
+  if (!list) return;
+  const query = foldCarouselKey(
+    document.getElementById("carousel-cta-product-search")?.value,
+  );
+  const selectedId = carouselCtaState.productId;
+  const LIMIT = 40;
+  let matches = carouselCtaState.products.filter(
+    (product) => !query || foldCarouselKey(product.title).includes(query),
+  );
+  const extra = Math.max(0, matches.length - LIMIT);
+  matches = matches.slice(0, LIMIT);
+  // The chosen product stays visible whatever the search says.
+  const selected = carouselCtaState.products.find((p) => p.id === selectedId);
+  if (selected && !matches.includes(selected)) matches.unshift(selected);
+
+  const fragment = document.createDocumentFragment();
+  if (!matches.length) {
+    const empty = document.createElement("p");
+    empty.className = "form-help";
+    empty.textContent = carouselCtaState.products.length
+      ? "No product matches that search."
+      : "No products yet.";
+    fragment.appendChild(empty);
+  }
+  matches.forEach((product) => {
+    const label = document.createElement("label");
+    label.className = "carousel-cta-product-option";
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "carousel-cta-product";
+    radio.value = product.id;
+    radio.checked = product.id === selectedId;
+    radio.addEventListener("change", () => {
+      carouselCtaState.productId = product.id;
+      updateCarouselCtaPreview();
+    });
+    const text = document.createElement("span");
+    text.textContent = product.title;
+    label.append(radio, text);
+    fragment.appendChild(label);
+  });
+  if (extra) {
+    const more = document.createElement("p");
+    more.className = "form-help";
+    more.textContent = `${extra} more: type to narrow the list.`;
+    fragment.appendChild(more);
+  }
+  list.replaceChildren(fragment);
+}
+
+// Shows the sub-control for the chosen destination.
+function syncCarouselCtaDetail() {
+  const type = toSafeString(document.getElementById("carousel-cta-type")?.value);
+  [
+    ["carousel-cta-category-wrap", "category"],
+    ["carousel-cta-product-wrap", "product"],
+    ["carousel-cta-custom-wrap", "custom"],
+  ].forEach(([wrapId, wrapType]) => {
+    const wrap = document.getElementById(wrapId);
+    if (wrap) wrap.hidden = type !== wrapType;
+  });
+  if (type === "product") renderCarouselCtaProductList();
+  updateCarouselCtaPreview();
+}
+
+// { link } or { error, field } for the current choice; link "" = no button.
+function buildCarouselCtaLink() {
+  const type = toSafeString(document.getElementById("carousel-cta-type")?.value);
+  if (type === "deals") return { link: "index.html?view=specials" };
+  if (type === "all") return { link: "index.html?view=all" };
+  if (type === "category") {
+    const field = document.getElementById("carousel-cta-category");
+    const slug = toSafeString(field?.value).trim();
+    if (!slug) return { error: "Choose the category the button opens.", field };
+    return { link: `index.html?category=${encodeURIComponent(slug)}` };
+  }
+  if (type === "product") {
+    const field = document.getElementById("carousel-cta-product-search");
+    const id = carouselCtaState.productId;
+    if (!id || !carouselCtaState.products.some((p) => p.id === id)) {
+      return { error: "Pick the product the button opens.", field };
+    }
+    return { link: `product.html?id=${encodeURIComponent(id)}` };
+  }
+  if (type === "custom") {
+    const field = document.getElementById("carousel-cta-custom");
+    const link = toSafeString(field?.value).trim();
+    if (!link) return { error: `Add the link. ${CAROUSEL_CUSTOM_LINK_HELP}`, field };
+    if (link.length > 255) return { error: "The link can be up to 255 characters.", field };
+    let valid = NAV_MENU_LINK_PATTERN.test(link);
+    if (!valid && CAROUSEL_HTTPS_LINK_PATTERN.test(link)) {
+      try {
+        valid = new URL(link).protocol === "https:";
+      } catch {
+        valid = false;
+      }
+    }
+    if (!valid) return { error: `That link doesn't look right. ${CAROUSEL_CUSTOM_LINK_HELP}`, field };
+    return { link };
+  }
+  return { link: "" };
+}
+
+function updateCarouselCtaPreview() {
+  const preview = document.getElementById("carousel-cta-preview");
+  if (!preview) return;
+  const type = toSafeString(document.getElementById("carousel-cta-type")?.value);
+  const result = type ? buildCarouselCtaLink() : { link: "" };
+  preview.textContent = result.link ? `Button opens: ${result.link}` : "";
+}
+
+// Reads a saved link back into a choice. Anything that isn't exactly one of
+// the built formats (or points at a category/product that no longer exists)
+// opens as a custom link, unchanged.
+function parseCarouselCtaLink(rawLink) {
+  const link = toSafeString(rawLink).trim();
+  if (!link) return { type: "" };
+  const custom = { type: "custom", value: link };
+  if (/^[a-z][a-z0-9+.-]*:/i.test(link) || link.startsWith("//")) return custom;
+  let url;
+  try {
+    url = new URL(link, `${window.location.origin}/`);
+  } catch {
+    return custom;
+  }
+  if (url.hash) return custom;
+  const keys = Array.from(url.searchParams.keys());
+  if (keys.length !== 1) return custom;
+  const path = url.pathname.replace(/^\/+/, "");
+  const key = keys[0];
+  const value = url.searchParams.get(key) || "";
+  if (path === "index.html" || path === "") {
+    if (key === "view" && value === "specials") return { type: "deals" };
+    if (key === "view" && value === "all") return { type: "all" };
+    if (key === "category") {
+      const folded = foldCarouselKey(value);
+      const match = carouselCtaState.categories.find(
+        (category) => foldCarouselKey(category.slug) === folded,
+      );
+      if (match) return { type: "category", value: match.slug };
+    }
+    return custom;
+  }
+  if (path === "product.html" && key === "id") {
+    if (carouselCtaState.products.some((p) => p.id === value)) {
+      return { type: "product", value };
+    }
+  }
+  return custom;
+}
+
+// Short wording for the slide card: "Cakes", "Deals", a product name...
+function describeCarouselCtaLink(link) {
+  const choice = parseCarouselCtaLink(link);
+  if (choice.type === "deals") return "Deals";
+  if (choice.type === "all") return "All products";
+  if (choice.type === "category") {
+    const match = carouselCtaState.categories.find((c) => c.slug === choice.value);
+    return match ? `${match.name} (category)` : link;
+  }
+  if (choice.type === "product") {
+    const match = carouselCtaState.products.find((p) => p.id === choice.value);
+    return match ? `${match.title} (product)` : link;
+  }
+  return link;
+}
+
+function applyCarouselCtaChoice(choice) {
+  const typeField = document.getElementById("carousel-cta-type");
+  const categoryField = document.getElementById("carousel-cta-category");
+  const customField = document.getElementById("carousel-cta-custom");
+  const searchField = document.getElementById("carousel-cta-product-search");
+  if (typeField) typeField.value = choice.type || "";
+  if (categoryField) categoryField.value = choice.type === "category" ? choice.value : "";
+  if (customField) customField.value = choice.type === "custom" ? choice.value : "";
+  if (searchField) searchField.value = "";
+  carouselCtaState.productId = choice.type === "product" ? choice.value : "";
+  syncCarouselCtaDetail();
+}
+
+function setCarouselFirstNote(visible) {
+  const note = document.getElementById("carousel-first-note");
+  if (note) note.hidden = !visible;
+}
+
+function initCarouselCtaPicker() {
+  const typeField = document.getElementById("carousel-cta-type");
+  if (!typeField || typeField.dataset.bound === "true") return;
+  typeField.dataset.bound = "true";
+  typeField.addEventListener("change", syncCarouselCtaDetail);
+  document
+    .getElementById("carousel-cta-category")
+    ?.addEventListener("change", updateCarouselCtaPreview);
+  document
+    .getElementById("carousel-cta-custom")
+    ?.addEventListener("input", updateCarouselCtaPreview);
+  document
+    .getElementById("carousel-cta-product-search")
+    ?.addEventListener("input", renderCarouselCtaProductList);
+}
+
+// Up/down arrows on a slide card. Saves at once and renumbers every slide
+// 1, 2, 3... in two passes (first out of the way to 1000+, then into place)
+// so no two slides ever share a number mid-way.
+async function moveCarouselSlide(id, direction) {
+  const step = direction === "up" ? -1 : 1;
+  const grid = document.getElementById("carousel-admin-grid");
+  const controls = grid ? Array.from(grid.querySelectorAll(".carousel-move")) : [];
+  const actionResult = await runAdminAction({
+    actionKey: "carousel-reorder",
+    controls,
+    progressTitle: "Moving slide",
+    progressText: "Saving the new order...",
+    task: async (progress) => {
+      const fresh = await loadDataFromSupabase(API_ENDPOINTS.CAROUSEL, null, true);
+      const slides = toArray(fresh).slice().sort(compareRecordsByDisplayOrder);
+      const index = slides.findIndex((slide) => toSafeString(slide?.id) === id);
+      const target = index + step;
+      if (index < 0 || target < 0 || target >= slides.length) {
+        await renderCarouselItems(true);
+        return { moved: false };
+      }
+      const firstLive = () =>
+        toSafeString(slides.find((slide) => parseRecordBoolean(slide?.is_active, true))?.id);
+      const firstBefore = firstLive();
+      const [moved] = slides.splice(index, 1);
+      slides.splice(target, 0, moved);
+      const firstChanged = firstLive() !== firstBefore;
+      const changed = slides
+        .map((slide, i) => ({ id: toSafeString(slide.id), order: i + 1, i, current: slide.display_order }))
+        .filter((row) => parseDisplayOrderValue(row.current, -1) !== row.order);
+      if (!changed.length) return { moved: false };
+
+      const endpoint = API_ENDPOINTS.CAROUSEL;
+      const patch = (row, order) =>
+        secureRequest(
+          `${endpoint}?id=eq.${encodeURIComponent(row.id)}`,
+          "PATCH",
+          { display_order: order },
+          { authRequired: true, retries: 2, timeout: 12000, suppressNotifications: true },
+        );
+      const baselineVersion = (await fetchServerUpdateSignal()).contentVersion;
+      for (const row of changed) await patch(row, 1000 + row.i);
+      setAdminCrudProgress(55, "Almost done...");
+      for (const row of changed) await patch(row, row.order);
+
+      const contentVersion = await ensureContentVersionAfterWrite(
+        baselineVersion,
+        "carousel",
+      );
+      invalidateEndpointCache(endpoint);
+      markPublicContentCacheDirty();
+      await withPreservedScroll(() => renderCarouselItems(true));
+      progress.complete("Slide moved");
+      dataSync.notifyDataChanged("update", "carousel", { contentVersion });
+      return { moved: true, firstChanged };
+    },
+  });
+
+  if (actionResult.ok && actionResult.value?.moved) {
+    if (actionResult.value.firstChanged) {
+      showNotification(
+        "Slide moved. The first slide changed: ask for index.html to be updated so visitors don't briefly see the old one.",
+        "info",
+      );
+    } else {
+      showNotification("Slide moved.", "success");
+    }
+    const card = document.querySelector(
+      `#carousel-admin-grid [data-id="${id.replace(/"/g, '\\"')}"]`,
+    );
+    const focusTarget =
+      card?.querySelector(`.carousel-move[data-direction="${direction}"]:not(:disabled)`) ||
+      card?.querySelector(".carousel-move:not(:disabled)");
+    if (focusTarget) focusTarget.focus();
+  } else if (!actionResult.ok && !actionResult.skipped) {
+    showNotification(
+      actionResult.error?.message || "Couldn't move the slide. Try again.",
+      "error",
+    );
+    await renderCarouselItems(true).catch(() => {});
+  }
+}
+
 async function saveCarouselItem(e) {
   e.preventDefault();
   const form = e.currentTarget || document.getElementById("carousel-form");
@@ -8050,8 +8640,7 @@ async function saveCarouselItem(e) {
   const titleField = document.getElementById("carousel-title");
   const subtitleField = document.getElementById("carousel-subtitle");
   const ctaTextField = document.getElementById("carousel-cta-text");
-  const ctaLinkField = document.getElementById("carousel-cta-link");
-  const displayOrderField = document.getElementById("carousel-display-order");
+  const ctaTypeField = document.getElementById("carousel-cta-type");
   const activeField = document.getElementById("carousel-active");
   const imageField = document.getElementById("carousel-image");
   const idField = document.getElementById("carousel-id");
@@ -8062,8 +8651,7 @@ async function saveCarouselItem(e) {
   const title = toSafeString(titleField?.value).trim();
   const subtitle = toSafeString(subtitleField?.value).trim();
   const ctaText = toSafeString(ctaTextField?.value).trim();
-  const ctaLink = toSafeString(ctaLinkField?.value).trim();
-  const displayOrderInput = toSafeString(displayOrderField?.value).trim();
+  const ctaType = toSafeString(ctaTypeField?.value);
   const isActive = activeField?.value === "true";
   const imageFile = imageField?.files?.[0] || null;
   const itemId = toSafeString(idField?.value).trim();
@@ -8072,33 +8660,58 @@ async function saveCarouselItem(e) {
     ? getExistingImageUrlForItem("carousel", itemId)
     : "";
 
+  // First problem wins: its field is marked and focused, and a toast says it.
+  const fail = (field, message) => {
+    setFieldError(field, message);
+    showNotification(message, "error");
+    if (field && typeof field.focus === "function") field.focus();
+  };
+
   if (!alt || alt.length > 255) {
-    setFieldError(altField, "Add a short photo description (up to 255 characters).");
-    showNotification("Add a short photo description (up to 255 characters)", "error");
+    fail(altField, "Add a short photo description (up to 255 characters).");
     return;
   }
 
-  if (title && title.length > 100) {
-    setFieldError(titleField, "Title must be 100 characters or fewer.");
-    showNotification("Title must be 100 characters or fewer", "error");
+  if (!title) {
+    fail(titleField, "Add a title: it's the big heading on the slide.");
+    return;
+  }
+  if (title.length > 100) {
+    fail(titleField, "Title must be 100 characters or fewer.");
     return;
   }
 
-  if (ctaText && ctaText.length > 50) {
-    setFieldError(ctaTextField, "Button text can be up to 50 characters.");
-    showNotification("Button text can be up to 50 characters", "error");
+  if (!subtitle) {
+    fail(subtitleField, "Add a subtitle: it's the line under the title.");
+    return;
+  }
+  if (subtitle.length > 200) {
+    fail(subtitleField, "Subtitle must be 200 characters or fewer.");
     return;
   }
 
-  if (ctaLink && ctaLink.length > 255) {
-    setFieldError(ctaLinkField, "Button link can be up to 255 characters.");
-    showNotification("Button link can be up to 255 characters", "error");
+  // Button text and destination: both or neither.
+  if (ctaText && !ctaType) {
+    fail(ctaTypeField, "Choose where the button goes, or clear the button text for no button.");
     return;
   }
+  if (!ctaText && ctaType) {
+    fail(ctaTextField, 'Add the button text, or set "Button goes to" to No button.');
+    return;
+  }
+  if (ctaText.length > 50) {
+    fail(ctaTextField, "Button text can be up to 50 characters.");
+    return;
+  }
+  const ctaResult = buildCarouselCtaLink();
+  if (ctaResult.error) {
+    fail(ctaResult.field, ctaResult.error);
+    return;
+  }
+  const ctaLink = ctaText ? ctaResult.link : "";
 
   if (!imageFile && !existingUrl) {
-    setFieldError(imageField, "Please choose an image file.");
-    showNotification("Please choose an image file", "error");
+    fail(imageField, "Choose a photo for the slide.");
     return;
   }
 
@@ -8110,31 +8723,11 @@ async function saveCarouselItem(e) {
       : "Creating carousel slide",
     progressText: "Preparing carousel data...",
     task: async (progress) => {
-      let displayOrder;
-      if (displayOrderInput === "" && !isUpdate) {
-        displayOrder = await getNextDisplayOrder(API_ENDPOINTS.CAROUSEL);
-      } else {
-        displayOrder = parseInt(displayOrderInput || "0", 10);
-      }
-
-      if (!Number.isFinite(displayOrder) || displayOrder < 0) {
-        setFieldError(displayOrderField, "Display order must be 0 or higher.");
-        throw new Error("Display order must be 0 or higher");
-      }
-
-      if (ctaLink) {
-        try {
-          new URL(ctaLink, window.location.origin);
-        } catch {
-          setFieldError(
-            ctaLinkField,
-            "Button link: use e.g. index.html?category=cakes, or a full https:// address.",
-          );
-          throw new Error(
-            "Button link: use e.g. index.html?category=cakes, or a full https:// address",
-          );
-        }
-      }
+      // Order is set by the card arrows. A new slide goes at the end; an
+      // edit leaves its place alone (display_order not sent).
+      const displayOrder = isUpdate
+        ? null
+        : await getNextDisplayOrder(API_ENDPOINTS.CAROUSEL);
 
       const upload = await processImageUpload(
         "carousel",
@@ -8148,10 +8741,10 @@ async function saveCarouselItem(e) {
         subtitle: subtitle || null,
         cta_text: ctaText || null,
         cta_link: ctaLink || null,
-        display_order: displayOrder,
         is_active: isActive,
         image: upload.url,
       };
+      if (displayOrder !== null) formData.display_order = displayOrder;
 
       const result = await saveItem("carousel", formData, { itemId });
 
@@ -8160,39 +8753,23 @@ async function saveCarouselItem(e) {
         throw new Error(result.message || "Failed to save carousel image");
       }
 
-      const recordCandidate =
-        result.record && typeof result.record === "object"
-          ? result.record
-          : null;
-      const savedRecord = {
-        ...(recordCandidate || {}),
-        ...formData,
-        id: recordCandidate?.id || itemId || null,
-      };
-      const savedId = toSafeString(savedRecord.id).trim();
-      const normalization = await normalizeDisplayOrderConflicts(
-        "carousel",
-        savedId,
-        displayOrder,
-      );
-
+      const firstBefore = getFirstLiveCarouselSlideId();
       await finalizeImageReplacement(upload);
       resetCarouselForm();
-      const updatedInPlace = savedId
-        ? upsertItemCardInUi("carousel", savedRecord)
-        : false;
-      if (normalization.normalized || !updatedInPlace) {
-        await withPreservedScroll(() => renderCarouselItems(true));
-      }
+      // Redrawn from the server so every card shows its real position.
+      invalidateEndpointCache(API_ENDPOINTS.CAROUSEL);
+      await withPreservedScroll(() => renderCarouselItems(true));
       await updateItemCounts();
-      progress.complete("Carousel image saved");
-      if (normalization.normalized) {
+      progress.complete("Slide saved");
+      const firstAfter = getFirstLiveCarouselSlideId();
+      const savedId = toSafeString(result.record?.id || itemId).trim();
+      if (firstAfter && (firstAfter === savedId || (firstBefore && firstAfter !== firstBefore))) {
         showNotification(
-          "Carousel image saved and display order normalized successfully.",
-          "success",
+          "Slide saved. It's the first slide, so ask for index.html to be updated too.",
+          "info",
         );
       } else {
-        showNotification("Carousel image saved successfully!", "success");
+        showNotification("Slide saved.", "success");
       }
       dataSync.notifyDataChanged(result.operation, "carousel", {
         contentVersion: result.contentVersion,
@@ -8224,9 +8801,17 @@ async function editCarouselItem(id) {
     document.getElementById("carousel-title").value = item.title || "";
     document.getElementById("carousel-subtitle").value = item.subtitle || "";
     document.getElementById("carousel-cta-text").value = item.cta_text || "";
-    document.getElementById("carousel-cta-link").value = item.cta_link || "";
-    document.getElementById("carousel-display-order").value =
-      item.display_order || 0;
+    clearFormFieldErrors(document.getElementById("carousel-form"));
+    await loadCarouselCtaChoices().catch(() => {});
+    // A saved link without button text (or the reverse) opens as-is; saving
+    // asks for the missing half.
+    applyCarouselCtaChoice(parseCarouselCtaLink(item.cta_link));
+    if (!itemStateCache.carousel?.size) {
+      // The list cache was just cleared by a sync; reload it for the note.
+      const slides = await loadDataFromSupabase(API_ENDPOINTS.CAROUSEL).catch(() => []);
+      cacheItemsForType("carousel", toArray(slides).slice().sort(compareRecordsByDisplayOrder));
+    }
+    setCarouselFirstNote(toSafeString(item.id) === getFirstLiveCarouselSlideId());
     document.getElementById("carousel-active").value = item.is_active
       ? "true"
       : "false";
@@ -8237,8 +8822,22 @@ async function editCarouselItem(id) {
     cacheTempImageForItem(item.id, resolveRecordImage(item));
 
     const preview = document.getElementById("carousel-image-preview");
-    preview.innerHTML = `<img src="${resolveImageForDisplay(resolveRecordImage(item), ADMIN_IMAGE_PLACEHOLDERS.carousel)}" alt="Current image" style="max-height: 150px; border-radius: 8px;" decoding="async"
-      onerror="this.onerror=null; this.src='${ADMIN_IMAGE_PLACEHOLDERS.carousel}';">`;
+    const previewImg = document.createElement("img");
+    previewImg.alt = "Current image";
+    previewImg.decoding = "async";
+    previewImg.className = "carousel-form-preview-img";
+    previewImg.addEventListener(
+      "error",
+      () => {
+        previewImg.src = ADMIN_IMAGE_PLACEHOLDERS.carousel;
+      },
+      { once: true },
+    );
+    previewImg.src = resolveImageForDisplay(
+      resolveRecordImage(item),
+      ADMIN_IMAGE_PLACEHOLDERS.carousel,
+    );
+    preview.replaceChildren(previewImg);
 
     isEditing = true;
     currentEditId = id;
@@ -8856,7 +9455,9 @@ function resetCarouselForm() {
   const form = document.getElementById("carousel-form");
   if (form) form.reset();
   document.getElementById("carousel-id").value = "";
-  document.getElementById("carousel-display-order").value = "";
+  clearFormFieldErrors(form);
+  applyCarouselCtaChoice({ type: "" });
+  setCarouselFirstNote(false);
   document.getElementById("carousel-active").value = "true";
   const imageField = document.getElementById("carousel-image");
   if (imageField) {
@@ -9493,11 +10094,10 @@ function setupEventListeners() {
     addCarouselBtn.addEventListener("click", () => {
       resetCarouselForm();
       revealAdminForm("carousel-form-container", "carousel-alt");
-      Promise.resolve(
-        prefillNextDisplayOrder("carousel", "carousel-display-order"),
-      ).catch(() => {});
+      Promise.resolve(loadCarouselCtaChoices()).catch(() => {});
     });
   }
+  initCarouselCtaPicker();
 
   // Cancel buttons - ADDED CAROUSEL
   const cancelMenu = document.getElementById("cancel-menu");

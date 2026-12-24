@@ -860,14 +860,11 @@
             <!-- R-1: 480px copies of product photos for the shop's cards
                  (needs supabase/supabase-menu-image-thumb.sql). New uploads
                  get one automatically; this makes them for older products. -->
-            <div class="menu-thumbs-panel" id="menu-thumbs-panel">
-              <button type="button" class="btn btn-secondary" id="menu-thumbs-backfill">
-                <i class="fas fa-compress"></i> Make small copies for existing products
-              </button>
-              <p class="form-help" id="menu-thumbs-status" aria-live="polite">
-                Product cards load a small copy of each photo, so the shop opens
-                faster. The product page keeps the full photo.
-              </p>
+            <!-- Hidden unless some products with a photo lack a small copy
+                 (admin.js syncMenuThumbsPanel). -->
+            <div class="menu-thumbs-panel" id="menu-thumbs-panel" hidden>
+              <p class="menu-thumbs-text" id="menu-thumbs-status" aria-live="polite"></p>
+              <button type="button" class="btn btn-secondary btn-small" id="menu-thumbs-backfill"><i class="fas fa-compress" aria-hidden="true"></i> Fix now</button>
             </div>
 
             <div class="items-list" id="menu-items-list">
@@ -894,8 +891,19 @@
               id="carousel-form-container"
               style="display: none"
             >
-              <form id="carousel-form" class="admin-form">
+              <form id="carousel-form" class="admin-form" novalidate>
                 <input type="hidden" id="carousel-id" value="" />
+                <!-- Shown while editing the first live slide (admin.js
+                     editCarouselItem): index.html has a static copy of it. -->
+                <p class="carousel-first-note" id="carousel-first-note" role="note" hidden>
+                  <i class="fas fa-info-circle" aria-hidden="true"></i>
+                  <span>
+                    This is the first slide, which is also built into the home
+                    page so it appears instantly. After changing it, ask for
+                    index.html to be updated, or visitors may briefly see the
+                    old version.
+                  </span>
+                </p>
 
                 <div class="form-row">
                   <div class="form-group">
@@ -918,78 +926,97 @@
                 <div class="form-row">
                   <div class="form-group">
                     <label for="carousel-title"
-                      ><i class="fas fa-heading"></i> Title (Optional)</label
+                      ><i class="fas fa-heading"></i> Title</label
                     >
                     <input
                       type="text"
                       id="carousel-title"
-                      placeholder="Hero headline"
+                      maxlength="100"
+                      placeholder="e.g. Freshly baked daily"
+                      aria-required="true"
                     />
                   </div>
                   <div class="form-group">
                     <label for="carousel-subtitle"
-                      ><i class="fas fa-align-left"></i> Subtitle
-                      (Optional)</label
+                      ><i class="fas fa-align-left"></i> Subtitle</label
                     >
                     <input
                       type="text"
                       id="carousel-subtitle"
-                      placeholder="Supporting line"
+                      maxlength="200"
+                      placeholder="e.g. Handcrafted cakes and cupcakes"
+                      aria-required="true"
                     />
                   </div>
                 </div>
 
-                <div class="form-row">
-                  <div class="form-group">
-                    <label for="carousel-cta-text"
-                      ><i class="fas fa-bullhorn"></i> Button text
-                      (optional)</label
-                    >
-                    <input
-                      type="text"
-                      id="carousel-cta-text"
-                      placeholder="Shop Now"
-                    />
+                <!-- Button: text and destination go together (both or
+                     neither). admin.js builds cta_link from the choice. -->
+                <fieldset class="carousel-cta-fieldset">
+                  <legend><i class="fas fa-bullhorn"></i> Button</legend>
+                  <p class="form-help">
+                    Fill in both to show a button on the slide, or leave the
+                    text empty and choose "No button".
+                  </p>
+                  <div class="form-row">
+                    <div class="form-group">
+                      <label for="carousel-cta-text">Button text</label>
+                      <input
+                        type="text"
+                        id="carousel-cta-text"
+                        maxlength="50"
+                        placeholder="e.g. Shop cakes"
+                      />
+                    </div>
+                    <div class="form-group">
+                      <label for="carousel-cta-type">Button goes to</label>
+                      <select id="carousel-cta-type">
+                        <option value="">No button</option>
+                        <option value="category">A category</option>
+                        <option value="deals">Deals</option>
+                        <option value="all">All products</option>
+                        <option value="product">A product</option>
+                        <option value="custom">Custom link</option>
+                      </select>
+                    </div>
                   </div>
-                  <div class="form-group">
-                    <label for="carousel-cta-link"
-                      ><i class="fas fa-link"></i> Button link (optional)</label
-                    >
-                    <!-- type="text", not "url": the browser's url check
-                         refused the relative links the shop uses
-                         (index.html?category=cakes), so a live slide couldn't
-                         be saved. admin.js still checks the value. -->
+                  <div class="form-group carousel-cta-detail" id="carousel-cta-category-wrap" hidden>
+                    <label for="carousel-cta-category">Category</label>
+                    <select id="carousel-cta-category"></select>
+                  </div>
+                  <div class="form-group carousel-cta-detail" id="carousel-cta-product-wrap" hidden>
+                    <label for="carousel-cta-product-search">Product</label>
+                    <input
+                      type="search"
+                      id="carousel-cta-product-search"
+                      placeholder="Search products"
+                      autocomplete="off"
+                    />
+                    <div
+                      class="carousel-cta-product-list"
+                      id="carousel-cta-product-list"
+                      role="radiogroup"
+                      aria-label="Product the button goes to"
+                    ></div>
+                  </div>
+                  <div class="form-group carousel-cta-detail" id="carousel-cta-custom-wrap" hidden>
+                    <label for="carousel-cta-custom">Link</label>
                     <input
                       type="text"
                       inputmode="url"
-                      id="carousel-cta-link"
-                      placeholder="index.html?category=cakes"
+                      id="carousel-cta-custom"
+                      maxlength="255"
+                      placeholder="about.html or https://..."
+                      autocapitalize="off"
+                      spellcheck="false"
                     />
                     <small class="form-help"
-                      >Where the button goes. A category:
-                      index.html?category=cakes (use a category name from the
-                      Menu tab). Deals: index.html?view=specials. Another
-                      website: a full address starting https://.</small
+                      >A page on this site (e.g. order.html) or a full address
+                      starting https://.</small
                     >
                   </div>
-                </div>
-
-                <div class="form-row">
-                  <div class="form-group">
-                    <label for="carousel-display-order"
-                      ><i class="fas fa-sort-numeric-down"></i> Position</label
-                    >
-                    <input
-                      type="number"
-                      id="carousel-display-order"
-                      placeholder="Auto"
-                      min="0"
-                    />
-                    <small class="form-help"
-                      >1 shows first. Leave as it is to add at the end.</small
-                    >
-                  </div>
-                </div>
+                  <p class="form-help carousel-cta-preview" id="carousel-cta-preview" aria-live="polite"></p>
+                </fieldset>
 
                 <div class="form-row">
                   <div class="form-group">
