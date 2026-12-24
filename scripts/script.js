@@ -757,12 +757,7 @@ const KNOWN_PUBLIC_IMAGE_FILES = new Set([
   "independence-day-logo.jpg",
   "ramadan-logo.webp",
   "valantine-logo.webp",
-  "icon-192.png",
-  "icon-192-v2.png",
   "icon-192-v3.png",
-  "icon-512.png",
-  "icon-512-v2.png",
-  "icon-512-v3.png",
 ]);
 
 function looksLikeImageSrc(value) {
@@ -2203,33 +2198,49 @@ function clearLoadingStates() {
   });
 }
 
+// ================== SERVICE WORKER RETIRED (R-1) ==================
+// The site has no service worker any more. service-worker.js is a
+// retirement stub that deletes its caches, unregisters itself and reloads
+// the pages it controlled once. This is the page-side belt and braces: if
+// a worker is somehow still registered (or its caches linger), unregister
+// it and delete the old "toke-bakes-*" caches. It never reloads.
+// Content sync ("New updates are now live") uses the database signal and
+// does not depend on any of this.
+function tbCleanupRetiredServiceWorker() {
+  try {
+    if (
+      typeof navigator !== "undefined" &&
+      "serviceWorker" in navigator &&
+      typeof navigator.serviceWorker.getRegistrations === "function"
+    ) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) =>
+          Promise.all(registrations.map((r) => r.unregister().catch(() => false))),
+        )
+        .catch(() => {});
+    }
+  } catch {}
+  try {
+    if (typeof caches !== "undefined" && typeof caches.keys === "function") {
+      caches
+        .keys()
+        .then((keys) =>
+          Promise.all(
+            keys
+              .filter((key) => key.startsWith("toke-bakes-"))
+              .map((key) => caches.delete(key)),
+          ),
+        )
+        .catch(() => {});
+    }
+  } catch {}
+}
+
+// Kept by name for its callers (content sync): with no service worker left
+// it only clears leftover "toke-bakes-*" caches, if any.
 function requestDynamicCacheClearFromServiceWorker() {
-  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
-    return;
-  }
-
-  const notify = (worker) => {
-    if (!worker) return;
-    try {
-      worker.postMessage({ type: "CLEAR_DYNAMIC_CACHES" });
-    } catch {}
-  };
-
-  if (navigator.serviceWorker.controller) {
-    notify(navigator.serviceWorker.controller);
-    return;
-  }
-
-  navigator.serviceWorker
-    .getRegistration()
-    .then((registration) => {
-      notify(
-        registration?.active ||
-          registration?.waiting ||
-          registration?.installing,
-      );
-    })
-    .catch(() => {});
+  tbCleanupRetiredServiceWorker();
 }
 
 function clearContentCaches() {
@@ -9229,216 +9240,17 @@ window.addEventListener(TB_PERF_PROFILE_EVENT, () => {
 window.addEventListener("spa:navigated", () => {
   setTimeout(() => {
     schedulePostRenderEnhancements();
-    refreshPwaInstallUi();
   }, 0);
 });
 
 window.addEventListener("spa:reinitialized", () => {
   setTimeout(() => {
     schedulePostRenderEnhancements();
-    refreshPwaInstallUi();
   }, 0);
 });
 
-/* ================== PWA INSTALL UI ================== */
-let deferredInstallPrompt = null;
-let pwaInstallUiBound = false;
-
-function isStandaloneMode() {
-  const displayStandalone =
-    window.matchMedia &&
-    window.matchMedia("(display-mode: standalone)").matches;
-  const iosStandalone = window.navigator?.standalone === true;
-  return Boolean(displayStandalone || iosStandalone);
-}
-
-function isIosDevice() {
-  const ua = String(window.navigator?.userAgent || "").toLowerCase();
-  return /iphone|ipad|ipod/.test(ua);
-}
-
-function isIosSafari() {
-  if (!isIosDevice()) return false;
-  const ua = String(window.navigator?.userAgent || "").toLowerCase();
-  const isSafari = ua.includes("safari");
-  const excluded = /(crios|fxios|edgios|opios|mercury|duckduckgo)/.test(ua);
-  return isSafari && !excluded;
-}
-
-function isMobileInstallSurface() {
-  const ua = String(window.navigator?.userAgent || "").toLowerCase();
-  const compactViewport =
-    window.matchMedia && window.matchMedia("(max-width: 1024px)").matches;
-  const coarsePointer = Boolean(
-    (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
-      window.navigator?.maxTouchPoints > 1,
-  );
-  const isIpadOs = ua.includes("macintosh") && window.navigator?.maxTouchPoints > 1;
-  const mobileUa = /android|iphone|ipad|ipod|mobile/.test(ua) || isIpadOs;
-  const likelyDesktopPlatform =
-    /windows nt|linux x86_64|cros/.test(ua) ||
-    (ua.includes("macintosh") && !isIpadOs);
-  return Boolean(mobileUa || (compactViewport && coarsePointer && !likelyDesktopPlatform));
-}
-
-function ensurePwaInstallUi() {
-  let button = document.getElementById("tb-pwa-install-btn");
-  if (!button) {
-    button = document.createElement("button");
-    button.id = "tb-pwa-install-btn";
-    button.className = "tb-pwa-install-btn";
-    button.type = "button";
-    button.setAttribute("aria-label", "Install app");
-    button.innerHTML =
-      `${tbIconMarkup("download")}<span class="tb-install-label">Install</span>`;
-    document.body.appendChild(button);
-  }
-
-  let panel = document.getElementById("tb-ios-install-panel");
-  if (!panel) {
-    panel = document.createElement("section");
-    panel.id = "tb-ios-install-panel";
-    panel.className = "tb-ios-install-panel";
-    panel.setAttribute("aria-hidden", "true");
-    panel.innerHTML = `
-      <div class="tb-ios-install-backdrop" data-ios-install-close="true"></div>
-      <div class="tb-ios-install-card" role="dialog" aria-modal="true" aria-labelledby="tb-ios-install-title">
-        <button type="button" class="tb-ios-install-close" aria-label="Close install guide" data-ios-install-close="true">x</button>
-        <h3 id="tb-ios-install-title">Install On iPhone/iPad</h3>
-        <ol>
-          <li>Tap the <strong>Share</strong> icon in Safari.</li>
-          <li>Scroll and tap <strong>Add to Home Screen</strong>.</li>
-          <li>Tap <strong>Add</strong> to finish.</li>
-        </ol>
-      </div>
-    `;
-    document.body.appendChild(panel);
-  }
-
-  return { button, panel };
-}
-
-function setPwaInstallButtonVisible(isVisible) {
-  const button = document.getElementById("tb-pwa-install-btn");
-  if (!button) return;
-  button.hidden = !isVisible;
-  button.setAttribute("aria-hidden", isVisible ? "false" : "true");
-}
-
-function closeIosInstallPanel() {
-  const panel = document.getElementById("tb-ios-install-panel");
-  if (!panel) return;
-  panel.classList.remove("is-open");
-  panel.setAttribute("aria-hidden", "true");
-}
-
-function openIosInstallPanel() {
-  const panel = document.getElementById("tb-ios-install-panel");
-  if (!panel) return;
-  panel.classList.add("is-open");
-  panel.setAttribute("aria-hidden", "false");
-}
-
-function refreshPwaInstallUi() {
-  if (!isMobileInstallSurface()) {
-    setPwaInstallButtonVisible(false);
-    closeIosInstallPanel();
-    return;
-  }
-
-  const standalone = isStandaloneMode();
-  if (standalone) {
-    setPwaInstallButtonVisible(false);
-    closeIosInstallPanel();
-    return;
-  }
-
-  const iosFlow = isIosSafari();
-  const androidFlow = Boolean(deferredInstallPrompt);
-  setPwaInstallButtonVisible(iosFlow || androidFlow);
-
-  const button = document.getElementById("tb-pwa-install-btn");
-  if (!button) return;
-  const label = button.querySelector(".tb-install-label");
-  if (iosFlow) {
-    button.classList.add("ios-install");
-    button.setAttribute("aria-label", "How to install on iOS");
-    if (label) {
-      label.textContent = "Add To Home";
-    }
-  } else {
-    button.classList.remove("ios-install");
-    button.setAttribute("aria-label", "Install app");
-    if (label) {
-      label.textContent = "Install";
-    }
-  }
-}
-
-async function onPwaInstallClick() {
-  if (isStandaloneMode()) {
-    setPwaInstallButtonVisible(false);
-    return;
-  }
-
-  if (isIosSafari()) {
-    openIosInstallPanel();
-    return;
-  }
-
-  if (!deferredInstallPrompt) {
-    setPwaInstallButtonVisible(false);
-    return;
-  }
-
-  try {
-    deferredInstallPrompt.prompt();
-    const result = await deferredInstallPrompt.userChoice;
-    if (result?.outcome === "accepted") {
-      deferredInstallPrompt = null;
-      setPwaInstallButtonVisible(false);
-      return;
-    }
-    // Dismissed: keep hidden until next eligibility event to avoid loops.
-    deferredInstallPrompt = null;
-    setPwaInstallButtonVisible(false);
-  } catch (error) {
-    console.error("Install prompt failed:", error);
-    deferredInstallPrompt = null;
-    setPwaInstallButtonVisible(false);
-  }
-}
-
-function initPwaInstallUi() {
-  const { button, panel } = ensurePwaInstallUi();
-  if (!pwaInstallUiBound) {
-    pwaInstallUiBound = true;
-    button.addEventListener("click", onPwaInstallClick);
-    panel.addEventListener("click", (event) => {
-      if (event.target.closest("[data-ios-install-close='true']")) {
-        closeIosInstallPanel();
-      }
-    });
-
-    window.addEventListener("appinstalled", () => {
-      deferredInstallPrompt = null;
-      setPwaInstallButtonVisible(false);
-      closeIosInstallPanel();
-    });
-    window.addEventListener("visibilitychange", () => {
-      if (!document.hidden) refreshPwaInstallUi();
-    });
-    window.addEventListener("focus", refreshPwaInstallUi);
-  }
-
-  refreshPwaInstallUi();
-}
-
-window.addEventListener("beforeinstallprompt", (event) => {
-  event.preventDefault();
-  deferredInstallPrompt = event;
-  refreshPwaInstallUi();
-});
+/* The PWA install button ("Install" / "Add to home screen") was removed in
+   R-1 along with the manifest and the service worker. */
 
 /* ================== FIXED CART EVENT HANDLING ================== */
 function setupCartEventListeners() {
@@ -9572,7 +9384,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   initProductCardLinkInteractions();
   initProductCardQuickAdd();
   initOrderFunctionality();
-  initPwaInstallUi();
+  // R-1: no service worker any more; clean up after the old one.
+  tbCleanupRetiredServiceWorker();
 
   // STEP 4: Load dynamic content (this will use cache first)
   try {

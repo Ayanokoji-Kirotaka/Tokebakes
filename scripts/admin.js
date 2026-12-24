@@ -2355,15 +2355,19 @@ async function loadDebugStatePanel(countsRow = {}) {
     setDebugValue("debug-last-sync-check", formatDebugDate(lastSyncCheck));
     setDebugValue(
       "debug-sw-status",
-      swSnapshot.supported
-        ? `${swSnapshot.registered ? "registered" : "not-registered"} / ${
+      // R-1: the site has no service worker. An old one still registered
+      // here is the retirement stub on its way out (it unregisters itself).
+      !swSnapshot.supported || !swSnapshot.registered
+        ? "retired (none registered)"
+        : `retiring: old worker still registered / ${
             swSnapshot.controlling ? "controlling" : "not-controlling"
-          }`
-        : "unsupported",
+          }`,
     );
     setDebugValue(
       "debug-sw-version",
-      `${swSnapshot.version} | ${swSnapshot.cacheNames.length} caches`,
+      swSnapshot.registered
+        ? `${swSnapshot.version} | ${swSnapshot.cacheNames.length} caches`
+        : "retired",
     );
     setDebugValue(
       "debug-sw-update-time",
@@ -3375,12 +3379,7 @@ const KNOWN_PUBLIC_IMAGE_FILES = new Set([
   "independence-day-logo.jpg",
   "ramadan-logo.webp",
   "valantine-logo.webp",
-  "icon-192.png",
-  "icon-192-v2.png",
   "icon-192-v3.png",
-  "icon-512.png",
-  "icon-512-v2.png",
-  "icon-512-v3.png",
 ]);
 
 function looksLikeImageSrc(value) {

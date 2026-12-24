@@ -38,12 +38,7 @@ const CAROUSEL_KNOWN_PUBLIC_IMAGE_FILES = new Set([
   "independence-day-logo.jpg",
   "ramadan-logo.webp",
   "valantine-logo.webp",
-  "icon-192.png",
-  "icon-192-v2.png",
   "icon-192-v3.png",
-  "icon-512.png",
-  "icon-512-v2.png",
-  "icon-512-v3.png",
 ]);
 const CAROUSEL_RUNTIME_CONNECTION =
   typeof navigator !== "undefined"

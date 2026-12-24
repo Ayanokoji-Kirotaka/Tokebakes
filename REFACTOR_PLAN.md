@@ -4407,17 +4407,15 @@ image files (section 7).
   blanks the page. Also avoid syntax older browsers can't parse (the
   previous session removed a `\p{L}` regex for this reason).
 - After changing any JS file, run `node --check` on it. There is no test suite.
-- Bump `SW_VERSION` in service-worker.js whenever a precached file changes.
-  Scripts and styles are stale-while-revalidate, so without a bump visitors
-  keep the old ones. (Since v58 they are network-first.) Currently **v72** (v63 = themed hero slides + content sync fix, v64 = bigger desktop logo, v65 = page layout pass, v66 = Visual Pass B, v67 = its follow-up; v25 = Phase 2, v26 = the mobile-nav
-  auto-open hotfix, v27 = Phase 3, v28-v30 = hotfixes, v31 = Phase 4a,
-  v32 = the 4a keyed-grid fix, v33 = Phase 4b, v34 = Phase 4c, v35 = Phase 5,
-  v36 = header brand art + cart ring, v37 = interim hero copy, v38 = Phase 6a,
-  v39 = cart-badge clip fix, v40 = Phase 6b, v41 = decorative effects
-  removed, v42 = Phase 6c, v43 = Phase 7, v44 = Phase 8a, v45 = admin assets
-  network-first + legacy logo path, v46 = Phase 8b-1 + admin-panel.html out
-  of precache, v47 = Phase 8b-2b, v48 = Phase 8c-2, v49 = Phase 8c-3, v50 = Visual A-1).
-  Always read line 1 of service-worker.js before bumping.
+- **No service worker since R-1 (2026-12-24).** service-worker.js is a
+  permanent retirement stub: an old install fetches it, deletes its
+  `toke-bakes-*` caches, unregisters and reloads its pages once. Never
+  delete it, never add a worker or a manifest back, and there is no
+  `SW_VERSION` to bump (the last real one was v73). Fresh files after a
+  deploy come from Vercel's `cache-control: public, max-age=0,
+  must-revalidate` + ETag on every file (checked live), so each load
+  revalidates. script.js `tbCleanupRetiredServiceWorker` also unregisters
+  any leftover worker and deletes its caches, without reloading.
 - **No surface holds its own product list** (owner, 2026-12-13). A row,
   section, sale or any other grouping on the storefront is a VIEW over
   `menu_items`, selected by a property of the product itself: its
@@ -4430,7 +4428,7 @@ image files (section 7).
   sale (8c) and the home-page category sections (Deferred item 3).
 - A new page copies an existing page's full structure (the inline `<head>`
   theme scripts, `#site-header`, `#main-content`, `#site-footer`, the same
-  deferred scripts) and is added to PRECACHE_URLS and sitemap.xml
+  deferred scripts) and is added to sitemap.xml (no precache since R-1)
   (exception: product.html is not in the sitemap, see 3a).
 - Clean URLs aren't configured. Link pages with `.html`.
 - Don't commit unless asked.
@@ -4594,15 +4592,11 @@ image files (section 7).
   "on-primary" text colour: for selected states use `--primary-soft`
   background with `--text`.
 
-### 6.7 Service worker and polling
-- `SW_VERSION` is on line 1 (v53 after Visual A-2b) of service-worker.js. PRECACHE_URLS covers the
-  public pages (not admin-panel.html since v46), the public scripts (admin.js and admin.css
-  are not precached since 6b; since v45 they, and admin-auth-core.js, are served network-first so a deploy never pairs new admin HTML with an old admin.js) and the
-  styles. Navigation is network-first (16s), with index.html as the offline
-  fallback. Supabase is network-first.
-- Since C-1 the precache holds one icon (`icon-192-v3.png`); `icon-192.png`,
-  `icon-512.png` and `icon-512-v3.png` stay on the server but are not
-  precached (the browser fetches manifest icons itself at install).
+### 6.7 Service worker (retired) and polling
+- Retired in R-1: see section 5. No precache, no offline fallback, no
+  "new version is ready" toast. The manifest, sw-register.js and the
+  install button are gone; favicon, apple-touch-icon (icon-192-v3.png) and
+  theme-color stay.
 - One polling loop: update-sync's `get_update_signal` poll (35s, leader tab,
   with a cross-tab lock). ThemeManager's 45s interval was removed in 6c;
   theme changes reach every tab through update-sync.

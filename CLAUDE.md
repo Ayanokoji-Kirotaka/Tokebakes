@@ -5,6 +5,10 @@ Supabase accessed directly from the browser with the anon key; security is RLS.
 Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
 
 ## Never
+- Delete service-worker.js or add a service worker / manifest back. Since
+  R-1 it is a permanent retirement stub (old installs fetch it, clean up,
+  unregister). There is no SW_VERSION to bump; Vercel's max-age=0 +
+  ETag keeps JS/CSS fresh after deploys.
 - Run archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt. It DROPs every table.
 - Rename or remove any localStorage/sessionStorage key, the cart entry shape,
   configuration_key, or the content_version sync (site_metadata,
@@ -15,7 +19,6 @@ Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
 
 ## Always
 - Check: run `node --check` on every JS file you changed. There is no test suite.
-- Bump SW_VERSION in service-worker.js when a precached file changes.
 - Money goes through toMoney / addMoney / multiplyMoney, displayed as "₦12,500" (sign, no space, whole naira, rounded) via formatPrice.
 - Grep for a top-level name before declaring it. Classic scripts share one global
   scope; a duplicate top-level const is a SyntaxError that blanks the page.
