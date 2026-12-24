@@ -955,8 +955,8 @@
                 <fieldset class="carousel-cta-fieldset">
                   <legend><i class="fas fa-bullhorn"></i> Button</legend>
                   <p class="form-help">
-                    Fill in both to show a button on the slide, or leave the
-                    text empty and choose "No button".
+                    Fill in both to show a button on the slide, or leave both
+                    empty for no button.
                   </p>
                   <div class="form-row">
                     <div class="form-group">
@@ -970,19 +970,14 @@
                     </div>
                     <div class="form-group">
                       <label for="carousel-cta-type">Button goes to</label>
+                      <!-- Options are built by admin.js
+                           (renderCarouselCtaOptions): Categories group
+                           (category:<slug>), Pages (deals, all), Other
+                           (product, custom). "" = no button. -->
                       <select id="carousel-cta-type">
-                        <option value="">No button</option>
-                        <option value="category">A category</option>
-                        <option value="deals">Deals</option>
-                        <option value="all">All products</option>
-                        <option value="product">A product</option>
-                        <option value="custom">Custom link</option>
+                        <option value="">Choose where the button goes</option>
                       </select>
                     </div>
-                  </div>
-                  <div class="form-group carousel-cta-detail" id="carousel-cta-category-wrap" hidden>
-                    <label for="carousel-cta-category">Category</label>
-                    <select id="carousel-cta-category"></select>
                   </div>
                   <div class="form-group carousel-cta-detail" id="carousel-cta-product-wrap" hidden>
                     <label for="carousel-cta-product-search">Product</label>

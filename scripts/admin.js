@@ -8256,11 +8256,15 @@ const carouselCtaState = {
   categories: [], // { slug, name }
   products: [], // { id, title }
   productId: "",
+  // The saved link of the slide being edited, until the owner changes the
+  // choice: re-applied when categories/products arrive after the form opens.
+  pendingLink: null,
 };
 
 const CAROUSEL_HTTPS_LINK_PATTERN = /^https:\/\/[^\s/?#]+\.[^\s/?#]+([/?#]\S*)?$/i;
 const CAROUSEL_CUSTOM_LINK_HELP =
   "Use a page on this site (e.g. order.html) or a full address starting https://.";
+const CAROUSEL_CTA_CATEGORY_PREFIX = "category:";
 
 function getSortedCarouselSlides() {
   const map = itemStateCache.carousel;
@@ -8318,30 +8322,68 @@ async function loadCarouselCtaChoices() {
       a.name.localeCompare(b.name),
     );
   }
-  renderCarouselCtaCategoryOptions();
+  renderCarouselCtaOptions();
+  // Late arrival while editing: show the slide's real destination now.
+  if (carouselCtaState.pendingLink !== null) {
+    applyCarouselCtaChoice(parseCarouselCtaLink(carouselCtaState.pendingLink), {
+      keepPending: true,
+    });
+  }
 }
 
-function renderCarouselCtaCategoryOptions() {
-  const select = document.getElementById("carousel-cta-category");
+function getCarouselProductOptionLabel() {
+  const chosen = carouselCtaState.products.find(
+    (product) => product.id === carouselCtaState.productId,
+  );
+  return chosen ? `Product: ${chosen.title}` : "A product...";
+}
+
+// One dropdown, grouped: Categories (by name), Pages, Other.
+function renderCarouselCtaOptions() {
+  const select = document.getElementById("carousel-cta-type");
   if (!select) return;
   const keep = select.value;
+  const option = (value, text) => {
+    const el = document.createElement("option");
+    el.value = value;
+    el.textContent = text;
+    return el;
+  };
+  const group = (label, options) => {
+    const el = document.createElement("optgroup");
+    el.label = label;
+    el.append(...options);
+    return el;
+  };
   const fragment = document.createDocumentFragment();
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = carouselCtaState.categories.length
-    ? "Choose a category"
-    : "No categories yet";
-  fragment.appendChild(placeholder);
-  carouselCtaState.categories.forEach((category) => {
-    const option = document.createElement("option");
-    option.value = category.slug;
-    option.textContent = category.name;
-    fragment.appendChild(option);
-  });
-  select.replaceChildren(fragment);
-  if (keep && carouselCtaState.categories.some((c) => c.slug === keep)) {
-    select.value = keep;
+  fragment.appendChild(option("", "Choose where the button goes"));
+  if (carouselCtaState.categories.length) {
+    fragment.appendChild(
+      group(
+        "Categories",
+        carouselCtaState.categories.map((category) =>
+          option(`${CAROUSEL_CTA_CATEGORY_PREFIX}${category.slug}`, category.name),
+        ),
+      ),
+    );
   }
+  fragment.appendChild(
+    group("Pages", [option("deals", "Deals"), option("all", "All products")]),
+  );
+  const productOption = option("product", getCarouselProductOptionLabel());
+  productOption.dataset.productOption = "true";
+  fragment.appendChild(
+    group("Other", [productOption, option("custom", "Custom link...")]),
+  );
+  select.replaceChildren(fragment);
+  select.value = Array.from(select.options).some((o) => o.value === keep) ? keep : "";
+}
+
+function syncCarouselProductOptionLabel() {
+  const productOption = document.querySelector(
+    '#carousel-cta-type option[data-product-option="true"]',
+  );
+  if (productOption) productOption.textContent = getCarouselProductOptionLabel();
 }
 
 function renderCarouselCtaProductList() {
@@ -8380,6 +8422,8 @@ function renderCarouselCtaProductList() {
     radio.checked = product.id === selectedId;
     radio.addEventListener("change", () => {
       carouselCtaState.productId = product.id;
+      carouselCtaState.pendingLink = null;
+      syncCarouselProductOptionLabel();
       updateCarouselCtaPreview();
     });
     const text = document.createElement("span");
@@ -8396,11 +8440,10 @@ function renderCarouselCtaProductList() {
   list.replaceChildren(fragment);
 }
 
-// Shows the sub-control for the chosen destination.
+// Shows the product picker or the custom link field when chosen.
 function syncCarouselCtaDetail() {
   const type = toSafeString(document.getElementById("carousel-cta-type")?.value);
   [
-    ["carousel-cta-category-wrap", "category"],
     ["carousel-cta-product-wrap", "product"],
     ["carousel-cta-custom-wrap", "custom"],
   ].forEach(([wrapId, wrapType]) => {
@@ -8413,13 +8456,13 @@ function syncCarouselCtaDetail() {
 
 // { link } or { error, field } for the current choice; link "" = no button.
 function buildCarouselCtaLink() {
-  const type = toSafeString(document.getElementById("carousel-cta-type")?.value);
+  const typeField = document.getElementById("carousel-cta-type");
+  const type = toSafeString(typeField?.value);
   if (type === "deals") return { link: "index.html?view=specials" };
   if (type === "all") return { link: "index.html?view=all" };
-  if (type === "category") {
-    const field = document.getElementById("carousel-cta-category");
-    const slug = toSafeString(field?.value).trim();
-    if (!slug) return { error: "Choose the category the button opens.", field };
+  if (type.startsWith(CAROUSEL_CTA_CATEGORY_PREFIX)) {
+    const slug = type.slice(CAROUSEL_CTA_CATEGORY_PREFIX.length).trim();
+    if (!slug) return { error: "Choose where the button goes.", field: typeField };
     return { link: `index.html?category=${encodeURIComponent(slug)}` };
   }
   if (type === "product") {
@@ -8454,11 +8497,22 @@ function updateCarouselCtaPreview() {
   if (!preview) return;
   const type = toSafeString(document.getElementById("carousel-cta-type")?.value);
   const result = type ? buildCarouselCtaLink() : { link: "" };
-  preview.textContent = result.link ? `Button opens: ${result.link}` : "";
+  if (!result.link) {
+    preview.textContent = "";
+    return;
+  }
+  // The dropdown can cut a long product name short on phones: name it here.
+  const product =
+    type === "product"
+      ? carouselCtaState.products.find((p) => p.id === carouselCtaState.productId)
+      : null;
+  preview.textContent = product
+    ? `Button opens: ${product.title} (${result.link})`
+    : `Button opens: ${result.link}`;
 }
 
 // Reads a saved link back into a choice. Anything that isn't exactly one of
-// the built formats (or points at a category/product that no longer exists)
+// the built formats (or points at a category/product that isn't known)
 // opens as a custom link, unchanged.
 function parseCarouselCtaLink(rawLink) {
   const link = toSafeString(rawLink).trim();
@@ -8513,16 +8567,21 @@ function describeCarouselCtaLink(link) {
   return link;
 }
 
-function applyCarouselCtaChoice(choice) {
+function applyCarouselCtaChoice(choice, { keepPending = false } = {}) {
   const typeField = document.getElementById("carousel-cta-type");
-  const categoryField = document.getElementById("carousel-cta-category");
   const customField = document.getElementById("carousel-cta-custom");
   const searchField = document.getElementById("carousel-cta-product-search");
-  if (typeField) typeField.value = choice.type || "";
-  if (categoryField) categoryField.value = choice.type === "category" ? choice.value : "";
+  if (!keepPending) carouselCtaState.pendingLink = null;
+  carouselCtaState.productId = choice.type === "product" ? choice.value : "";
+  syncCarouselProductOptionLabel();
+  if (typeField) {
+    typeField.value =
+      choice.type === "category"
+        ? `${CAROUSEL_CTA_CATEGORY_PREFIX}${choice.value}`
+        : choice.type || "";
+  }
   if (customField) customField.value = choice.type === "custom" ? choice.value : "";
   if (searchField) searchField.value = "";
-  carouselCtaState.productId = choice.type === "product" ? choice.value : "";
   syncCarouselCtaDetail();
 }
 
@@ -8535,13 +8594,19 @@ function initCarouselCtaPicker() {
   const typeField = document.getElementById("carousel-cta-type");
   if (!typeField || typeField.dataset.bound === "true") return;
   typeField.dataset.bound = "true";
-  typeField.addEventListener("change", syncCarouselCtaDetail);
-  document
-    .getElementById("carousel-cta-category")
-    ?.addEventListener("change", updateCarouselCtaPreview);
-  document
-    .getElementById("carousel-cta-custom")
-    ?.addEventListener("input", updateCarouselCtaPreview);
+  renderCarouselCtaOptions();
+  // Any change by the owner ends the "re-apply the saved link" wait.
+  const ownerChanged = () => {
+    carouselCtaState.pendingLink = null;
+  };
+  typeField.addEventListener("change", () => {
+    ownerChanged();
+    syncCarouselCtaDetail();
+  });
+  document.getElementById("carousel-cta-custom")?.addEventListener("input", () => {
+    ownerChanged();
+    updateCarouselCtaPreview();
+  });
   document
     .getElementById("carousel-cta-product-search")
     ?.addEventListener("input", renderCarouselCtaProductList);
@@ -8696,7 +8761,7 @@ async function saveCarouselItem(e) {
     return;
   }
   if (!ctaText && ctaType) {
-    fail(ctaTextField, 'Add the button text, or set "Button goes to" to No button.');
+    fail(ctaTextField, 'Add the button text, or set "Button goes to" back to "Choose where the button goes" for no button.');
     return;
   }
   if (ctaText.length > 50) {
@@ -8802,10 +8867,12 @@ async function editCarouselItem(id) {
     document.getElementById("carousel-subtitle").value = item.subtitle || "";
     document.getElementById("carousel-cta-text").value = item.cta_text || "";
     clearFormFieldErrors(document.getElementById("carousel-form"));
-    await loadCarouselCtaChoices().catch(() => {});
-    // A saved link without button text (or the reverse) opens as-is; saving
-    // asks for the missing half.
+    // Show the saved destination with what is loaded now, and again once
+    // categories/products arrive. A saved link without button text (or the
+    // reverse) opens as-is; saving asks for the missing half.
     applyCarouselCtaChoice(parseCarouselCtaLink(item.cta_link));
+    carouselCtaState.pendingLink = toSafeString(item.cta_link).trim();
+    Promise.resolve(loadCarouselCtaChoices()).catch(() => {});
     if (!itemStateCache.carousel?.size) {
       // The list cache was just cleared by a sync; reload it for the note.
       const slides = await loadDataFromSupabase(API_ENDPOINTS.CAROUSEL).catch(() => []);
