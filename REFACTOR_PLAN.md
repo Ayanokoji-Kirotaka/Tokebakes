@@ -60,6 +60,7 @@ than pages.
 | S-2 | Search redesign, stage 2: results page `?q=` with its own URL; typing no longer filters the home page | Built with S-1, same commit (SW v70). See "S Search redesign" below |
 | P-1 | Final polish: the window scrolls (not `<body>`), strip under the header removed, dead featured loader + unused card tokens deleted; phone header order logo / search / cart / menu with the panel from the right; card price row never under the add button, 38px cart-plus button (SW v71) | Built, **committed locally, awaiting owner review/push**. No SQL. See "P Final polish" below |
 | P-2 | Polish 2 (owner-approved small fixes): "Most loved" drawn once (no jump from the fallback order to the ranking), row scrollbars hidden at every width (SW v72) | Built, **committed locally (8299c25), awaiting owner review/push**. No SQL. See "P-2 Polish 2" below |
+| P-3 | Visible polish after C-1 (owner, 2026-12-23): 32px logo-to-links gap, translucent dark category pill, auto-hiding desktop scrollbar (green scrollbar-track strip removed), Font Awesome cart-plus on the card add button (SW v73, the one bump for C-1 + P-3) | **Committed locally**, awaiting owner review/push. No SQL. See "P-3 Visible polish" below |
 | C-1 | Cleanup + performance: dead CSS/JS/tokens out, duplicate theme and option requests merged, admin theme previews lazy, smaller SW precache, font preconnects. No visible or behavioural change | **Committed locally** (e67c749..7599d90, five commits), verified against P-2 with the local harness, awaiting owner review/push. No SQL. SW bump shared with P-3. See "C-1 Cleanup + performance" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
@@ -159,6 +160,58 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### P-3 Visible polish (2026-12-24, SW v73)
+Deliberate visible changes, separate from C-1 (whose diff is zero). No SQL.
+No storage key, cart shape, `configuration_key` or sync change.
+- **Header gap (PC, 769px+).** `.brand-home` gets
+  `margin-right: calc(max(var(--page-gutter), 2rem) - 0.75rem)`, so with
+  `.header-inner`'s 0.75rem gap the logo is 32px from the category links
+  (inline) or from the search (second-row layout). TBHeaderNav's
+  `measure()` counts that margin in the brand width, so the inline/row
+  switch point moves with it.
+- **Category pill.** New token `--header-cats-pill-bg: rgba(0,0,0,0.25)`
+  (style.css :root; themes may redefine it) replaces the band-green mix.
+  One pill (2px padding, `--radius-pill`) behind the links on the hero, the
+  solid band and the slim bar; the 6px backdrop blur stays on the hero
+  only. White links measured 8.6:1 or more over every slide pixel behind
+  them at 1024/1366/1920 (deals art is the lightest; 5.8:1 hovered), 16:1
+  on the band, 10.4:1 over a white photo under the hero wash.
+- **Desktop scrollbar.** With `(hover: hover) and (pointer: fine)` the
+  storefront pages (`html[data-page-header]`; the admin keeps its own)
+  hide the window's scrollbar (`scrollbar-width: none` +
+  `::-webkit-scrollbar { display: none }` on html and body). The
+  scrollbar-track green strip (`paintGutter`, `measureBand`,
+  `measureSlimBar`, `--tb-gutter-*`, `body::-webkit-scrollbar-track`
+  gradient) is gone. `window.TBScrollThumb` (script.js, "PAGE SCROLLBAR")
+  draws `#tb-scroll-thumb` (aria-hidden, appended to body, outside the SPA
+  regions, z-index 1500: over the header, under the cart sheet and menu):
+  a 6px thumb from `--text`/`--background` that fades in while the window
+  scrolls and out 1s after, shows when the pointer is within 16px of the
+  right edge, widens to 10px on hover/drag; drag moves the page, a press
+  above/below the thumb pages that way (87.5% of the viewport). It never
+  handles wheel, keys or touch. Sized from `scrollHeight` on scroll (rAF),
+  resize, pageshow, spa:navigated and a ResizeObserver on body; hidden
+  under `body.tb-menu-open` / `tb-search-open`. Reduced motion: no fades.
+  Phones/touch: CSS keeps it off and the system overlay scrollbar stays.
+  Inner scrollers keep their own rules. Page width on desktop grows by the
+  old 10px gutter.
+- **Card add icon.** `cartPlusIcon()` returns the owner's Font Awesome Free
+  v7.3.1 "cart-plus" (viewBox 0 0 640 640, path in `CART_PLUS_ICON_PATH`,
+  licence kept as a comment node, `fill="currentColor"`, aria-hidden,
+  focusable=false), built with createElementNS. 26px in the 38px button
+  (product-card.css). Button size, tokens and aria-label unchanged. The
+  "+" is now `currentColor` like the cart (single path), no longer
+  `--action-secondary`.
+- **Checks** (local harness, Chromium with a mouse pointer forced): wheel,
+  PgUp/PgDn/Space/arrows/Home/End land on the same offsets as P-2/C-1;
+  slim-bar switch point (400/458/580px at 1024/1366/1920) and Back scroll
+  restore (1500) unchanged; phone menu lock on a narrow mouse window still
+  holds the page and hides the thumb; swipe rows still scroll sideways
+  without moving the page; drag/track press/edge reveal/fade work; flows
+  (cart, WhatsApp URL, options, SPA, sync, admin) unchanged. Firefox not
+  tested (no Firefox on the build machine): it gets the same
+  `scrollbar-width: none` and the same thumb.
 
 ### C-1 Cleanup + performance (2026-12-24, commits e67c749..7599d90)
 Owner brief: no visible or behavioural change for customers or the admin.

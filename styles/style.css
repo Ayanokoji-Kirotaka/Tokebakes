@@ -65,6 +65,12 @@
      fixed brand art). Header band now; Visual B's second brand colour. */
   --brand-deep: #033421;
   --on-brand-deep: #ffffff;
+  /* Header category links (owner, 2026-12-23): a translucent dark pill
+     behind them, so they sit on any hero slide; over the solid band and
+     the slim bar the same token is only a slight darkening. White links
+     measured 8.6:1 or more over every slide pixel behind them (deals art is
+     the lightest), 5.8:1 hovered, at 1024/1366/1920. */
+  --header-cats-pill-bg: rgba(0, 0, 0, 0.25);
   /* Danger (admin round, 2026-12-23): destructive buttons such as
      "Reset to Defaults". The same red in every theme, like --brand-deep.
      White on --danger is 6.6:1, on --danger-strong 9.0:1. */
@@ -117,7 +123,8 @@ body {
    <html> hides sideways overflow: it passes that to the viewport, which
    keeps scrolling vertically. <body> must not set overflow-x: hidden, or it
    becomes a scroll box of its own again; clip trims without scrolling.
-   scrollbar-gutter keeps the width steady when the page gets short or a
+   scrollbar-gutter keeps the width steady where a classic scrollbar takes
+   space (the storefront hides it with a mouse; see SCROLLBAR) when the page gets short or a
    panel locks scrolling (the html:has(> body.tb-menu-open) rules). */
 html {
   min-height: 100%;
@@ -1317,8 +1324,9 @@ header {
 }
 
 /* ================== SCROLLBAR ==================
-   Thin and quiet (2026-12-23): transparent track, a faint thumb from --text.
-   Touch devices draw their own overlay scrollbars. */
+   Thin and quiet (2026-12-23): transparent track, a faint thumb from --text,
+   for inner scrollers (and the admin). The storefront window's own scrollbar
+   is below. Touch devices draw their own overlay scrollbars. */
 /* Firefox (no ::-webkit-scrollbar): the standard pair. On Linux and macOS
    it floats an overlay thumb over the page by default. (Not set where the
    webkit rules work: Chrome ignores those on anything that sets
@@ -1341,8 +1349,6 @@ header {
   background: transparent;
 }
 
-/* Solid (mixed with the page colour, not see-through) so the thumb also
-   shows over the green band on the window's track (below). */
 ::-webkit-scrollbar-thumb {
   background-color: color-mix(in srgb, var(--text) 24%, var(--background));
   background-clip: padding-box;
@@ -1354,21 +1360,85 @@ header {
   background-color: color-mix(in srgb, var(--text) 42%, var(--background));
 }
 
-/* The window's scrollbar (Chrome, Edge, Safari take its style from
-   <body>'s pseudo-elements; body itself no longer scrolls). Content can't
-   paint under a classic scrollbar, so its track carries the header's green
-   where the header (and the hero on home) and the fixed slim bar are on
-   screen: script.js (HOME HEADER STATE) sets the three offsets while there
-   is a scrollbar gutter (desktop). Overlay scrollbars (phones, macOS
-   Firefox) float over the page anyway. */
-body::-webkit-scrollbar-track {
-  background: linear-gradient(
-    to bottom,
-    var(--brand-deep) 0 var(--tb-gutter-slim, 0px),
-    transparent var(--tb-gutter-slim, 0px) var(--tb-gutter-top, 0px),
-    var(--brand-deep) var(--tb-gutter-top, 0px) var(--tb-gutter-bottom, 0px),
-    transparent var(--tb-gutter-bottom, 0px)
-  );
+/* The page's own scrollbar on desktop (owner, 2026-12-23): with a mouse or
+   trackpad the native one is hidden on the storefront pages (they all set
+   data-page-header; the admin keeps its own) and script.js
+   (TBScrollThumb) draws a thin thumb on the right edge that fades in while
+   scrolling. Wheel, keys and touch still scroll the window natively.
+   Phones and touch screens keep the system overlay scrollbar. */
+@media (hover: hover) and (pointer: fine) {
+  html[data-page-header] {
+    scrollbar-width: none;
+  }
+
+  html[data-page-header]::-webkit-scrollbar,
+  html[data-page-header] body::-webkit-scrollbar {
+    display: none;
+    width: 0;
+  }
+}
+
+/* aria-hidden: a pointer aid only. The right-edge strip takes pointer
+   events only while the thumb shows. Above the header (1000), under the
+   cart sheet (2000) and the menu panel (3000). */
+#tb-scroll-thumb {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #tb-scroll-thumb {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1500;
+    display: block;
+    width: 14px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--motion-fast) ease;
+  }
+
+  #tb-scroll-thumb.is-visible {
+    pointer-events: auto;
+    opacity: 1;
+  }
+
+  #tb-scroll-thumb[data-disabled],
+  body.tb-menu-open #tb-scroll-thumb,
+  body.tb-search-open #tb-scroll-thumb {
+    display: none;
+  }
+
+  #tb-scroll-thumb .tb-scroll-thumb-bar {
+    position: absolute;
+    top: 0;
+    right: 3px;
+    width: 6px;
+    min-height: 32px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--text) 42%, var(--background));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--background) 60%, transparent);
+    cursor: default;
+    transition:
+      width var(--motion-fast) ease,
+      right var(--motion-fast) ease,
+      background-color var(--motion-fast) ease;
+  }
+
+  #tb-scroll-thumb:hover .tb-scroll-thumb-bar,
+  #tb-scroll-thumb.is-dragging .tb-scroll-thumb-bar {
+    right: 2px;
+    width: 10px;
+    background: color-mix(in srgb, var(--text) 60%, var(--background));
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: reduce) {
+  #tb-scroll-thumb,
+  #tb-scroll-thumb .tb-scroll-thumb-bar {
+    transition: none;
+  }
 }
 
 @keyframes syncPulse {
@@ -4570,8 +4640,11 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
     display: none;
   }
 
+  /* At least 32px from the logo to the category links (or, in the
+     second-row layout, the search): the PC page gutter, less the
+     .header-inner gap. TBHeaderNav reads this margin when it measures. */
   #site-header .brand-home {
-    margin-right: 0;
+    margin-right: calc(max(var(--page-gutter), 2rem) - 0.75rem);
   }
 
   #site-header .header-search {
@@ -5002,12 +5075,15 @@ html[data-shop-view="home"] .storefront-catalogue {
     margin: 0 0 0 auto;
   }
 
-  /* Over the hero photo: one translucent band-green pill behind the links
-     (white on it is 5.2:1 or more even over a white photo). */
-  html[data-page-header="hero"]:not([data-header-slim]) #site-header .header-cats-list {
+  /* One translucent dark pill behind the links (--header-cats-pill-bg):
+     over the hero slide, the solid band and the slim bar alike. */
+  #site-header .header-cats-list {
     padding: 2px;
     border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--brand-deep) 72%, transparent);
+    background: var(--header-cats-pill-bg);
+  }
+
+  html[data-page-header="hero"]:not([data-header-slim]) #site-header .header-cats-list {
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
   }

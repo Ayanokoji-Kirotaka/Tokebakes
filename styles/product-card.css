@@ -263,31 +263,11 @@
   height: 1em;
 }
 
-/* Cart with a "+" badge (cartPlusIcon in script.js). */
+/* Font Awesome "cart-plus" (cartPlusIcon in script.js); 640 viewBox with
+   ~12% inner padding, so 26px draws a ~21px cart in the 38px button. */
 .product-card-add .tb-cart-plus {
-  width: 22px;
-  height: 22px;
-  overflow: visible;
-}
-
-.product-card-add .tb-cart-plus-cart {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.product-card-add .tb-cart-plus-wheel,
-.product-card-add .tb-cart-plus-badge {
-  fill: currentColor;
-}
-
-.product-card-add .tb-cart-plus-mark {
-  fill: none;
-  stroke: var(--action-secondary, var(--secondary));
-  stroke-width: 1.8;
-  stroke-linecap: round;
+  width: 26px;
+  height: 26px;
 }
 
 .product-card-add:active {

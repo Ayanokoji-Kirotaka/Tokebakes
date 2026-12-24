@@ -480,27 +480,26 @@ function tbIcon(name, extraClass = "") {
 // no sprite symbol). Strokes and the badge use currentColor; the "+" uses
 // the button's own background token (product-card.css), so every theme
 // colours it.
+// Font Awesome Free "cart-plus" (single path, inline: no icon font).
+const CART_PLUS_ICON_PATH =
+  "M0 72C0 58.7 10.7 48 24 48L69.3 48C96.4 48 119.6 67.4 124.4 94L124.8 96L537.5 96C557.5 96 572.6 114.2 568.9 133.9L537.8 299.8C532.1 330.1 505.7 352 474.9 352L171.3 352L176.4 380.3C178.5 391.7 188.4 400 200 400L456 400C469.3 400 480 410.7 480 424C480 437.3 469.3 448 456 448L200.1 448C165.3 448 135.5 423.1 129.3 388.9L77.2 102.6C76.5 98.8 73.2 96 69.3 96L24 96C10.7 96 0 85.3 0 72zM160 528C160 501.5 181.5 480 208 480C234.5 480 256 501.5 256 528C256 554.5 234.5 576 208 576C181.5 576 160 554.5 160 528zM384 528C384 501.5 405.5 480 432 480C458.5 480 480 501.5 480 528C480 554.5 458.5 576 432 576C405.5 576 384 554.5 384 528zM336 142.4C322.7 142.4 312 153.1 312 166.4L312 200L278.4 200C265.1 200 254.4 210.7 254.4 224C254.4 237.3 265.1 248 278.4 248L312 248L312 281.6C312 294.9 322.7 305.6 336 305.6C349.3 305.6 360 294.9 360 281.6L360 248L393.6 248C406.9 248 417.6 237.3 417.6 224C417.6 210.7 406.9 200 393.6 200L360 200L360 166.4C360 153.1 349.3 142.4 336 142.4z";
+
 function cartPlusIcon() {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("class", "tb-cart-plus");
-  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("viewBox", "0 0 640 640");
+  svg.setAttribute("fill", "currentColor");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("focusable", "false");
-  const add = (tag, attrs) => {
-    const el = document.createElementNS(ns, tag);
-    Object.entries(attrs).forEach(([key, value]) => el.setAttribute(key, value));
-    svg.appendChild(el);
-    return el;
-  };
-  add("path", {
-    class: "tb-cart-plus-cart",
-    d: "M1.8 3.2h2.5l2.4 11.3c.15.7.8 1.2 1.5 1.2h8.6c.7 0 1.3-.45 1.5-1.1l1.2-4.4M5.4 7.6h5.8",
-  });
-  add("circle", { cx: "9", cy: "20", r: "1.7", class: "tb-cart-plus-wheel" });
-  add("circle", { cx: "17", cy: "20", r: "1.7", class: "tb-cart-plus-wheel" });
-  add("circle", { cx: "17.6", cy: "6.2", r: "5.2", class: "tb-cart-plus-badge" });
-  add("path", { class: "tb-cart-plus-mark", d: "M17.6 3.8v4.8M15.2 6.2h4.8" });
+  svg.appendChild(
+    document.createComment(
+      "!Font Awesome Free v7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2026 Fonticons, Inc."
+    )
+  );
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", CART_PLUS_ICON_PATH);
+  svg.appendChild(path);
   return svg;
 }
 
@@ -4533,7 +4532,10 @@ window.TBHeaderNav = (function createHeaderNav() {
     // bar, so the last measurement stands in.
     if (list.offsetWidth > 0) naturalWidth = list.offsetWidth;
     const brand = inner.querySelector(".brand-home");
-    if (brand && brand.offsetWidth > 0) brandWidth = brand.offsetWidth;
+    if (brand && brand.offsetWidth > 0) {
+      // Width plus its right margin (style.css: 32px+ to the next item).
+      brandWidth = brand.offsetWidth + (parseFloat(getComputedStyle(brand).marginRight) || 0);
+    }
     if (!naturalWidth) return;
     const style = getComputedStyle(inner);
     const width =
@@ -5278,10 +5280,6 @@ window.TBSearchSuggest = (function createSearchSuggest() {
 
   let hero = null;
   let observedHeader = null;
-  let bandTop = 0; // header (+ hero) band, document coordinates
-  let bandBottom = 0;
-  let slimHeight = 0;
-  let gutterSignature = "";
   let heroEnd = null; // scroll offset at which the slim bar comes in
   let dirty = true;
   let lastPos = null;
@@ -5332,62 +5330,9 @@ window.TBSearchSuggest = (function createSearchSuggest() {
     heroEnd = hero
       ? Math.floor(hero.getBoundingClientRect().bottom + scrollPos() - slimBarH)
       : null;
-    measureBand();
-    if (root.hasAttribute(ATTR)) measureSlimBar();
-  }
-
-  // Where the green header (and the hero on home) sits, in document
-  // coordinates, for the scrollbar track band (paintGutter).
-  function measureBand() {
-    const header = document.getElementById("site-header");
-    if (!header) {
-      bandTop = 0;
-      bandBottom = 0;
-      return;
-    }
-    const pos = scrollPos();
-    const box = header.getBoundingClientRect();
-    bandTop = box.top + pos;
-    bandBottom = Math.max(box.bottom, hero ? hero.getBoundingClientRect().bottom : 0) + pos;
-  }
-
-  // The window's scrollbar is beside the page, and nothing can paint under a
-  // classic (non-overlay) one: its transparent track showed a cream strip
-  // next to the green header. style.css (body::-webkit-scrollbar-track)
-  // paints green on the track from these three offsets: the fixed slim bar
-  // (0 to --tb-gutter-slim) and the header/hero band where it is on screen.
-  // Only while there is a gutter (desktop), and only when a value changes.
-  function paintGutter() {
-    const gutter = window.innerWidth - root.clientWidth;
-    if (gutter <= 0) {
-      if (gutterSignature) {
-        root.style.removeProperty("--tb-gutter-slim");
-        root.style.removeProperty("--tb-gutter-top");
-        root.style.removeProperty("--tb-gutter-bottom");
-        gutterSignature = "";
-      }
-      return;
-    }
-    const height = window.innerHeight;
-    const clamp = (value) => Math.min(height, Math.max(0, Math.round(value)));
-    const pos = scrollPos();
-    const slim = root.hasAttribute(ATTR) ? clamp(slimHeight) : 0;
-    const top = Math.max(slim, clamp(bandTop - pos));
-    const bottom = Math.max(top, clamp(bandBottom - pos));
-    const signature = `${slim}|${top}|${bottom}`;
-    if (signature === gutterSignature) return;
-    gutterSignature = signature;
-    root.style.setProperty("--tb-gutter-slim", `${slim}px`);
-    root.style.setProperty("--tb-gutter-top", `${top}px`);
-    root.style.setProperty("--tb-gutter-bottom", `${bottom}px`);
   }
 
   function sync(animate) {
-    syncSlimBar(animate);
-    paintGutter();
-  }
-
-  function syncSlimBar(animate) {
     if (dirty) measure();
     if (heroEnd === null) {
       if (root.hasAttribute(ATTR)) root.removeAttribute(ATTR);
@@ -5406,16 +5351,7 @@ window.TBSearchSuggest = (function createSearchSuggest() {
         ATTR,
         animate === true && step <= MAX_ANIMATED_STEP ? "in" : "on"
       );
-      measureSlimBar();
     }
-  }
-
-  // The slim bar's real height (links can make it taller than
-  // --slim-bar-h), for its green on the scrollbar track.
-  function measureSlimBar() {
-    const inner = document.querySelector("#site-header .header-inner");
-    const height = inner ? inner.getBoundingClientRect().height : 0;
-    if (height > 0) slimHeight = height;
   }
 
   function refresh() {
@@ -5448,6 +5384,172 @@ window.TBSearchSuggest = (function createSearchSuggest() {
     }).observe(document.body, { childList: true });
   }
   sync(false);
+})();
+
+// ================== PAGE SCROLLBAR (desktop) ==================
+// With a mouse or trackpad, style.css hides the window's native scrollbar
+// on the storefront pages and this draws a thin thumb on the right edge
+// instead (#tb-scroll-thumb, aria-hidden, outside the SPA-swapped regions).
+// It fades in while the page scrolls and out 1s after; it also shows when
+// the pointer comes within EDGE_ZONE px of the right edge, and widens on
+// hover. Dragging the thumb moves the page; a press on the strip above or
+// below it pages that way. It never listens to wheel, keys or touch, so
+// those scroll natively as before. Phones / touch screens: CSS hides it and
+// the system overlay scrollbar stays. Reduced motion: CSS drops the fades.
+// No top-level names other than window.TBScrollThumb.
+window.TBScrollThumb = (function createScrollThumb() {
+  const HIDE_DELAY = 1000;
+  const EDGE_ZONE = 16;
+  const MIN_THUMB = 32;
+  const root = document.documentElement;
+  const desktop =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(hover: hover) and (pointer: fine)")
+      : null;
+  let track = null;
+  let bar = null;
+  let hideTimer = 0;
+  let frame = 0;
+  let hovering = false;
+  let nearEdge = false;
+  let drag = null;
+  let thumbSize = 0;
+  let maxScroll = 0;
+
+  function active() {
+    return Boolean(desktop && desktop.matches && root.hasAttribute("data-page-header"));
+  }
+
+  function ensure() {
+    if (track && track.isConnected) return true;
+    if (!document.body) return false;
+    track = document.createElement("div");
+    track.id = "tb-scroll-thumb";
+    track.setAttribute("aria-hidden", "true");
+    bar = document.createElement("div");
+    bar.className = "tb-scroll-thumb-bar";
+    track.appendChild(bar);
+    track.addEventListener("pointerdown", onPointerDown);
+    track.addEventListener("pointerenter", () => {
+      hovering = true;
+      show();
+    });
+    track.addEventListener("pointerleave", () => {
+      hovering = false;
+      scheduleHide();
+    });
+    document.body.appendChild(track);
+    return true;
+  }
+
+  function scrollPos() {
+    return window.scrollY || root.scrollTop || 0;
+  }
+
+  function layout() {
+    frame = 0;
+    if (!active() || !ensure()) return;
+    const viewport = window.innerHeight;
+    maxScroll = Math.max(0, root.scrollHeight - viewport);
+    if (maxScroll < 1) {
+      track.setAttribute("data-disabled", "");
+      return;
+    }
+    track.removeAttribute("data-disabled");
+    thumbSize = Math.max(MIN_THUMB, Math.round((viewport * viewport) / root.scrollHeight));
+    const ratio = Math.min(1, Math.max(0, scrollPos() / maxScroll));
+    bar.style.height = `${thumbSize}px`;
+    bar.style.transform = `translateY(${Math.round(ratio * (viewport - thumbSize))}px)`;
+  }
+
+  function update() {
+    if (!frame) frame = requestAnimationFrame(layout);
+  }
+
+  function show() {
+    if (!active() || !ensure()) return;
+    update();
+    track.classList.add("is-visible");
+    scheduleHide();
+  }
+
+  function scheduleHide() {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (hovering || nearEdge || drag || !track) return;
+      track.classList.remove("is-visible");
+    }, HIDE_DELAY);
+  }
+
+  function scrollToPos(top) {
+    window.scrollTo({ top, behavior: "instant" });
+  }
+
+  function onPointerDown(event) {
+    if (event.button !== 0 || maxScroll < 1) return;
+    event.preventDefault();
+    if (event.target === bar) {
+      drag = { id: event.pointerId, y: event.clientY, start: scrollPos() };
+      track.setPointerCapture(event.pointerId);
+      track.classList.add("is-dragging");
+      return;
+    }
+    // Strip above or below the thumb: one page that way.
+    const box = bar.getBoundingClientRect();
+    const page = window.innerHeight * 0.875;
+    window.scrollBy({ top: event.clientY < box.top ? -page : page });
+    show();
+  }
+
+  function onPointerMove(event) {
+    if (drag && event.pointerId === drag.id) {
+      const travel = window.innerHeight - thumbSize;
+      if (travel > 0) scrollToPos(drag.start + ((event.clientY - drag.y) * maxScroll) / travel);
+      return;
+    }
+    if (event.pointerType !== "mouse" && event.pointerType !== "pen") return;
+    const near = event.clientX >= window.innerWidth - EDGE_ZONE;
+    if (near === nearEdge) return;
+    nearEdge = near;
+    if (near) show();
+    else scheduleHide();
+  }
+
+  function endDrag(event) {
+    if (!drag || event.pointerId !== drag.id) return;
+    drag = null;
+    if (track) track.classList.remove("is-dragging");
+    scheduleHide();
+  }
+
+  document.addEventListener(
+    "scroll",
+    (event) => {
+      const t = event.target;
+      if (t === document || t === document.body || t === root) show();
+    },
+    { passive: true, capture: true }
+  );
+  document.addEventListener("pointermove", onPointerMove, { passive: true });
+  document.addEventListener("pointerup", endDrag);
+  document.addEventListener("pointercancel", endDrag);
+  document.documentElement.addEventListener("pointerleave", () => {
+    if (!nearEdge) return;
+    nearEdge = false;
+    scheduleHide();
+  });
+  window.addEventListener("resize", update, { passive: true });
+  window.addEventListener("pageshow", update);
+  window.addEventListener("spa:navigated", update);
+  if (desktop && typeof desktop.addEventListener === "function") {
+    desktop.addEventListener("change", update);
+  }
+  if (typeof ResizeObserver === "function" && document.body) {
+    new ResizeObserver(update).observe(document.body);
+  }
+  update();
+
+  return { update, show };
 })();
 
 // ================== PRODUCT PAGE (product.html) ==================
