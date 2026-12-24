@@ -707,7 +707,9 @@ function buildItemsRenderSignature(items = []) {
         : 0;
       const was = normalizeOriginalPrice(item?.original_price) ?? "";
       const lead = normalizeLeadTimeDays(item?.lead_time_days) ?? "";
-      return `${id}|${updated}|${image}|${title}|${price}|${active}|${was}|${lead}`;
+      // A category rename or relink must redraw the card.
+      const cats = `${toSafeString(item?.main_category_name)}:${toArray(item?.category_keys).join(",")}`;
+      return `${id}|${updated}|${image}|${title}|${price}|${active}|${was}|${lead}|${cats}`;
     })
     .join("||");
 }
@@ -1036,8 +1038,205 @@ function formatLeadTimeLabel(value) {
   return days === 1 ? "Needs 1 day's notice" : `Needs ${days} days' notice`;
 }
 
-function normalizeMenuItem(rawItem = {}, index = 0) {
+// ================== CATEGORIES (supabase-categories.sql) ==================
+// public.categories + product_categories: a product can be in many
+// categories, one of them its main (menu_items.main_category_id), shown on
+// the card and in the breadcrumb. Fetched once with their product ids
+// (categories?select=...,product_categories(menu_item_id)), cached in
+// localStorage, and refreshed with the menu (getMenuItems) and on a content
+// sync. A category's key is its folded slug, the ?category= value (the SQL
+// backfill made slugs from today's folded category text, so old links keep
+// working).
+// mode "table": categories come from the table. "legacy": the table is not
+// there (SQL not run yet): everything is derived from menu_items.category,
+// exactly as before. "unknown": not loaded yet (treated as legacy).
+// A change of the data fires "tb:categories" on window.
+window.TBCategories = (function createCategoryStore() {
+  // New key (nothing renamed): { data: rows | null, missing, timestamp }.
+  const CACHE_KEY = "toke_bakes_categories_cache_v1";
+  const QUERY =
+    "?select=id,name,slug,sort_order,description,product_categories(menu_item_id)&order=sort_order.asc,name.asc";
+  // A missing table is asked again after an hour, or on the next content
+  // version (the SQL run itself bumps it, and clear() drops the cache).
+  const MISSING_TTL_MS = 60 * 60 * 1000;
+  const COMBINING = /[\u0300-\u036f]/g;
+  const EMPTY = {
+    mode: "unknown",
+    list: [],
+    byId: new Map(),
+    byKey: new Map(),
+    byItem: new Map(),
+    signature: "",
+  };
+  let state = EMPTY;
+  let fetchedAt = 0;
+  let inFlight = null;
+
+  const endpoint = () =>
+    window.API_ENDPOINTS?.CATEGORIES || "/rest/v1/categories";
+
+  // Same folding as TBStorefront's fold(): lowercase, no accents, single spaces.
+  function fold(value) {
+    let text = toSafeString(value).toLowerCase();
+    try {
+      text = text.normalize("NFD").replace(COMBINING, "");
+    } catch {}
+    return text.replace(/\s+/g, " ").trim();
+  }
+
+  function build(rows, missing) {
+    if (missing) {
+      return { ...EMPTY, mode: "legacy", signature: "legacy" };
+    }
+    const list = [];
+    const byId = new Map();
+    const byKey = new Map();
+    toArray(rows).forEach((row) => {
+      const id = toSafeString(row?.id).trim();
+      const key = fold(row?.slug);
+      if (!id || !key || byId.has(id) || byKey.has(key)) return;
+      const category = {
+        id,
+        key,
+        name: toSafeString(row.name).trim().slice(0, 60) || formatCategoryLabel(key),
+        description: toSafeString(row.description).trim().slice(0, 300),
+        itemIds: toArray(row.product_categories)
+          .map((link) => toSafeString(link?.menu_item_id).trim())
+          .filter(Boolean),
+      };
+      list.push(category);
+      byId.set(id, category);
+      byKey.set(key, category);
+    });
+    const byItem = new Map();
+    list.forEach((category) => {
+      category.itemIds.forEach((itemId) => {
+        const cats = byItem.get(itemId);
+        if (cats) {
+          if (!cats.includes(category)) cats.push(category);
+        } else byItem.set(itemId, [category]);
+      });
+    });
+    const signature = JSON.stringify(
+      list.map((c) => [c.id, c.key, c.name, c.description, c.itemIds.join(",")]),
+    );
+    return { mode: "table", list, byId, byKey, byItem, signature };
+  }
+
+  function apply(next) {
+    const changed = next.signature !== state.signature;
+    state = next;
+    if (changed) {
+      setTimeout(() => {
+        try {
+          window.dispatchEvent(new CustomEvent("tb:categories"));
+        } catch {}
+      }, 0);
+    }
+  }
+
+  // Start from the cache, so the first render already has the right mode.
+  try {
+    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+    if (cached && typeof cached === "object") {
+      state = build(cached.data, cached.missing === true);
+      fetchedAt = Number(cached.timestamp) || 0;
+    }
+  } catch {}
+
+  function isFresh() {
+    if (state.mode === "unknown" || !fetchedAt) return false;
+    const ttl = state.mode === "legacy" ? MISSING_TTL_MS : CACHE_DURATION_GENERAL;
+    return Date.now() - fetchedAt < ttl;
+  }
+
+  // Resolves with the store either way; a network failure keeps what is
+  // there (or the legacy behaviour when nothing is).
+  async function load({ force = false } = {}) {
+    if (!force && isFresh()) return state;
+    if (inFlight) return inFlight;
+    inFlight = (async () => {
+      let rows = null;
+      let missing = false;
+      try {
+        rows = await loadFromSupabase(endpoint(), QUERY, { forceRefresh: force });
+      } catch (error) {
+        const message = toSafeString(error?.message);
+        if (/\(404\)|PGRST205|PGRST200|42P01/.test(message)) {
+          missing = true;
+        } else {
+          debugWarn("Categories fetch failed; keeping what we have:", message);
+          return state;
+        }
+      }
+      fetchedAt = Date.now();
+      try {
+        localStorage.setItem(
+          CACHE_KEY,
+          JSON.stringify({ data: missing ? null : rows, missing, timestamp: fetchedAt }),
+        );
+      } catch {}
+      apply(build(rows, missing));
+      return state;
+    })();
+    try {
+      return await inFlight;
+    } finally {
+      inFlight = null;
+    }
+  }
+
+  // Content sync ('menu' or 'all'): drop the caches and ask again, so pages
+  // without the menu (product, cart) also get renamed or relinked
+  // categories. What is showing stays until the answer is in.
+  function clear() {
+    fetchedAt = 0;
+    try {
+      localStorage.removeItem(CACHE_KEY);
+    } catch {}
+    const prefix = endpoint();
+    dataCache.forEach((_value, key) => {
+      if (key.startsWith(prefix)) dataCache.delete(key);
+    });
+    setTimeout(() => {
+      load().catch(() => {});
+    }, 0);
+  }
+
+  // A product's categories: keys (main first), names, the main's key/name.
+  function describe(item) {
+    if (state.mode === "table") {
+      const cats = state.byItem.get(toSafeString(item?.id)) || [];
+      const main =
+        state.byId.get(toSafeString(item?.main_category_id)) || cats[0] || null;
+      const ordered = main ? [main, ...cats.filter((c) => c !== main)] : cats;
+      return {
+        keys: ordered.map((c) => c.key),
+        names: ordered.map((c) => c.name),
+        mainKey: main ? main.key : "",
+        mainName: main ? main.name : "",
+      };
+    }
+    const key = fold(item?.category);
+    const name = formatCategoryLabel(item?.category);
+    return { keys: key ? [key] : [], names: name ? [name] : [], mainKey: key, mainName: name };
+  }
+
   return {
+    load,
+    clear,
+    describe,
+    fold,
+    mode: () => (state.mode === "table" ? "table" : "legacy"),
+    list: () => state.list,
+    findByKey: (key) => state.byKey.get(fold(key)) || null,
+    findById: (id) => state.byId.get(toSafeString(id)) || null,
+    version: () => state.signature,
+  };
+})();
+
+function normalizeMenuItem(rawItem = {}, index = 0) {
+  const item = {
     id: rawItem.id ?? `menu-${index}`,
     title: toSafeString(rawItem.title || rawItem.name, "Menu Item"),
     description: toSafeString(
@@ -1066,6 +1265,8 @@ function normalizeMenuItem(rawItem = {}, index = 0) {
     display_order: parseNumber(rawItem.display_order, index),
     created_at: rawItem.created_at || rawItem.createdAt || null,
     category: toSafeString(rawItem.category || "pastries", "pastries"),
+    // supabase-categories.sql (absent before it has run).
+    main_category_id: rawItem.main_category_id ?? null,
     tags: Array.isArray(rawItem.tags)
       ? rawItem.tags
       : toSafeString(rawItem.tags)
@@ -1079,6 +1280,18 @@ function normalizeMenuItem(rawItem = {}, index = 0) {
         ? null
         : parseNumber(rawItem.calories, null),
   };
+  // Derived from the categories (TBCategories), never stored: every surface
+  // reads these. Legacy mode: the folded category text, as before.
+  const categories = window.TBCategories
+    ? window.TBCategories.describe(item)
+    : null;
+  item.category_keys = categories ? categories.keys : [];
+  item.category_names = categories ? categories.names : [];
+  item.main_category_key = categories ? categories.mainKey : "";
+  item.main_category_name = categories
+    ? categories.mainName
+    : formatCategoryLabel(item.category);
+  return item;
 }
 
 function normalizeMenuItems(items) {
@@ -1470,11 +1683,14 @@ async function getMenuItems(forceRefresh = false) {
   }
 
   try {
-    const freshItems = normalizeMenuItems(
-      await loadFromSupabase(API_ENDPOINTS.MENU, buildMenuQuery(), {
+    // Categories with the menu, so the items are described with them.
+    const [rows] = await Promise.all([
+      loadFromSupabase(API_ENDPOINTS.MENU, buildMenuQuery(), {
         forceRefresh,
       }),
-    );
+      window.TBCategories.load({ force: forceRefresh }),
+    ]);
+    const freshItems = normalizeMenuItems(rows);
 
     cachedMenuItems = freshItems;
     cacheTimestamp = now;
@@ -1655,6 +1871,36 @@ function flashBarLagosDateKey(ms) {
   return new Date(ms + LAGOS_UTC_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+// site_settings.nav_menu (admin Menu tab, supabase-categories.sql): the
+// header / phone menu as one ordered list. Items: { type: "deals" },
+// { type: "category", id }, { type: "link", label, href }, each with
+// visible. Links stay on this site (same rule as the admin). null = the
+// automatic menu (Deals + categories), as before.
+const NAV_MENU_LINK_PATTERN =
+  /^(\/(?!\/)[^\s]*|[A-Za-z0-9_-]+\.html([?#][^\s]*)?)$/;
+
+function normalizeNavMenu(raw) {
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.items)) return null;
+  const items = [];
+  raw.items.slice(0, 50).forEach((item) => {
+    if (!item || typeof item !== "object") return;
+    const visible = item.visible !== false;
+    if (item.type === "deals") {
+      items.push({ type: "deals", visible });
+    } else if (item.type === "category") {
+      const id = toSafeString(item.id).trim();
+      if (id) items.push({ type: "category", id, visible });
+    } else if (item.type === "link") {
+      const label = toSafeString(item.label).trim().slice(0, 40);
+      const href = toSafeString(item.href).trim();
+      if (label && href.length <= 300 && NAV_MENU_LINK_PATTERN.test(href)) {
+        items.push({ type: "link", label, href, visible });
+      }
+    }
+  });
+  return { items };
+}
+
 function normalizeSiteSettings(raw) {
   if (!raw || typeof raw !== "object") return null;
   const text = toSafeString(raw.flash_bar_text).trim().slice(0, 160);
@@ -1673,6 +1919,7 @@ function normalizeSiteSettings(raw) {
     flashBarEndDateKey: flashBarLagosDateKey(endsAtMs),
     dealsRowEnabled: raw.deals_row_enabled === true,
     homeSections: normalizeHomeSections(raw.home_sections),
+    navMenu: normalizeNavMenu(raw.nav_menu),
     factDelivery: toSafeString(raw.fact_delivery).trim().slice(0, 80),
     factNotice: toSafeString(raw.fact_notice).trim().slice(0, 80),
     factHowToOrder: toSafeString(raw.fact_how_to_order).trim().slice(0, 80),
@@ -1893,6 +2140,7 @@ function renderFlashBar(settings) {
 function renderSiteSettingsSurfaces(settings) {
   renderFlashBar(settings);
   window.TBHomeLayout.set(settings ? settings.homeSections : null);
+  window.TBHeaderNav?.setNavMenu(settings ? settings.navMenu : null);
 }
 
 async function refreshSiteSettings(forceRefresh = false) {
@@ -2335,6 +2583,7 @@ function clearContentCaches() {
     localStorage.removeItem("hero_carousel_data");
     localStorage.removeItem(SITE_SETTINGS_CACHE_KEY);
   } catch (e) {}
+  window.TBCategories?.clear();
 }
 
 function clearContentCachesForChange(changeType = "all") {
@@ -2382,6 +2631,7 @@ function clearContentCachesForChange(changeType = "all") {
     if (type === "menu") {
       localStorage.removeItem(MENU_CACHE_KEY);
       localStorage.removeItem(MENU_OPTIONS_CACHE_KEY);
+      window.TBCategories?.clear();
     }
     if (type === "featured" && window.API_ENDPOINTS?.FEATURED) {
       localStorage.removeItem(`${window.API_ENDPOINTS.FEATURED}_data`);
@@ -2528,7 +2778,12 @@ function renderProductCard(
   const discount = getComputedDiscount(item?.original_price, item?.price);
   const titleText = toSafeString(item?.title, "Product");
   const descriptionText = toSafeString(item?.description, "");
-  const categoryText = formatCategoryLabel(item?.category);
+  // The main category's name (TBCategories); none for a product with no
+  // category. Legacy mode: the label of the category text, as before.
+  const categoryText =
+    item?.main_category_name !== undefined
+      ? toSafeString(item.main_category_name)
+      : formatCategoryLabel(item?.category);
   const priceValue = Math.max(0, toMoney(item?.price, 0));
   const itemId = normalizeItemId(item?.id);
   const width = Number(item?.width) > 0 ? Number(item.width) : 800;
@@ -3111,8 +3366,8 @@ window.TBStorefront = (function createStorefront() {
   const state = {
     container: null,
     signature: "",
-    entries: [], // { item, order, title, categoryKey, tags, description }
-    categories: [], // { key, label, count }
+    entries: [], // { item, order, title, categoryKey, categoryKeys, categoryTerms, tags, description }
+    categories: [], // { key, label, count, id?, description? }, with products
     category: ALL,
     query: "",
     visibleCount: PAGE_SIZE,
@@ -3176,21 +3431,57 @@ window.TBStorefront = (function createStorefront() {
     return formatCategoryLabel(raw);
   }
 
+  // A product's categories (TBCategories, via normalizeMenuItem): keys
+  // (main first) for pages and rows, folded names + keys for search.
+  // Legacy mode: the folded category text, as before.
+  function entryCategoryKeys(item) {
+    if (Array.isArray(item.category_keys)) return item.category_keys;
+    const key = fold(item.category);
+    return key ? [key] : [];
+  }
+
   function buildEntries(items) {
-    return items.map((item, order) => ({
+    return items.map((item, order) => {
+      const categoryKeys = entryCategoryKeys(item);
+      const terms = new Set(categoryKeys);
+      toArray(item.category_names).forEach((name) => {
+        const folded = fold(name);
+        if (folded) terms.add(folded);
+      });
+      return {
       item,
       order,
       title: fold(item.title),
-      categoryKey: fold(item.category),
+      categoryKey: categoryKeys[0] || "",
+      categoryKeys,
+      categoryTerms: Array.from(terms),
       tags: Array.isArray(item.tags)
         ? item.tags.map(fold).filter(Boolean)
         : [],
       description: foldWithMap(item.description),
-    }));
+      };
+    });
   }
 
   // Chip list comes from the data: the owner adds categories in the admin panel.
+  // Categories table: its order, only categories with products here.
   function buildCategories(entries) {
+    if (window.TBCategories.mode() === "table") {
+      const counts = new Map();
+      entries.forEach(({ categoryKeys }) => {
+        categoryKeys.forEach((key) => counts.set(key, (counts.get(key) || 0) + 1));
+      });
+      return window.TBCategories
+        .list()
+        .filter((category) => counts.get(category.key))
+        .map((category) => ({
+          key: category.key,
+          label: category.name,
+          count: counts.get(category.key),
+          id: category.id,
+          description: category.description,
+        }));
+    }
     const byKey = new Map();
     entries.forEach(({ item, categoryKey }) => {
       if (!categoryKey) return;
@@ -3253,7 +3544,7 @@ window.TBStorefront = (function createStorefront() {
         continue;
       }
       if (
-        matchField(entry.categoryKey, token) ||
+        entry.categoryTerms.some((term) => matchField(term, token)) ||
         entry.tags.some((tag) => matchField(tag, token))
       ) {
         score += 3;
@@ -3292,7 +3583,44 @@ window.TBStorefront = (function createStorefront() {
   function getPool() {
     if (isDealsView()) return state.entries.filter(isDealEntry);
     return state.entries.filter(
-      (entry) => state.category === ALL || entry.categoryKey === state.category,
+      (entry) =>
+        state.category === ALL || entry.categoryKeys.includes(state.category),
+    );
+  }
+
+  // Any category, products or not: the table's (with its name and
+  // description), or in legacy mode the shop's. null = unknown.
+  function lookupCategory(key) {
+    if (!key || key === ALL) return null;
+    if (window.TBCategories.mode() === "table") {
+      const category = window.TBCategories.findByKey(key);
+      return category
+        ? {
+            key: category.key,
+            label: category.name,
+            id: category.id,
+            description: category.description,
+          }
+        : null;
+    }
+    return state.categories.find((category) => category.key === key) || null;
+  }
+
+  // The category to show for a URL / link value. Legacy mode: an unknown
+  // one falls back to all products, as before. Categories table: kept, so
+  // an unknown slug shows "category not found".
+  function resolveCategoryKey(key) {
+    if (!key || key === ALL) return ALL;
+    if (window.TBCategories.mode() === "table") return key;
+    return state.categories.some((category) => category.key === key) ? key : ALL;
+  }
+
+  function isUnknownCategory() {
+    return (
+      window.TBCategories.mode() === "table" &&
+      state.category !== ALL &&
+      !isDealsView() &&
+      !lookupCategory(state.category)
     );
   }
 
@@ -3485,7 +3813,33 @@ window.TBStorefront = (function createStorefront() {
     syncChipEdges(section.querySelector("[data-storefront-chips]"));
     // The section heading follows the view.
     const heading = section.querySelector("#catalogue-heading");
-    if (heading) heading.textContent = getListHeading();
+    if (heading) {
+      heading.textContent = getListHeading();
+      syncCategoryDescription(heading);
+    }
+  }
+
+  // A category page shows its description (admin Categories tab) under
+  // the heading.
+  function syncCategoryDescription(heading) {
+    const category =
+      getShopView() === "list" && !isDealsView() && !state.query.trim()
+        ? lookupCategory(state.category)
+        : null;
+    const text = category ? toSafeString(category.description) : "";
+    let note = heading.parentNode?.querySelector("[data-category-description]");
+    if (!text) {
+      if (note) note.hidden = true;
+      return;
+    }
+    if (!note) {
+      note = document.createElement("p");
+      note.className = "storefront-category-description";
+      note.setAttribute("data-category-description", "");
+      heading.insertAdjacentElement("afterend", note);
+    }
+    note.textContent = text;
+    note.hidden = false;
   }
 
   // ---------- Views: home rows or the list ----------
@@ -3498,8 +3852,9 @@ window.TBStorefront = (function createStorefront() {
   function getListHeading() {
     if (isDealsView()) return "Deals";
     if (state.category !== ALL) {
-      const category = state.categories.find(({ key }) => key === state.category);
+      const category = lookupCategory(state.category);
       if (category) return category.label;
+      if (isUnknownCategory()) return "Category not found";
     }
     // The results page (?q=): "Results for 'brownie'".
     if (state.query.trim()) return `Results for '${state.query.trim()}'`;
@@ -3547,13 +3902,15 @@ window.TBStorefront = (function createStorefront() {
         entriesFor: (limit) => getMostLovedEntries(limit),
       });
     }
-    state.categories.forEach(({ key, label }) => {
+    // Categories table: rows keyed by id (renames and new link names keep
+    // the saved layout); legacy: by folded name, as before.
+    state.categories.forEach(({ key, label, id }) => {
       defaults.push({
-        key: `category:${key}`,
+        key: id ? `category:${id}` : `category:${key}`,
         title: label,
         entriesFor: (limit) =>
           state.entries
-            .filter((entry) => entry.categoryKey === key)
+            .filter((entry) => entry.categoryKeys.includes(key))
             .slice(0, limit),
         seeAll: { href: `index.html?category=${encodeURIComponent(key)}`, label },
       });
@@ -3646,9 +4003,15 @@ window.TBStorefront = (function createStorefront() {
     const rows = [];
     const placed = new Set();
     layout.sections.forEach((saved) => {
-      const spec = byKey.get(saved.key);
-      if (!spec || placed.has(saved.key)) return;
-      placed.add(saved.key);
+      let key = saved.key;
+      // A layout saved before the categories table: "category:<slug>".
+      if (!byKey.has(key) && key.startsWith("category:")) {
+        const category = window.TBCategories.findByKey(key.slice(9));
+        if (category) key = `category:${category.id}`;
+      }
+      const spec = byKey.get(key);
+      if (!spec || placed.has(key)) return;
+      placed.add(key);
       if (saved.visible) rows.push(toRow(spec, saved));
     });
     defaults.forEach((spec) => {
@@ -3689,6 +4052,45 @@ window.TBStorefront = (function createStorefront() {
     if (!hasData()) return;
     if (getShopView() !== "home" && state.query.trim()) render();
   });
+
+  // ---------- Category not found (categories table only) ----------
+  // ?category=<slug> that no category has (renamed link, deleted, typo):
+  // a message and links to the menu's categories (all of them when the
+  // menu has none), then "Browse all products".
+  function buildCategoryNotFound() {
+    const box = document.createElement("div");
+    box.className = "empty-state storefront-empty storefront-not-found";
+    const message = document.createElement("p");
+    message.className = "storefront-empty-message";
+    message.textContent = "We couldn't find that category.";
+    const hint = document.createElement("p");
+    hint.className = "storefront-empty-hint";
+    hint.textContent = "It may have moved or been renamed. Try one of these:";
+    box.append(tbIcon("search"), message, hint);
+    const links = document.createElement("div");
+    links.className = "storefront-chips storefront-browse";
+    const menuLinks = window.TBHeaderNav?.categoryLinks?.() || [];
+    const targets = menuLinks.length
+      ? menuLinks
+      : state.categories.map(({ key, label }) => ({
+          label,
+          href: `index.html?category=${encodeURIComponent(key)}`,
+        }));
+    targets.forEach(({ label, href }) => {
+      const a = document.createElement("a");
+      a.className = "storefront-chip";
+      a.href = href;
+      a.textContent = label;
+      links.appendChild(a);
+    });
+    const all = document.createElement("a");
+    all.className = "storefront-chip";
+    all.href = "index.html?view=all";
+    all.textContent = "Browse all products";
+    links.appendChild(all);
+    box.appendChild(links);
+    return box;
+  }
 
   // ---------- No results ----------
   // Message, then categories to browse, then a few products to fall back on,
@@ -3869,7 +4271,7 @@ window.TBStorefront = (function createStorefront() {
     const category =
       state.category === ALL || isDealsView()
         ? null
-        : state.categories.find(({ key }) => key === state.category) || null;
+        : lookupCategory(state.category);
     const deals = isDealsView();
     // Category and deals pages are picked from the header links, and a plain
     // search names its query in the heading, so pills only appear for a
@@ -3997,6 +4399,14 @@ window.TBStorefront = (function createStorefront() {
     window.TBHeaderNav?.syncActive();
     if (view === "home") {
       renderHome();
+      return;
+    }
+    if (isUnknownCategory()) {
+      reconcileCards(container, [], { before: [buildCategoryNotFound()] });
+      updateFooter(0);
+      const status = getSection()?.querySelector("[data-storefront-status]");
+      if (status) status.textContent = "";
+      renderActiveFilters();
       return;
     }
     const filtered = getFiltered();
@@ -4288,9 +4698,10 @@ window.TBStorefront = (function createStorefront() {
     state.entries = buildEntries(items);
     state.categories = buildCategories(state.entries);
     // The chosen category may not exist (old link, or the owner removed it).
+    // Categories table: kept (empty category page, or "not found").
     if (
       state.category !== ALL &&
-      !state.categories.some(({ key }) => key === state.category)
+      resolveCategoryKey(state.category) === ALL
     ) {
       state.category = ALL;
       writeUrl("replace");
@@ -4447,7 +4858,7 @@ window.TBStorefront = (function createStorefront() {
       flushNoResultsLog();
       resetFilters();
       state.scrolledForQuery = false;
-      state.category = state.categories.some((c) => c.key === key) ? key : ALL;
+      state.category = resolveCategoryKey(key);
       clearHeaderInput();
       syncChipPressedState();
       render();
@@ -4532,9 +4943,7 @@ window.TBStorefront = (function createStorefront() {
     flushNoResultsLog();
     rememberPageScroll();
     state.view = view;
-    state.category = state.categories.some(({ key }) => key === category)
-      ? category
-      : ALL;
+    state.category = resolveCategoryKey(category);
     state.query = query;
     state.visibleCount = PAGE_SIZE;
     state.scrolledForQuery = Boolean(query.trim());
@@ -4608,11 +5017,7 @@ window.TBStorefront = (function createStorefront() {
     const viewBefore = getShopView();
     state.query = fromUrl.query;
     state.view = fromUrl.view;
-    state.category = state.categories.some(
-      ({ key }) => key === fromUrl.category,
-    )
-      ? fromUrl.category
-      : ALL;
+    state.category = resolveCategoryKey(fromUrl.category);
     state.visibleCount = PAGE_SIZE;
     state.scrolledForQuery = Boolean(state.query.trim());
     const input = getHeaderInput();
@@ -4641,12 +5046,14 @@ window.TBStorefront = (function createStorefront() {
   // the results page, over the menu already loaded (no request). Entries are
   // rebuilt only when the menu array changes (content sync swaps it).
   let suggestSource = null;
+  let suggestVersion = "";
   let suggestEntries = [];
   let suggestCategories = [];
   function searchItems(items, query, limit) {
     const list = toArray(items);
-    if (list !== suggestSource) {
+    if (list !== suggestSource || suggestVersion !== window.TBCategories.version()) {
       suggestSource = list;
+      suggestVersion = window.TBCategories.version();
       suggestEntries = buildEntries(list.filter(isMenuItemAvailable));
       suggestCategories = buildCategories(suggestEntries);
     }
@@ -4671,6 +5078,19 @@ window.TBStorefront = (function createStorefront() {
       allCategories: suggestCategories,
     };
   }
+
+  // Categories arrived or changed (rename, relink) while the shop is open:
+  // describe the menu again and redraw (renderMenuItems skips identical data).
+  window.addEventListener("tb:categories", () => {
+    if (Array.isArray(cachedMenuItems) && cachedMenuItems.length) {
+      cachedMenuItems = normalizeMenuItems(cachedMenuItems);
+    }
+    const container = state.container;
+    if (container && container.isConnected && Array.isArray(cachedMenuItems)) {
+      const available = cachedMenuItems.filter(isMenuItemAvailable);
+      if (available.length) renderMenuItems(container, available);
+    }
+  });
 
   return {
     setItems,
@@ -4706,14 +5126,58 @@ window.TBHeaderNav = (function createHeaderNav() {
   let naturalWidth = 0; // last measured width of the links on one line
   let brandWidth = 0; // last measured logo width (0 while the slim bar hides it)
   let menuReturnFocus = null;
+  // site_settings.nav_menu (normalizeNavMenu), set by the site settings
+  // loader; the cached copy until then.
+  let navMenu = (() => {
+    try {
+      return readSiteSettingsCache()?.settings?.navMenu || null;
+    } catch {
+      return null;
+    }
+  })();
 
   const foldKey = (value) =>
     window.TBStorefront?.foldKey
       ? window.TBStorefront.foldKey(value)
       : toSafeString(value).trim().toLowerCase();
 
+  // The saved menu (admin Menu tab), in its order, visible items only. A
+  // category with no available products and Deals with nothing on sale are
+  // left out until they have something to show. Only with the categories
+  // table: the items name categories by id.
+  function getSavedMenuLinks(list) {
+    const links = [];
+    const hasDeal = list.some((item) =>
+      getComputedDiscount(item.original_price, item.price),
+    );
+    navMenu.items.forEach((entry) => {
+      if (!entry.visible) return;
+      if (entry.type === "deals") {
+        if (hasDeal) {
+          links.push({ key: "view:specials", label: "Deals", href: "index.html?view=specials" });
+        }
+      } else if (entry.type === "category") {
+        const category = window.TBCategories.findById(entry.id);
+        if (!category) return;
+        if (!list.some((item) => toArray(item.category_keys).includes(category.key))) return;
+        links.push({
+          key: `category:${category.key}`,
+          label: category.name,
+          href: `index.html?category=${encodeURIComponent(category.key)}`,
+        });
+      } else if (entry.type === "link") {
+        links.push({ key: `link:${entry.href}`, label: entry.label, href: entry.href });
+      }
+    });
+    return links;
+  }
+
   function getLinks(items) {
     const list = toArray(items).filter(isMenuItemAvailable);
+    if (navMenu && window.TBCategories.mode() === "table") {
+      // Links still show before the menu loads; categories need products.
+      return getSavedMenuLinks(list);
+    }
     if (list.length === 0) return [];
     const links = [];
     if (list.some((item) => getComputedDiscount(item.original_price, item.price))) {
@@ -4747,12 +5211,28 @@ window.TBHeaderNav = (function createHeaderNav() {
     return category ? `category:${category}` : "";
   }
 
+  // A menu link (type "link") is current when it points at this page.
+  function isCurrentLink(navKey) {
+    try {
+      const url = new URL(navKey.slice(5), window.location.href);
+      return (
+        url.pathname === window.location.pathname &&
+        url.search === window.location.search
+      );
+    } catch {
+      return false;
+    }
+  }
+
   function syncActive() {
     const key = currentKey();
     document
       .querySelectorAll("#site-header [data-nav-key]")
       .forEach((link) => {
-        const active = link.dataset.navKey === key;
+        const navKey = link.dataset.navKey;
+        const active = navKey.startsWith("link:")
+          ? isCurrentLink(navKey)
+          : navKey === key;
         link.classList.toggle("is-active", active);
         if (active) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
@@ -4992,10 +5472,27 @@ window.TBHeaderNav = (function createHeaderNav() {
     refresh();
   });
   window.addEventListener("popstate", () => setTimeout(syncActive, 0));
+  // Categories renamed / relinked / first loaded: redraw the links.
+  window.addEventListener("tb:categories", () => refresh());
+
+  function setNavMenu(next) {
+    const before = JSON.stringify(navMenu);
+    navMenu = next || null;
+    if (JSON.stringify(navMenu) !== before) refresh();
+  }
+
+  // The category links the header shows now (the "category not found" page).
+  function categoryLinks() {
+    return getLinks(readMenuItemsSnapshot())
+      .filter((link) => link.key.startsWith("category:"))
+      .map(({ label, href }) => ({ label, href }));
+  }
 
   refresh();
+  // Pages that never load the menu still need the categories (header).
+  window.TBCategories.load().catch(() => {});
 
-  return { refresh, syncActive, measure, close: closeMenu };
+  return { refresh, syncActive, measure, close: closeMenu, setNavMenu, categoryLinks };
 })();
 
 // ================== HEADER SEARCH SUGGESTIONS (search redesign) ==================
@@ -6196,13 +6693,16 @@ window.TBProductPage = (function createProductPage() {
       .map((other) => ({
         item: other,
         id: normalizeItemId(other.id),
-        category: matchKey(other.category),
+        category: toSafeString(other.main_category_key),
+        keys: toArray(other.category_keys),
         words: titleWords(other.title),
         rank: hashText(seed + normalizeItemId(other.id)),
       }))
       .sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
 
-    const categoryKey = matchKey(item.category);
+    const categoryKey = toSafeString(item.main_category_key);
+    const ownKeys = toArray(item.category_keys);
+    const sharesAny = (entry) => entry.keys.some((key) => ownKeys.includes(key));
     const ownWords = titleWords(item.title);
     const picked = [];
     const isPicked = (entry) => picked.includes(entry);
@@ -6216,9 +6716,14 @@ window.TBProductPage = (function createProductPage() {
       !isNearCopy(entry.words, ownWords) &&
       !picked.some((other) => isNearCopy(entry.words, other.words));
 
-    // 1-2: same category, near-copies only if nothing else is left.
-    const sameCategory = candidates.filter(
-      (entry) => categoryKey && entry.category === categoryKey,
+    // 1-2: same category: products in this one's main category first,
+    // then ones sharing any of its categories; near-copies only if nothing
+    // else is left.
+    const inMain = candidates.filter(
+      (entry) => categoryKey && entry.keys.includes(categoryKey),
+    );
+    const sameCategory = inMain.concat(
+      candidates.filter((entry) => !inMain.includes(entry) && sharesAny(entry)),
     );
     for (let slot = 0; slot < 2; slot += 1) {
       pick(
@@ -6240,9 +6745,10 @@ window.TBProductPage = (function createProductPage() {
       pick(candidates.find((entry) => !isPicked(entry) && featuredIds.has(entry.id)));
     }
 
-    // 4: another category, preferably one not already in the row.
+    // 4: another category (sharing none), preferably one not already in
+    // the row.
     const otherCategory = candidates.filter(
-      (entry) => !isPicked(entry) && entry.category !== categoryKey,
+      (entry) => !isPicked(entry) && !sharesAny(entry) && entry.category !== categoryKey,
     );
     pick(
       otherCategory.find(
@@ -6518,12 +7024,9 @@ window.TBProductPage = (function createProductPage() {
     root.replaceChildren();
 
     const itemId = normalizeItemId(item.id);
-    const categoryLabel = item.category
-      ? window.TBStorefront?.labelForCategory?.(item.category) || item.category
-      : "";
-    const categoryKey = item.category
-      ? window.TBStorefront?.foldKey?.(item.category) || ""
-      : "";
+    // The main category (TBCategories); none: Shop > product.
+    const categoryLabel = toSafeString(item.main_category_name);
+    const categoryKey = toSafeString(item.main_category_key);
     const trail = [{ label: "Shop", href: "index.html" }];
     if (categoryLabel) {
       trail.push({
@@ -6626,11 +7129,14 @@ window.TBProductPage = (function createProductPage() {
     }, SECTION_LOAD_FAILSAFE_MS);
 
     try {
-      const [item, groups] = await Promise.all([
+      const [fetched, groups] = await Promise.all([
         fetchMenuItemForPage(id, forceReload),
         loadMenuGroups(id, forceReload, forceReload && silent),
+        window.TBCategories.load({ force: forceReload }),
       ]);
       if (!isCurrent()) return;
+      // Described again now that the categories are surely in.
+      const item = fetched ? normalizeMenuItems([fetched])[0] : null;
       if (!item) {
         renderUnavailable(root, token, id);
         return;
@@ -6649,6 +7155,12 @@ window.TBProductPage = (function createProductPage() {
       clearTimeout(failsafe);
     }
   }
+
+  // Categories renamed / relinked: redraw the breadcrumb and the related row
+  // from the cached copy (renderMenuProduct skips an identical item).
+  window.addEventListener("tb:categories", () => {
+    if (getRoot() && renderedSignature) load(false, true).catch(() => {});
+  });
 
   // Live updates (update-sync): re-check the item, re-render only if changed.
   function refresh(kind) {

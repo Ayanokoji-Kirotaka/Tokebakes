@@ -3093,6 +3093,31 @@ html[data-page-header="hero"] .storefront-catalogue {
   z-index: 1;
 }
 
+/* Categories (supabase-categories.sql): a category page's description
+   under its heading, and the "category not found" links (anchors styled
+   as chips). Tokens only. */
+.storefront-category-description {
+  max-width: 60ch;
+  margin: 0.25rem auto 0;
+  text-align: center;
+  color: var(--text-light);
+  overflow-wrap: anywhere;
+}
+
+.storefront-not-found .storefront-browse {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+a.storefront-chip {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .storefront-custom-order {
   grid-column: 1 / -1;
   display: flex;

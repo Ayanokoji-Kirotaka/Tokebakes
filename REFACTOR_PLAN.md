@@ -62,6 +62,7 @@ than pages.
 | P-2 | Polish 2 (owner-approved small fixes): "Most loved" drawn once (no jump from the fallback order to the ranking), row scrollbars hidden at every width (SW v72) | Built, **committed locally (8299c25), awaiting owner review/push**. No SQL. See "P-2 Polish 2" below |
 | P-3 | Visible polish after C-1 (owner, 2026-12-23): 32px logo-to-links gap, translucent dark category pill, auto-hiding desktop scrollbar (green scrollbar-track strip removed), Font Awesome cart-plus on the card add button (SW v73, the one bump for C-1 + P-3) | **Committed locally**, awaiting owner review/push. No SQL. See "P-3 Visible polish" below |
 | C-1 | Cleanup + performance: dead CSS/JS/tokens out, duplicate theme and option requests merged, admin theme previews lazy, smaller SW precache, font preconnects. No visible or behavioural change | **Committed locally** (e67c749..7599d90, five commits), verified against P-2 with the local harness, awaiting owner review/push. No SQL. SW bump shared with P-3. See "C-1 Cleanup + performance" below |
+| CAT-1 | Categories as records (many per product, one main) + header menu editor: SQL, admin Categories and Menu tabs, multi-category product form, storefront header/menu/rows/pages/cards/breadcrumbs/search/related read the records | Built, **committed locally (16d8c02 SQL, 3ba24b6 admin, storefront after it), not pushed**. Owner runs `supabase/supabase-categories.sql` **after the push is live**. See "CAT-1" below |
 | R-1 | Announcement bar fix, admin "Home page" tab, warmer cart page, PWA/service worker retired, one scroll handler, global refresh fixes, PageSpeed follow-ups (fonts link, hero preload, card thumbnails, accessibility) | Built, **committed locally (544b912..HEAD), not pushed**. Owner runs two additive SQL files. See "R-1" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
@@ -161,6 +162,52 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### CAT-1 Categories as records + menu editor (2026-12-24)
+Three commits (SQL, admin, storefront), not pushed. No storage key renamed
+or removed (one new key, `toke_bakes_categories_cache_v1`), cart entry
+shape, `configuration_key` and the content_version sync unchanged, no
+existing policy or `is_admin()` touched. Verified in the local harness
+(stateful mock Supabase with "SQL run" and "SQL not run" modes, headless
+Chromium, 360-1920px, two themes) and the SQL in PGlite (run twice).
+- **SQL the owner runs: `supabase/supabase-categories.sql`, AFTER the
+  push is live** (whole file, Supabase SQL editor; additive, re-runnable).
+  The new code works without it. Run before the push, the old deployed
+  code would lose the saved home-row layout (keys become ids) and its
+  product form would not keep the links.
+- **Data.** `categories` (name, unique lowercase slug, sort_order,
+  optional description), `product_categories` (many per product,
+  cascade), `menu_items.main_category_id` (ON DELETE SET NULL; the old
+  `category` text stays, filled with the main name on save),
+  `site_settings.nav_menu` (`{"v":1,"items":[{type: deals | category (id)
+  | link (label, internal href), visible}]}`). RLS: public read, writes
+  `is_admin()`. Statement triggers on both tables call
+  `touch_update_signal('menu')`, so open pages redraw.
+- **Backfill.** One category per distinct folded text value; slug = the
+  old folded key, so `?category=cakes` keeps working. Products with
+  NULL/empty/blank text are skipped (no category, no link, no main); the
+  admin lists them under "Products without a category", and the
+  storefront still shows them in Browse all and search. Saved home keys
+  `category:<slug>` become `category:<id>`; nav_menu is seeded (Deals +
+  categories with available products) only if empty.
+- **Admin.** Categories tab (create with generated link name, rename keeps
+  the link, "Change link..." warns, reorder, add/remove products with
+  main reassignment and "only category" refusal, delete asks where
+  products go and cleans nav_menu + home rows). Menu tab (Deals,
+  category, internal link; show/hide, reorder, remove, preview; new
+  categories are never added on their own). Product form: tick
+  categories + required main. Home page tab keyed by id.
+- **Storefront.** `window.TBCategories` store (cached, `tb:categories`
+  event); normalized items carry `category_keys`, `main_category_key`,
+  `main_category_name`. Header/phone menu follow nav_menu (hidden,
+  empty categories, Deals with nothing on sale and unknown ids skipped);
+  rows per category; `?category=` lists every linked product, shows the
+  description, and an unknown slug gets a "Category not found" box with
+  the menu's categories; cards and breadcrumbs use the main category;
+  search matches any category name; "You might also like" prefers the
+  main category, then any shared one.
+- **SQL not run** (categories 404): everything as before; the only extra
+  request is one `GET /rest/v1/categories` (404), cached for an hour.
 
 ### R-1 Announcement, Home page tab, cart, PWA out, header, refresh, PageSpeed (2026-12-24)
 One commit per part from 544b912, not pushed. No storage key renamed
