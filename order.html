@@ -90,9 +90,11 @@
         height: 100px;
       }
     </style>
-    <!-- Google Fonts: both connections early, then the font CSS as its own
-         link (R-1; it used to be an @import inside style.css). -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <!-- Google Fonts: the font CSS as its own link (R-1; it used to be an
+         @import inside style.css). Only fonts.gstatic.com is preconnected:
+         the stylesheet link opens fonts.googleapis.com at once anyway, and
+         Lighthouse counts every preconnect twice and warns above 4, so the
+         page keeps two (this one and Supabase). -->
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..800&amp;family=Manrope:wght@400;500;600;700&amp;display=swap" />
     <link rel="stylesheet" href="styles/style.css" id="base-stylesheet" />
