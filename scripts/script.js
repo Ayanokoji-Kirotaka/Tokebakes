@@ -1071,6 +1071,10 @@ window.TBCategories = (function createCategoryStore() {
   let state = EMPTY;
   let fetchedAt = 0;
   let inFlight = null;
+  // True once there is an answer to go by: the cache, or a finished first
+  // load (even a failed one, which means "legacy" from then on). The header
+  // waits for it on a first visit, so it never draws links that change.
+  let settled = false;
 
   const endpoint = () =>
     window.API_ENDPOINTS?.CATEGORIES || "/rest/v1/categories";
@@ -1141,6 +1145,7 @@ window.TBCategories = (function createCategoryStore() {
     if (cached && typeof cached === "object") {
       state = build(cached.data, cached.missing === true);
       fetchedAt = Number(cached.timestamp) || 0;
+      settled = true;
     }
   } catch {}
 
@@ -1183,6 +1188,15 @@ window.TBCategories = (function createCategoryStore() {
       return await inFlight;
     } finally {
       inFlight = null;
+      if (!settled) {
+        settled = true;
+        // A failed first load changes no data: tell the waiting header.
+        setTimeout(() => {
+          try {
+            window.dispatchEvent(new CustomEvent("tb:categories"));
+          } catch {}
+        }, 0);
+      }
     }
   }
 
@@ -1228,6 +1242,7 @@ window.TBCategories = (function createCategoryStore() {
     describe,
     fold,
     mode: () => (state.mode === "table" ? "table" : "legacy"),
+    settled: () => settled,
     list: () => state.list,
     findByKey: (key) => state.byKey.get(fold(key)) || null,
     findById: (id) => state.byId.get(toSafeString(id)) || null,
@@ -2158,6 +2173,7 @@ async function refreshSiteSettings(forceRefresh = false) {
   } else {
     // A failure keeps the current (or default) layout; don't hold rows back.
     window.TBHomeLayout.settle();
+    window.TBHeaderNav?.settleNavMenu();
   }
   if (forceRefresh && result.error) {
     // Only a content sync forces: tell it to retry.
@@ -3814,9 +3830,27 @@ window.TBStorefront = (function createStorefront() {
     // The section heading follows the view.
     const heading = section.querySelector("#catalogue-heading");
     if (heading) {
+      // Replaces index.html's placeholder bar too (presetCatalogueHeading).
       heading.textContent = getListHeading();
+      heading.removeAttribute("aria-busy");
+      document.documentElement.removeAttribute("data-heading-pending");
       syncCategoryDescription(heading);
     }
+  }
+
+  // The menu could not be loaded: a placeholder bar left by index.html's
+  // inline script gives way to a plain heading.
+  function settlePendingHeading() {
+    const heading = document.getElementById("catalogue-heading");
+    if (!heading || heading.getAttribute("aria-busy") !== "true") return;
+    let label = "";
+    try {
+      label = formatCategoryLabel(
+        new URLSearchParams(window.location.search).get("category"),
+      );
+    } catch {}
+    heading.textContent = label || "All products";
+    heading.removeAttribute("aria-busy");
   }
 
   // A category page shows its description (admin Categories tab) under
@@ -4728,6 +4762,7 @@ window.TBStorefront = (function createStorefront() {
     state.categories = [];
     state.cards = new Map();
     setTools(false);
+    settlePendingHeading();
     // Home view: no rows to draw; the catalogue's empty/error message is
     // shown in their place (style.css, .home-rows[data-home-state]).
     const homeRoot = getHomeRoot();
@@ -5126,11 +5161,25 @@ window.TBHeaderNav = (function createHeaderNav() {
   let naturalWidth = 0; // last measured width of the links on one line
   let brandWidth = 0; // last measured logo width (0 while the slim bar hides it)
   let menuReturnFocus = null;
+  // The links as last drawn, plus the PC layout picked for them and the
+  // window width it was picked at. New key (nothing renamed). The inline
+  // script after each page's header draws them from here before this file
+  // runs, so repeat visits have the links at first paint.
+  const LINKS_CACHE_KEY = "toke_bakes_header_links_v1";
+  // html[data-header-links="pending"] (set by that inline script when there
+  // is no saved copy): the space is held and the links fade in once known.
+  const PENDING_ATTR = "data-header-links";
+  const PENDING_FALLBACK_MS = 6000;
+  let lastLinks = null;
+  let pendingTimer = 0;
   // site_settings.nav_menu (normalizeNavMenu), set by the site settings
   // loader; the cached copy until then.
+  let settingsKnown = false;
   let navMenu = (() => {
     try {
-      return readSiteSettingsCache()?.settings?.navMenu || null;
+      const cached = readSiteSettingsCache();
+      settingsKnown = Boolean(cached);
+      return cached?.settings?.navMenu || null;
     } catch {
       return null;
     }
@@ -5254,9 +5303,30 @@ window.TBHeaderNav = (function createHeaderNav() {
     list.replaceChildren(fragment);
   }
 
+  function saveLinks() {
+    if (!lastLinks) return;
+    try {
+      localStorage.setItem(
+        LINKS_CACHE_KEY,
+        JSON.stringify({
+          links: lastLinks,
+          layout: root.getAttribute("data-header-cats") || "",
+          vw: window.innerWidth,
+          natural: naturalWidth,
+        }),
+      );
+    } catch {}
+  }
+
   function render(links, signature) {
     const header = document.getElementById("site-header");
     if (!header) return;
+    const wasPending = root.getAttribute(PENDING_ATTR) === "pending";
+    root.removeAttribute(PENDING_ATTR);
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      pendingTimer = 0;
+    }
     const barList = header.querySelector("[data-header-cats-list]");
     const menuList = header.querySelector("[data-header-menu-list]");
     if (barList && barList.dataset.navSignature !== signature) {
@@ -5273,8 +5343,29 @@ window.TBHeaderNav = (function createHeaderNav() {
     const toggle = header.querySelector("[data-header-menu-toggle]");
     if (toggle) toggle.hidden = links.length === 0;
     if (links.length === 0) closeMenu({ returnFocus: false });
+    // First visit: the held space fills in softly (style.css; no motion
+    // under prefers-reduced-motion).
+    if (wasPending && links.length > 0) {
+      [nav, toggle].forEach((node) => {
+        if (!node) return;
+        node.classList.add("is-arriving");
+        setTimeout(() => node.classList.remove("is-arriving"), 600);
+      });
+    }
     syncActive();
     measure();
+    lastLinks = links.map(({ key, label, href }) => ({ key, label, href }));
+    saveLinks();
+  }
+
+  // Enough is known to draw links that won't change a moment later: the
+  // menu, the categories (or their absence) and the saved menu order.
+  function isReady(items) {
+    return (
+      items.length > 0 &&
+      window.TBCategories.settled() &&
+      settingsKnown
+    );
   }
 
   function refresh() {
@@ -5294,6 +5385,24 @@ window.TBHeaderNav = (function createHeaderNav() {
           .catch(() => {});
       }, 2500);
     }
+    if (!isReady(items)) {
+      const header = document.getElementById("site-header");
+      const shown = header?.querySelector("[data-header-cats-list] a");
+      // Keep what is showing (the saved links) or the held space; give up
+      // waiting after a while (a loader that never answers).
+      if (shown || root.getAttribute(PENDING_ATTR) === "pending") {
+        if (!shown && !pendingTimer) {
+          pendingTimer = setTimeout(() => {
+            pendingTimer = 0;
+            settingsKnown = true;
+            const later = readMenuItemsSnapshot();
+            const fallback = getLinks(later);
+            render(fallback, fallback.map((l) => `${l.key}=${l.label}`).join("|"));
+          }, PENDING_FALLBACK_MS);
+        }
+        return;
+      }
+    }
     const links = getLinks(items);
     const signature = links.map((link) => `${link.key}=${link.label}`).join("|");
     render(links, signature);
@@ -5305,6 +5414,9 @@ window.TBHeaderNav = (function createHeaderNav() {
     const nav = inner?.querySelector("[data-header-cats]");
     const list = nav?.querySelector("[data-header-cats-list]");
     if (!inner || !nav || !list || nav.hidden || window.innerWidth <= 768) {
+      // Links still on their way (first visit): the inline layout set by
+      // the header's inline script holds their place.
+      if (root.getAttribute(PENDING_ATTR) === "pending") return;
       root.removeAttribute("data-header-cats");
       root.removeAttribute("data-header-cats-slim");
       return;
@@ -5335,6 +5447,7 @@ window.TBHeaderNav = (function createHeaderNav() {
     if (root.getAttribute("data-header-cats") !== full) {
       root.setAttribute("data-header-cats", full);
       window.TBHomeHeader?.refresh();
+      saveLinks();
     }
     if (root.getAttribute("data-header-cats-slim") !== slim) {
       root.setAttribute("data-header-cats-slim", slim);
@@ -5477,8 +5590,17 @@ window.TBHeaderNav = (function createHeaderNav() {
 
   function setNavMenu(next) {
     const before = JSON.stringify(navMenu);
+    const wasKnown = settingsKnown;
+    settingsKnown = true;
     navMenu = next || null;
-    if (JSON.stringify(navMenu) !== before) refresh();
+    if (JSON.stringify(navMenu) !== before || !wasKnown) refresh();
+  }
+
+  // The site settings could not be loaded: go by what is there.
+  function settleNavMenu() {
+    if (settingsKnown) return;
+    settingsKnown = true;
+    refresh();
   }
 
   // The category links the header shows now (the "category not found" page).
@@ -5492,7 +5614,15 @@ window.TBHeaderNav = (function createHeaderNav() {
   // Pages that never load the menu still need the categories (header).
   window.TBCategories.load().catch(() => {});
 
-  return { refresh, syncActive, measure, close: closeMenu, setNavMenu, categoryLinks };
+  return {
+    refresh,
+    syncActive,
+    measure,
+    close: closeMenu,
+    setNavMenu,
+    settleNavMenu,
+    categoryLinks,
+  };
 })();
 
 // ================== HEADER SEARCH SUGGESTIONS (search redesign) ==================
@@ -6915,7 +7045,7 @@ window.TBProductPage = (function createProductPage() {
     skeleton.setAttribute("data-tb-skeleton", "");
     skeleton.appendChild(el("span", "tb-skel tb-skel--media"));
     const info = el("div", "pdp-skeleton-info");
-    ["tb-skel tb-skel--title", "tb-skel tb-skel--line", "tb-skel tb-skel--line", "tb-skel tb-skel--line tb-skel--short"].forEach(
+    ["tb-skel tb-skel--crumb", "tb-skel tb-skel--title", "tb-skel tb-skel--line", "tb-skel tb-skel--line", "tb-skel tb-skel--line tb-skel--short"].forEach(
       (className) => info.appendChild(el("span", className)),
     );
     skeleton.appendChild(info);

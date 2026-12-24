@@ -3096,6 +3096,19 @@ html[data-page-header="hero"] .storefront-catalogue {
 /* Categories (supabase-categories.sql): a category page's description
    under its heading, and the "category not found" links (anchors styled
    as chips). Tokens only. */
+/* Category URL, name not known yet (index.html presetCatalogueHeading):
+   a bar exactly one heading line tall (its hidden text sets the height), so
+   nothing moves when the name replaces it. */
+html[data-heading-pending] #catalogue-heading {
+  visibility: hidden;
+}
+
+.storefront-heading-skel {
+  min-width: 6.5em;
+  color: transparent;
+  user-select: none;
+}
+
 .storefront-category-description {
   max-width: 60ch;
   margin: 0.25rem auto 0;
@@ -3871,6 +3884,18 @@ a.storefront-chip {
     margin-inline: calc(-1 * var(--page-gutter));
     border-radius: 0;
   }
+}
+
+/* Loading: the skeleton holds at least the screen below the header, so the
+   footer starts below the fold and doesn't jump down when the product (and
+   its breadcrumb, held by .tb-skel--crumb) arrives. */
+#pdp-root[aria-busy="true"] {
+  min-height: calc(100svh - var(--site-header-h));
+}
+
+.tb-skel--crumb {
+  width: 9rem;
+  height: 0.8rem;
 }
 
 /* Tablets (single column, 600-999px): a square photo would be as tall as
@@ -5201,6 +5226,47 @@ html[data-shop-view="home"] .storefront-catalogue {
 
 #site-header .header-menu-toggle[hidden] {
   display: none;
+}
+
+/* First visit, links not known yet (html[data-header-links="pending"], set
+   by the inline script after the header): the menu button keeps its slot,
+   so search and cart don't move when it appears. The links and the button
+   then fade in (.is-arriving, script.js TBHeaderNav). */
+@media (max-width: 768px) {
+  html[data-header-links="pending"] #site-header .header-menu-toggle[hidden] {
+    display: inline-flex;
+    visibility: hidden;
+  }
+}
+
+/* PC, first visit: the placeholder pill inside the links' own pill (the
+   inline script after the header), about as wide as five links. */
+#site-header .header-cats-skel {
+  width: 426px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--on-brand-deep) 10%, transparent);
+}
+
+#site-header .header-cats.is-arriving,
+#site-header .header-menu-toggle.is-arriving {
+  animation: tb-header-links-in var(--motion-medium) ease-out both;
+}
+
+@keyframes tb-header-links-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #site-header .header-cats.is-arriving,
+  #site-header .header-menu-toggle.is-arriving {
+    animation: none;
+  }
 }
 
 @media (max-width: 768px) {
