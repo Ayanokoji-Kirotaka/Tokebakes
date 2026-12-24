@@ -99,9 +99,11 @@
         height: 120px;
       }
     </style>
-    <!-- style.css @imports Google Fonts: open both connections early (C-1). -->
+    <!-- Google Fonts: both connections early, then the font CSS as its own
+         link (R-1; it used to be an @import inside style.css). -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..800&amp;family=Manrope:wght@400;500;600;700&amp;display=swap" />
     <link rel="stylesheet" href="styles/style.css" id="base-stylesheet" />
     <script>
       (function () {

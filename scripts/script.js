@@ -9442,7 +9442,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   ensureContentCacheVersion();
   // Flash bar (8c-2): cached render first, never awaited, so it can't delay content.
   refreshSiteSettings(false).catch(() => {});
-  warmImageInBackground("images/logos/logo.webp", "high");
   document
     .querySelectorAll("img.logo-sm, img.hero-logo")
     .forEach((img) => {
