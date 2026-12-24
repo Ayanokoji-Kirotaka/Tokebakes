@@ -1509,11 +1509,38 @@ async function getMenuItems(forceRefresh = false) {
 // The bar sits above #site-header, outside the SPA-swapped regions, so one
 // instance survives every SPA navigation.
 const SITE_SETTINGS_CACHE_KEY = "toke_bakes_site_settings_data";
+// Legacy dismissal: a hash of text + link only. Still read (migrated once
+// into the v2 key below), never removed or rewritten.
 const FLASH_BAR_DISMISSED_KEY = "toke_bakes_flash_bar_dismissed";
+// Since R-1: a hash of text + link + the Lagos end date, so a dismissed bar
+// comes back when the owner changes its text, link or end date.
+const FLASH_BAR_DISMISSED_V2_KEY = "toke_bakes_flash_bar_dismissed_v2";
+// Africa/Lagos is UTC+1 all year (no DST), so a fixed offset is exact.
+const LAGOS_UTC_OFFSET_MS = 60 * 60 * 1000;
 // Same rule as the DB CHECK and the admin: https://…, /path or page.html[?#…].
 const FLASH_BAR_LINK_PATTERN =
   /^(https:\/\/[^\/\s][^\s]*|\/[^\/\s][^\s]*|[A-Za-z0-9_-]+\.html([?#][^\s]*)?)$/;
 let flashBarHideTimer = 0;
+
+// The end date means "through the END of that day in Lagos": the stored
+// instant's Lagos calendar date, at 23:59:59.999 +01:00. The admin saves
+// exactly that since R-1; older rows carried the time of saving (e.g.
+// 09:05Z), which hid the bar on the morning of the end date.
+function flashBarEndOfLagosDay(ms) {
+  if (!Number.isFinite(ms)) return null;
+  const lagos = new Date(ms + LAGOS_UTC_OFFSET_MS);
+  return (
+    Date.UTC(lagos.getUTCFullYear(), lagos.getUTCMonth(), lagos.getUTCDate() + 1) -
+    LAGOS_UTC_OFFSET_MS -
+    1
+  );
+}
+
+// "2026-12-26" for the Lagos day an end time falls on, or "".
+function flashBarLagosDateKey(ms) {
+  if (!Number.isFinite(ms)) return "";
+  return new Date(ms + LAGOS_UTC_OFFSET_MS).toISOString().slice(0, 10);
+}
 
 function normalizeSiteSettings(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -1529,7 +1556,8 @@ function normalizeSiteSettings(raw) {
       link && link.length <= 500 && FLASH_BAR_LINK_PATTERN.test(link)
         ? link
         : "",
-    flashBarEndsAt: Number.isFinite(endsAtMs) ? endsAtMs : null,
+    flashBarEndsAt: flashBarEndOfLagosDay(endsAtMs),
+    flashBarEndDateKey: flashBarLagosDateKey(endsAtMs),
     dealsRowEnabled: raw.deals_row_enabled === true,
     factDelivery: toSafeString(raw.fact_delivery).trim().slice(0, 80),
     factNotice: toSafeString(raw.fact_notice).trim().slice(0, 80),
@@ -1562,13 +1590,18 @@ async function getSiteSettings({ forceRefresh = false } = {}) {
   try {
     rows = await loadFromSupabase(
       endpoint,
-      "?id=eq.1&select=flash_bar_enabled,flash_bar_text,flash_bar_link,flash_bar_ends_at,deals_row_enabled,fact_delivery,fact_notice,fact_how_to_order,updated_at",
+      // select=* (R-1): a column added later (home_sections) can't turn
+      // this into a 400 before its SQL has run.
+      "?id=eq.1&select=*",
       { forceRefresh },
     );
   } catch (error) {
     const message = toSafeString(error?.message);
-    // Timeouts and rate limits are failures, not a missing table.
-    if (/\(4\d\d\)/.test(message) && !/\(4(08|29)\)/.test(message)) {
+    // Only a missing table is "missing" (404 / PGRST205 / 42P01). Before
+    // R-1 any 4xx (a 400, 401 or 403 from a bad moment) deleted the cache
+    // and removed the bar until the next good response. Every other
+    // failure keeps what is showing.
+    if (/\(404\)|PGRST205|42P01/.test(message)) {
       try {
         localStorage.removeItem(SITE_SETTINGS_CACHE_KEY);
       } catch {}
@@ -1594,9 +1627,13 @@ async function getSiteSettings({ forceRefresh = false } = {}) {
   return { settings: normalizeSiteSettings(row) };
 }
 
-// FNV-1a, so the dismissal is keyed to this exact text + link.
-function getFlashBarHash(text, link) {
-  const input = `${text}\n${link}`;
+// FNV-1a, so the dismissal is keyed to this exact text + link (legacy key),
+// plus the end date for the v2 key.
+function getFlashBarHash(text, link, endDateKey) {
+  const input =
+    endDateKey === undefined
+      ? `${text}\n${link}`
+      : `${text}\n${link}\n${endDateKey}`;
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i += 1) {
     hash ^= input.charCodeAt(i);
@@ -1612,13 +1649,35 @@ function isFlashBarActive(settings, now = Date.now()) {
   if (settings.flashBarEndsAt !== null && settings.flashBarEndsAt <= now) {
     return false;
   }
-  let dismissed = "";
-  try {
-    dismissed = localStorage.getItem(FLASH_BAR_DISMISSED_KEY) || "";
-  } catch {}
-  return (
-    dismissed !== getFlashBarHash(settings.flashBarText, settings.flashBarLink)
+  return !isFlashBarDismissed(settings);
+}
+
+function getFlashBarDismissHash(settings) {
+  return getFlashBarHash(
+    settings.flashBarText,
+    settings.flashBarLink,
+    settings.flashBarEndDateKey || "",
   );
+}
+
+function isFlashBarDismissed(settings) {
+  const current = getFlashBarDismissHash(settings);
+  try {
+    const v2 = localStorage.getItem(FLASH_BAR_DISMISSED_V2_KEY);
+    if (v2 !== null) return v2 === current;
+    // No v2 value yet: a legacy dismissal of this text + link counts once,
+    // for the end date showing now (copied into v2). A later end-date
+    // change then brings the bar back.
+    const legacy = localStorage.getItem(FLASH_BAR_DISMISSED_KEY) || "";
+    if (
+      legacy &&
+      legacy === getFlashBarHash(settings.flashBarText, settings.flashBarLink)
+    ) {
+      localStorage.setItem(FLASH_BAR_DISMISSED_V2_KEY, current);
+      return true;
+    }
+  } catch {}
+  return false;
 }
 
 function renderFlashBar(settings) {
@@ -1661,11 +1720,11 @@ function renderFlashBar(settings) {
   close.className = "flash-bar__close";
   close.setAttribute("aria-label", "Dismiss announcement");
   close.appendChild(tbIcon("xmark"));
-  const hash = getFlashBarHash(settings.flashBarText, settings.flashBarLink);
+  const hash = getFlashBarDismissHash(settings);
   close.addEventListener("click", () => {
     const hadFocus = document.activeElement === close;
     try {
-      localStorage.setItem(FLASH_BAR_DISMISSED_KEY, hash);
+      localStorage.setItem(FLASH_BAR_DISMISSED_V2_KEY, hash);
     } catch {}
     if (flashBarHideTimer) {
       clearTimeout(flashBarHideTimer);

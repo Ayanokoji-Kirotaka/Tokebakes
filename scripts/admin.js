@@ -1199,15 +1199,21 @@ function setSiteSettingsStatus(message) {
   if (status) status.textContent = message || "";
 }
 
-function isoToLocalDateTimeInput(isoValue) {
+// The announcement's end is a DATE: it shows through the end of that day in
+// Lagos (UTC+1 all year, no DST). The storefront reads any stored instant
+// the same way (script.js flashBarEndOfLagosDay), so older rows saved with
+// the time of saving still end at midnight Lagos.
+const ADMIN_LAGOS_OFFSET_MS = 60 * 60 * 1000;
+
+function isoToLagosDateInput(isoValue) {
   if (!isoValue) return "";
-  const date = new Date(isoValue);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (n) => String(n).padStart(2, "0");
-  return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
-    `T${pad(date.getHours())}:${pad(date.getMinutes())}`
-  );
+  const ms = new Date(isoValue).getTime();
+  if (!Number.isFinite(ms)) return "";
+  return new Date(ms + ADMIN_LAGOS_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function todayInLagos() {
+  return new Date(Date.now() + ADMIN_LAGOS_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 function updateSiteFlashTextCount() {
@@ -1225,7 +1231,7 @@ function fillSiteSettingsForm(row) {
   setValue("site-flash-enabled", row?.flash_bar_enabled ? "true" : "false");
   setValue("site-flash-text", toSafeString(row?.flash_bar_text));
   setValue("site-flash-link", toSafeString(row?.flash_bar_link));
-  setValue("site-flash-ends-at", isoToLocalDateTimeInput(row?.flash_bar_ends_at));
+  setValue("site-flash-ends-at", isoToLagosDateInput(row?.flash_bar_ends_at));
   updateSiteFlashTextCount();
 }
 
@@ -1293,14 +1299,16 @@ function readSiteSettingsForm() {
 
   let endsAtIso = null;
   if (endsAtRaw) {
-    const endsAt = new Date(endsAtRaw);
+    const endsAt = /^\d{4}-\d{2}-\d{2}$/.test(endsAtRaw)
+      ? new Date(`${endsAtRaw}T23:59:59.999+01:00`)
+      : new Date(NaN);
     if (Number.isNaN(endsAt.getTime())) {
-      return { error: "The end time isn't a valid date and time." };
+      return { error: "The end date isn't a valid date." };
     }
-    if (flashEnabled && endsAt.getTime() <= Date.now()) {
+    if (flashEnabled && endsAtRaw < todayInLagos()) {
       return {
         error:
-          "The end time has already passed, so the bar would stay hidden. Clear it or pick a later time.",
+          "That date has already passed, so the bar would stay hidden. Clear it or pick today or a later date.",
       };
     }
     endsAtIso = endsAt.toISOString();
