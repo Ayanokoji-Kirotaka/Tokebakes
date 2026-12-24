@@ -213,7 +213,8 @@ harness (mock Supabase + headless Chromium); production was only read.
   27-28 s without reload, one toast each; forced failure is reported.
 - **Part 7.** 7a fonts `<link>` in every head instead of the `@import`,
   logo preloads removed. 7b static preload of the first slide
-  (festive-mobile / festive-desktop, update when the first slide changes;
+  (festive-mobile / festive-desktop; since the R-1 follow-up a static
+  `<picture>` in index.html instead of preload links, update when the first slide changes;
   shipped hero art has no `?cv=`), fallback hero copy hidden until the
   slide text is in (4 s cap). 7c `menu_items.image_thumb`: admin makes a
   480px WebP under `thumbs/` on upload + a backfill button; cards use it

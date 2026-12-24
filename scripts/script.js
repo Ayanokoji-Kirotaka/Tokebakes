@@ -619,7 +619,20 @@ function warmCachedContentImages() {
   };
 
   warmFromRows(readCachedDatasetRows(MENU_CACHE_KEY), 14, 3);
-  warmFromRows(readCachedDatasetRows("hero_carousel_data"), 5, 2);
+  // Shipped hero art: phones show the -mobile crop (carousel.js <picture>),
+  // so don't warm the desktop file there (R-1).
+  const phoneArt =
+    window.matchMedia && window.matchMedia("(max-width: 600px)").matches;
+  warmFromRows(
+    toArray(readCachedDatasetRows("hero_carousel_data")).map((row) => {
+      const src = toSafeString(row?.image);
+      return phoneArt && /(^|\/)images\/hero\/[a-z0-9-]+-desktop\.webp(\?|#|$)/i.test(src)
+        ? { image: src.replace(/-desktop\.webp/i, "-mobile.webp") }
+        : row;
+    }),
+    5,
+    2,
+  );
 }
 
 function prepareManagedImageElement(img, options = {}) {
@@ -9484,8 +9497,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     document
       .querySelectorAll(".hero-carousel img.slide-image")
       .forEach((img, index) => {
-        if (img?.src) {
-          warmImageInBackground(img.src, index === 0 ? "high" : "auto");
+        // Inside a <picture> the src is the desktop art; phones use the
+        // <source> crop, so warm only what the browser actually chose (R-1).
+        const url =
+          img?.currentSrc || (img?.closest("picture") ? "" : img?.src);
+        if (url) {
+          warmImageInBackground(url, index === 0 ? "high" : "auto");
         }
       });
   });

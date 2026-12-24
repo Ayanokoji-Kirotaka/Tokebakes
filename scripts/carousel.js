@@ -440,7 +440,13 @@ class HeroCarousel {
         this.slides = this.getFallbackSlides();
       }
 
-      this.setupCarousel({ preferredIndex: 0 });
+      // First visit (no cache): keep index.html's static first slide on
+      // screen until the fetch below decides (R-1); building from the empty
+      // fallback would wipe it and flash.
+      const holdStaticSlide =
+        !loadResult?.fromCache &&
+        Boolean(this.track?.querySelector(".carousel-slide[data-static-slide]"));
+      if (!holdStaticSlide) this.setupCarousel({ preferredIndex: 0 });
       if (loadResult?.fromCache) this.revealHeroCopy();
       this.syncTransitionDurationFromCss();
       await this.waitForFirstSlideReady();
@@ -608,8 +614,12 @@ class HeroCarousel {
     const image = target ? target.querySelector("img") : null;
     if (!image) return;
 
-    const resolvedSrc =
-      normalizeCarouselAsset(slide?.image || image.currentSrc || image.src);
+    // The static first slide (index.html) already has the right src; its
+    // currentSrc may be the phone crop, so don't rewrite it (R-1).
+    const isStatic = target.hasAttribute("data-static-slide");
+    const resolvedSrc = isStatic
+      ? ""
+      : normalizeCarouselAsset(slide?.image || image.currentSrc || image.src);
     if (resolvedSrc && image.getAttribute("src") !== resolvedSrc) {
       image.setAttribute("src", resolvedSrc);
     }
@@ -956,6 +966,8 @@ class HeroCarousel {
     this.clearEmptyState();
     this.container.classList.add("is-empty");
     if (this.track) this.track.innerHTML = "";
+    // The static first slide set data-slide-art on the hero; no slide now.
+    this.syncSlideArt(null);
     if (this.dotsContainer) this.dotsContainer.innerHTML = "";
     if (this.navContainer) this.navContainer.innerHTML = "";
 
@@ -1012,6 +1024,12 @@ class HeroCarousel {
     this.isTransitioning = false;
     this.queuedIndex = null;
 
+    // index.html's static first slide (R-1): its <picture> is moved into the
+    // matching slide below, so the image isn't fetched or painted twice.
+    const staticSlide = this.track.querySelector(".carousel-slide[data-static-slide]");
+    let staticPicture = staticSlide ? staticSlide.querySelector("picture") : null;
+    let staticImg = staticPicture ? staticPicture.querySelector("img.slide-image") : null;
+
     // Clear existing content
     this.track.innerHTML = "";
     this.dotsContainer.innerHTML = "";
@@ -1032,8 +1050,14 @@ class HeroCarousel {
       const width = Number(slide?.width) > 0 ? Math.round(Number(slide.width)) : 1920;
       const height = Number(slide?.height) > 0 ? Math.round(Number(slide.height)) : 1080;
 
+      const reuseStatic = Boolean(
+        isActive &&
+          staticImg &&
+          isCarouselArt(slide.image) &&
+          staticImg.getAttribute("src") === slide.image
+      );
       // createElement, not innerHTML: image and alt are database values.
-      const img = document.createElement("img");
+      const img = reuseStatic ? staticImg : document.createElement("img");
       img.className = "slide-image";
       img.alt = slide.alt || "Toke Bakes";
       img.loading = loading;
@@ -1062,7 +1086,12 @@ class HeroCarousel {
           }
         }
       });
-      if (isCarouselArt(slide.image)) {
+      if (reuseStatic) {
+        slideEl.classList.add("is-art", "is-image-ready");
+        slideEl.appendChild(staticPicture);
+        staticPicture = null;
+        staticImg = null;
+      } else if (isCarouselArt(slide.image)) {
         slideEl.classList.add("is-art");
         const picture = document.createElement("picture");
         const source = document.createElement("source");
@@ -1073,7 +1102,8 @@ class HeroCarousel {
       } else {
         slideEl.appendChild(img);
       }
-      img.src = slide.image || CAROUSEL_PLACEHOLDER_IMAGE;
+      // Same URL on a reused image: leave src alone (no reload).
+      if (!reuseStatic) img.src = slide.image || CAROUSEL_PLACEHOLDER_IMAGE;
 
       if (isActive) {
         slideEl.setAttribute("aria-current", "true");

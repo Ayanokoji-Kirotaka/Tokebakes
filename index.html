@@ -331,11 +331,6 @@
         }, 3200);
       })();
     </script>
-    <!-- First hero slide (R-1). Keep these in step with the first live slide
-         in admin > Carousel; carousel.js requests images/hero/* art without
-         a ?cv= token so the URLs match. -->
-    <link rel="preload" as="image" href="images/hero/festive-mobile.webp" media="(max-width: 600px)" fetchpriority="high" />
-    <link rel="preload" as="image" href="images/hero/festive-desktop.webp" media="(min-width: 601px)" fetchpriority="high" />
     <script>
       // Hide the static fallback hero copy until carousel.js has the first
       // slide's text (or knows there are none). 4 s cap so it never sticks.
@@ -364,7 +359,7 @@
           ) {
             imageUrl = imageUrl.replace(/-desktop\.webp/i, "-mobile.webp");
           }
-          // Already preloaded above.
+          // Already in the page: the static first slide in .carousel-track.
           if (/^images\/hero\/festive-(desktop|mobile)\.webp$/.test(imageUrl)) return;
 
           const img = new Image();
@@ -552,12 +547,24 @@
     </header>
 
     <main id="main-content">
-      <section class="hero">
+      <section class="hero" data-slide-art>
         <!-- data-sync-hero-content (A-2c): carousel.js puts each slide's title,
              subtitle and CTA (text + link) into .hero-content below. The
              static copy is the fallback when there are no slides. -->
         <div class="hero-carousel" data-sync-hero-content="true">
-          <div class="carousel-track"></div>
+          <div class="carousel-track">
+            <!-- First hero slide, in the HTML so the browser fetches it at once
+                 (R-1). Keep it in step with the first live slide in admin >
+                 Carousel (images/hero/<name>-desktop.webp + -mobile.webp, no
+                 ?cv=, same as carousel.js requests). carousel.js takes this
+                 <picture> over when it builds that slide (no second download). -->
+            <div class="carousel-slide active is-art is-image-ready" data-index="0" data-static-slide aria-current="true">
+              <picture>
+                <source media="(max-width: 600px)" srcset="images/hero/festive-mobile.webp" />
+                <img class="slide-image" src="images/hero/festive-desktop.webp" alt="" width="1920" height="1080" loading="eager" decoding="async" fetchpriority="high" />
+              </picture>
+            </div>
+          </div>
           <div class="carousel-overlay"></div>
           <div class="carousel-dots"></div>
           <div class="carousel-nav"></div>
