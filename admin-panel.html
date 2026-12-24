@@ -587,6 +587,12 @@
           <button class="admin-tab active" data-tab="menu">
             <i class="fas fa-utensils"></i> Products
           </button>
+          <button class="admin-tab" data-tab="categories">
+            <i class="fas fa-layer-group"></i> Categories
+          </button>
+          <button class="admin-tab" data-tab="navmenu">
+            <i class="fas fa-bars"></i> Menu
+          </button>
           <button class="admin-tab" data-tab="carousel">
             <i class="fas fa-images"></i> Hero Carousel
           </button>
@@ -736,6 +742,23 @@
 
                 <div class="form-row">
                   <div class="form-group">
+                    <!-- With the categories table (supabase-categories.sql):
+                         tick the categories, pick the main one (admin.js
+                         renderMenuCategoryChecks). Before it has run, the
+                         single select below is used instead. -->
+                    <div id="menu-categories-multi" class="menu-categories-multi" hidden>
+                      <fieldset class="menu-categories-fieldset">
+                        <legend><i class="fas fa-layer-group"></i> Categories</legend>
+                        <div id="menu-categories-checks" class="menu-categories-checks"></div>
+                      </fieldset>
+                      <label for="menu-main-category">Main category</label>
+                      <select id="menu-main-category"></select>
+                      <small class="form-help"
+                        >Shown on the product card and in the breadcrumb.
+                        Manage categories in the Categories tab.</small
+                      >
+                    </div>
+                    <div id="menu-category-single">
                     <label for="menu-category"
                       ><i class="fas fa-layer-group"></i> Category</label
                     >
@@ -759,6 +782,7 @@
                         >Check the list first: a near-copy such as "cake" next
                         to "cakes" shows as a second button on the shop.</small
                       >
+                    </div>
                     </div>
                   </div>
                   <div class="form-group">
@@ -1643,6 +1667,100 @@
                 </button>
               </div>
             </form>
+          </div>
+
+          <!-- Categories Tab: public.categories + product_categories
+               (supabase-categories.sql). Built by admin.js
+               (renderCategoriesPanel). -->
+          <div id="categories-tab" class="tab-pane">
+            <div class="admin-section-header">
+              <h2><i class="fas fa-layer-group"></i> Categories</h2>
+              <p>
+                A product can be in several categories; its main category is
+                the one shown on its card. The order here is the order of the
+                home page rows (until you change it in the Home page tab).
+              </p>
+            </div>
+            <p class="form-help" id="categories-status" aria-live="polite"></p>
+            <div id="categories-list-view">
+              <form id="category-create-form" class="category-create" novalidate hidden>
+                <div class="home-section-field">
+                  <label for="category-create-name">New category</label>
+                  <input type="text" id="category-create-name" maxlength="50" placeholder="e.g. Birthday cakes" />
+                </div>
+                <div class="home-section-field">
+                  <label for="category-create-slug">Link name</label>
+                  <input type="text" id="category-create-slug" maxlength="80" placeholder="birthday-cakes" autocapitalize="off" spellcheck="false" />
+                </div>
+                <button type="submit" class="btn btn-admin" id="category-create-save">
+                  <i class="fas fa-plus"></i> Add category
+                </button>
+                <small class="form-help category-create-preview" id="category-create-preview" aria-live="polite"></small>
+              </form>
+              <ol class="home-sections-list" id="categories-list"></ol>
+              <section class="category-unassigned" id="categories-unassigned" hidden>
+                <h3>Products without a category</h3>
+                <p class="form-help">
+                  These still show in "Browse all products" and in search,
+                  but on no category page or row. Pick a category for each.
+                </p>
+                <ul class="category-unassigned-list" id="categories-unassigned-list"></ul>
+              </section>
+            </div>
+            <div id="category-detail-view" class="category-detail" hidden></div>
+          </div>
+
+          <!-- Menu Tab: the header links and the phone menu, in order
+               (site_settings.nav_menu, supabase-categories.sql). -->
+          <div id="navmenu-tab" class="tab-pane">
+            <div class="admin-section-header">
+              <h2><i class="fas fa-bars"></i> Header menu</h2>
+              <p>
+                The links in the header and in the phone menu. New categories
+                are not added here on their own: add them when you want them
+                in the menu.
+              </p>
+            </div>
+            <p class="form-help" id="nav-menu-status" aria-live="polite"></p>
+            <p class="nav-menu-preview" id="nav-menu-preview" aria-live="polite"></p>
+            <ol class="home-sections-list" id="nav-menu-list"></ol>
+            <p class="form-help">
+              On the site, a category with no products and Deals with nothing
+              on sale are left out until they have something to show.
+            </p>
+            <div class="nav-menu-add">
+              <div class="home-section-field">
+                <label for="nav-menu-add-type">Add to the menu</label>
+                <select id="nav-menu-add-type">
+                  <option value="">Choose...</option>
+                  <option value="deals">Deals</option>
+                  <option value="category">A category</option>
+                  <option value="link">A link to a page on this site</option>
+                </select>
+              </div>
+              <div class="home-section-field" id="nav-menu-add-category-wrap" hidden>
+                <label for="nav-menu-add-category">Category</label>
+                <select id="nav-menu-add-category"></select>
+              </div>
+              <div class="nav-menu-add-link" id="nav-menu-add-link-wrap" hidden>
+                <div class="home-section-field">
+                  <label for="nav-menu-add-link-label">Label</label>
+                  <input type="text" id="nav-menu-add-link-label" maxlength="40" placeholder="About" />
+                </div>
+                <div class="home-section-field">
+                  <label for="nav-menu-add-link-href">Page</label>
+                  <input type="text" id="nav-menu-add-link-href" maxlength="300" placeholder="about.html" autocapitalize="off" spellcheck="false" />
+                </div>
+              </div>
+              <button type="button" class="btn btn-secondary" id="nav-menu-add-btn">
+                <i class="fas fa-plus"></i> Add
+              </button>
+            </div>
+            <div class="form-actions">
+              <button type="button" class="btn btn-admin" id="nav-menu-save">
+                <i class="fas fa-save"></i> Save menu
+              </button>
+            </div>
           </div>
 
           <!-- Home page Tab (R-1): order / visibility / heading / item count

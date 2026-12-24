@@ -1212,6 +1212,16 @@ async function loadAdminTabData(tabId, force = false) {
     return;
   }
 
+  if (tabId === "categories") {
+    if (await loadCategoriesPanel(force)) loadedAdminTabs.add(tabId);
+    return;
+  }
+
+  if (tabId === "navmenu") {
+    if (await loadNavMenuPanel()) loadedAdminTabs.add(tabId);
+    return;
+  }
+
   if (tabId === "content") {
     // Only mark it loaded on success, so a failed load retries on the next
     // tab click; a loaded form is not re-filled over unsaved edits.
@@ -1465,8 +1475,17 @@ function formatHomeCategoryLabel(raw) {
 }
 
 // The storefront's default order: "Most loved", categories biggest first
-// (available products; ties alphabetical), then Deals.
-function buildDefaultHomeSections(menuItems) {
+// (available products; ties alphabetical), then Deals. With the categories
+// table (supabase-categories.sql): every category in its order, keyed by
+// id ("category:<uuid>"), so a rename or a new link name keeps the row.
+function buildDefaultHomeSections(menuItems, categoryState = null) {
+  if (categoryState && categoryState.loaded && !categoryState.missing) {
+    return [
+      { key: "most-loved", defaultTitle: "Most loved" },
+      ...categoryState.rows.map((c) => ({ key: `category:${c.id}`, defaultTitle: c.name })),
+      { key: "deals", defaultTitle: "Deals" },
+    ];
+  }
   const byKey = new Map();
   toArray(menuItems).forEach((item) => {
     if (!item || item.is_available === false) return;
@@ -1487,13 +1506,16 @@ function buildDefaultHomeSections(menuItems) {
 }
 
 // Saved order first (keys the shop still has), then new sections at the end.
-function mergeHomeSections(defaults, saved) {
+// aliases: old saved key -> current key ("category:cakes" -> "category:<id>"),
+// for a layout saved before the categories table.
+function mergeHomeSections(defaults, saved, aliases = null) {
   const byKey = new Map(defaults.map((d) => [d.key, d]));
   const rows = [];
   const placed = new Set();
   const savedList = Array.isArray(saved?.sections) ? saved.sections : [];
   savedList.forEach((section) => {
-    const key = toSafeString(section?.key);
+    let key = toSafeString(section?.key);
+    if (!byKey.has(key) && aliases && aliases.has(key)) key = aliases.get(key);
     const def = byKey.get(key);
     if (!def || placed.has(key)) return;
     placed.add(key);
@@ -1678,12 +1700,27 @@ async function loadHomeSectionsPanel() {
   } else {
     setHomeSectionsStatus("");
   }
+  let categoryState = null;
+  try {
+    categoryState = await loadAdminCategories();
+  } catch {}
   homeSectionsRows = mergeHomeSections(
-    buildDefaultHomeSections(menuItems),
+    buildDefaultHomeSections(menuItems, categoryState),
     row.home_sections,
+    buildHomeSectionAliases(categoryState),
   );
   renderHomeSectionsEditor();
   return true;
+}
+
+// "category:<folded slug>" -> "category:<id>" (table mode only).
+function buildHomeSectionAliases(categoryState) {
+  if (!categoryState || !categoryState.loaded || categoryState.missing) return null;
+  const aliases = new Map();
+  categoryState.rows.forEach((c) => {
+    aliases.set(`category:${foldHomeCategoryKey(c.slug)}`, `category:${c.id}`);
+  });
+  return aliases;
 }
 
 async function saveHomeSections(reset = false) {
@@ -1756,6 +1793,1501 @@ async function saveHomeSections(reset = false) {
     const message = actionResult.error?.message || "Failed to save the home page";
     setHomeSectionsStatus(message);
     showNotification(message, "error");
+  }
+}
+
+// ---------------------------------------------------------------------
+// Categories (records) + header menu: the Categories tab, the Menu tab and
+// the Products form's categories. Tables from supabase/supabase-categories.sql.
+// Until that has run (state.missing), the Products form keeps the single
+// category select and the Home page tab keeps folded category names.
+// Every write bumps the content version ('menu', or 'all' when
+// site_settings changes), so open storefronts redraw without a reload.
+// Database values only go into the page through textContent / value.
+// ---------------------------------------------------------------------
+const CATEGORIES_ENDPOINT =
+  window.API_ENDPOINTS?.CATEGORIES || "/rest/v1/categories";
+const PRODUCT_CATEGORIES_ENDPOINT =
+  window.API_ENDPOINTS?.PRODUCT_CATEGORIES || "/rest/v1/product_categories";
+const CATEGORIES_MISSING_MESSAGE =
+  "Categories aren't set up yet. Run supabase/supabase-categories.sql in Supabase, then reload this page.";
+const CATEGORY_NAME_MAX = 50;
+const CATEGORY_DESCRIPTION_MAX = 300;
+// Slugs made or changed here; an untouched backfilled slug ("pastry boxes")
+// is kept as it is.
+const CATEGORY_NEW_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// Menu links stay on this site: /path or page.html[?#...]. No scheme, no //host.
+const NAV_MENU_LINK_PATTERN = /^(\/(?!\/)[^\s]*|[A-Za-z0-9_-]+\.html([?#][^\s]*)?)$/;
+const NAV_MENU_LABEL_MAX = 40;
+const NAV_MENU_HREF_MAX = 300;
+
+const adminCategoryState = {
+  loaded: false,
+  missing: false,
+  rows: [], // { id, name, slug, sortOrder, description, itemIds: [] }, in order
+  products: [], // menu_items rows (select=*)
+  loadedAt: 0,
+  inFlight: null,
+  openId: null, // category open in the Categories tab, or null for the list
+};
+
+function isMissingTableError(error) {
+  return /HTTP 404|PGRST205|PGRST200|42P01/.test(toSafeString(error?.message));
+}
+
+function friendlyCategoryError(error) {
+  const message = toSafeString(error?.message);
+  if (/23505|duplicate key/i.test(message)) {
+    return "That link name is already used by another category. Pick a different one.";
+  }
+  if (isMissingTableError(error) || /main_category_id|42703|PGRST204/.test(message)) {
+    return CATEGORIES_MISSING_MESSAGE;
+  }
+  return message || "Couldn't save the change. Try again.";
+}
+
+// "Birthday Cakes & More" -> "birthday-cakes-and-more".
+function slugifyCategory(value) {
+  let text = toSafeString(value).toLowerCase();
+  try {
+    text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  } catch {}
+  return text
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/g, "");
+}
+
+function normalizeAdminCategory(row) {
+  const id = toSafeString(row?.id).trim();
+  if (!isUuidLike(id)) return null;
+  return {
+    id,
+    name: toSafeString(row.name).trim(),
+    slug: toSafeString(row.slug).trim(),
+    sortOrder: Number(row.sort_order) || 0,
+    description: toSafeString(row.description).trim(),
+    itemIds: toArray(row.product_categories)
+      .map((link) => toSafeString(link?.menu_item_id).trim())
+      .filter(Boolean),
+  };
+}
+
+async function loadAdminCategories(force = false) {
+  const state = adminCategoryState;
+  if (!force && state.loaded && Date.now() - state.loadedAt < CACHE_TTL) {
+    return state;
+  }
+  if (state.inFlight) return state.inFlight;
+  state.inFlight = (async () => {
+    const [categoryResult, products] = await Promise.all([
+      secureRequest(
+        `${CATEGORIES_ENDPOINT}?select=id,name,slug,sort_order,description,product_categories(menu_item_id)&order=sort_order.asc,name.asc`,
+        "GET",
+        null,
+        { authRequired: true, suppressNotifications: true, timeout: 15000, retries: 2 },
+      ).then(
+        (rows) => ({ rows }),
+        (error) => ({ error }),
+      ),
+      loadDataFromSupabase(API_ENDPOINTS.MENU, null, force),
+    ]);
+    if (categoryResult.error) {
+      if (!isMissingTableError(categoryResult.error)) throw categoryResult.error;
+      state.missing = true;
+      state.rows = [];
+    } else {
+      state.missing = false;
+      state.rows = toArray(categoryResult.rows)
+        .map(normalizeAdminCategory)
+        .filter(Boolean);
+    }
+    state.products = toArray(products).slice().sort(compareRecordsByDisplayOrder);
+    state.loaded = true;
+    state.loadedAt = Date.now();
+    return state;
+  })();
+  try {
+    return await state.inFlight;
+  } finally {
+    state.inFlight = null;
+  }
+}
+
+function getAdminCategory(id) {
+  return adminCategoryState.rows.find((row) => row.id === id) || null;
+}
+
+function getAdminCategoryProduct(id) {
+  return adminCategoryState.products.find((item) => toSafeString(item?.id) === id) || null;
+}
+
+// The product's categories, in category order.
+function adminCategoriesForProduct(productId) {
+  return adminCategoryState.rows.filter((row) => row.itemIds.includes(productId));
+}
+
+function adminProductTitle(product) {
+  return toSafeString(product?.title).trim() || "Untitled product";
+}
+
+// ---- Low-level writes (ids are checked before they go into a URL) ----
+function uuidList(ids) {
+  const clean = toArray(ids).filter(isUuidLike);
+  if (clean.length !== toArray(ids).length) throw new Error("Invalid id.");
+  return clean;
+}
+
+async function linkProductsToCategory(categoryId, productIds) {
+  const ids = uuidList(productIds);
+  uuidList([categoryId]);
+  if (ids.length === 0) return;
+  await secureRequest(
+    `${PRODUCT_CATEGORIES_ENDPOINT}?on_conflict=menu_item_id,category_id`,
+    "POST",
+    ids.map((id) => ({ menu_item_id: id, category_id: categoryId })),
+    {
+      authRequired: true,
+      retries: 1,
+      timeout: 15000,
+      headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+    },
+  );
+}
+
+async function unlinkProductsFromCategory(categoryId, productIds) {
+  const ids = uuidList(productIds);
+  uuidList([categoryId]);
+  if (ids.length === 0) return;
+  await secureRequest(
+    `${PRODUCT_CATEGORIES_ENDPOINT}?category_id=eq.${categoryId}&menu_item_id=in.(${ids.join(",")})`,
+    "DELETE",
+    null,
+    { authRequired: true, retries: 1, timeout: 15000 },
+  );
+}
+
+// Main category + the old text column (kept filled with the main's name).
+async function setProductsMainCategory(productIds, category) {
+  const ids = uuidList(productIds);
+  uuidList([category.id]);
+  if (ids.length === 0) return;
+  await secureRequest(
+    `${API_ENDPOINTS.MENU}?id=in.(${ids.join(",")})`,
+    "PATCH",
+    { main_category_id: category.id, category: sanitizeInput(category.name) },
+    { authRequired: true, retries: 1, timeout: 15000 },
+  );
+}
+
+// runAdminAction + content version + reload, for every category write.
+async function runCategoryWrite({
+  actionKey,
+  controls = [],
+  title,
+  success,
+  changeType = "menu",
+  task,
+}) {
+  const result = await runAdminAction({
+    actionKey,
+    controls: controls.filter(Boolean),
+    progressTitle: title,
+    progressText: "Saving...",
+    task: async (progress) => {
+      const baselineVersion = (await fetchServerUpdateSignal()).contentVersion;
+      const value = await task(progress);
+      const contentVersion = await ensureContentVersionAfterWrite(
+        baselineVersion,
+        changeType,
+      );
+      invalidateEndpointCache(API_ENDPOINTS.MENU);
+      markPublicContentCacheDirty();
+      loadedAdminTabs.delete("menu");
+      loadedAdminTabs.delete("home");
+      loadedAdminTabs.delete("navmenu");
+      await loadAdminCategories(true);
+      progress.complete(success);
+      if (success) showNotification(value?.message || success, "success");
+      dataSync.notifyDataChanged("update", changeType, { contentVersion });
+      return value;
+    },
+  });
+  if (!result.ok && !result.skipped) {
+    const message = friendlyCategoryError(result.error);
+    setCategoriesStatus(message);
+    showNotification(message, "error");
+  }
+  return result;
+}
+
+// A small modal (native <dialog>): resolves true on confirm. `body` may
+// hold extra fields; a required field blocks the confirm until filled.
+function openCategoryDialog({ title, message, body = null, confirmLabel = "OK", danger = false }) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "category-dialog";
+    dialog.setAttribute("aria-labelledby", "category-dialog-title");
+    const form = document.createElement("form");
+    form.method = "dialog";
+    const heading = document.createElement("h3");
+    heading.id = "category-dialog-title";
+    heading.textContent = title;
+    form.appendChild(heading);
+    toArray(Array.isArray(message) ? message : [message]).forEach((line) => {
+      if (!line) return;
+      const p = document.createElement("p");
+      p.textContent = line;
+      form.appendChild(p);
+    });
+    if (body) form.appendChild(body);
+    const actions = document.createElement("div");
+    actions.className = "category-dialog-actions";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn btn-secondary";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", () => dialog.close("cancel"));
+    const confirm = document.createElement("button");
+    confirm.type = "submit";
+    confirm.value = "ok";
+    confirm.className = danger ? "btn btn-danger" : "btn btn-admin";
+    confirm.textContent = confirmLabel;
+    actions.append(cancel, confirm);
+    form.appendChild(actions);
+    dialog.appendChild(form);
+    const opener = document.activeElement;
+    dialog.addEventListener("close", () => {
+      resolve(dialog.returnValue === "ok");
+      dialog.remove();
+      if (opener && opener.isConnected) opener.focus();
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    (body?.querySelector("select, input, textarea") || cancel).focus();
+  });
+}
+
+function makeAdminIconButton(icon, label, className = "btn btn-secondary btn-small") {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  const i = document.createElement("i");
+  i.className = `fas ${icon}`;
+  i.setAttribute("aria-hidden", "true");
+  button.appendChild(i);
+  return button;
+}
+
+function makeAdminTextButton(text, icon = "", className = "btn btn-secondary btn-small") {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  if (icon) {
+    const i = document.createElement("i");
+    i.className = `fas ${icon}`;
+    i.setAttribute("aria-hidden", "true");
+    button.append(i, document.createTextNode(" "));
+  }
+  button.appendChild(document.createTextNode(text));
+  return button;
+}
+
+function makeCategorySelect(categories, placeholder) {
+  const select = document.createElement("select");
+  const empty = document.createElement("option");
+  empty.value = "";
+  empty.textContent = placeholder;
+  select.appendChild(empty);
+  categories.forEach((category) => {
+    const option = document.createElement("option");
+    option.value = category.id;
+    option.textContent = category.name;
+    select.appendChild(option);
+  });
+  return select;
+}
+
+// ================== Categories tab ==================
+function setCategoriesStatus(message) {
+  const status = document.getElementById("categories-status");
+  if (status) status.textContent = message || "";
+}
+
+async function loadCategoriesPanel(force = false) {
+  setCategoriesStatus("Loading categories...");
+  try {
+    await loadAdminCategories(force);
+  } catch (error) {
+    debugWarn("Categories load failed:", error?.message || error);
+    setCategoriesStatus("Couldn't load the categories. Try the tab again.");
+    return false;
+  }
+  if (adminCategoryState.missing) {
+    setCategoriesStatus(CATEGORIES_MISSING_MESSAGE);
+    const form = document.getElementById("category-create-form");
+    if (form) form.hidden = true;
+    return false;
+  }
+  setCategoriesStatus("");
+  renderCategoriesPanel();
+  return true;
+}
+
+function renderCategoriesPanel() {
+  const listView = document.getElementById("categories-list-view");
+  const detailView = document.getElementById("category-detail-view");
+  if (!listView || !detailView) return;
+  const createForm = document.getElementById("category-create-form");
+  if (createForm) createForm.hidden = false;
+  const open = adminCategoryState.openId ? getAdminCategory(adminCategoryState.openId) : null;
+  if (!open) adminCategoryState.openId = null;
+  listView.hidden = Boolean(open);
+  detailView.hidden = !open;
+  if (open) renderCategoryDetail(open);
+  else {
+    renderCategoryList();
+    renderUnassignedProducts();
+  }
+}
+
+function renderCategoryList(focus) {
+  const list = document.getElementById("categories-list");
+  if (!list) return;
+  if (!focus && list.contains(document.activeElement)) {
+    // A sync redraw: keep focus on the same row's move button.
+    const active = document.activeElement;
+    const row = active.closest("li[data-id]");
+    if (row && active.dataset.direction) {
+      focus = { id: row.dataset.id, direction: active.dataset.direction };
+    }
+  }
+  const rows = adminCategoryState.rows;
+  const fragment = document.createDocumentFragment();
+  if (rows.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "category-empty";
+    empty.textContent = "No categories yet. Add the first one above.";
+    fragment.appendChild(empty);
+  }
+  rows.forEach((category, index) => {
+    const li = document.createElement("li");
+    li.className = "category-row";
+    li.dataset.id = category.id;
+
+    const order = document.createElement("span");
+    order.className = "home-section-order";
+    order.setAttribute("aria-hidden", "true");
+    order.textContent = String(index + 1);
+
+    const name = document.createElement("div");
+    name.className = "home-section-name";
+    const strong = document.createElement("strong");
+    strong.textContent = category.name;
+    const small = document.createElement("small");
+    const count = category.itemIds.length;
+    small.textContent = `${count} ${count === 1 ? "product" : "products"} · ?category=${category.slug}`;
+    name.append(strong, small);
+
+    const actions = document.createElement("div");
+    actions.className = "category-row-actions";
+    const openBtn = makeAdminTextButton("Open", "fa-folder-open");
+    openBtn.setAttribute("aria-label", `Open ${category.name}`);
+    openBtn.addEventListener("click", () => {
+      adminCategoryState.openId = category.id;
+      renderCategoriesPanel();
+      document.getElementById("category-detail-name")?.focus();
+    });
+    const up = makeAdminIconButton("fa-arrow-up", `Move ${category.name} up`, "btn btn-secondary btn-small home-section-move");
+    up.dataset.direction = "up";
+    up.disabled = index === 0;
+    up.addEventListener("click", () => moveCategory(index, -1, up));
+    const down = makeAdminIconButton("fa-arrow-down", `Move ${category.name} down`, "btn btn-secondary btn-small home-section-move");
+    down.dataset.direction = "down";
+    down.disabled = index === rows.length - 1;
+    down.addEventListener("click", () => moveCategory(index, 1, down));
+    const del = makeAdminIconButton("fa-trash", `Delete ${category.name}`, "btn btn-danger btn-small home-section-move");
+    del.addEventListener("click", () => deleteCategory(category.id, del));
+    actions.append(openBtn, up, down, del);
+
+    li.append(order, name, actions);
+    fragment.appendChild(li);
+  });
+  list.replaceChildren(fragment);
+  if (focus) {
+    const li = Array.from(list.children).find((node) => node.dataset.id === focus.id);
+    const button =
+      li?.querySelector(`[data-direction="${focus.direction}"]:not(:disabled)`) ||
+      li?.querySelector(".home-section-move:not(:disabled)");
+    button?.focus();
+  }
+}
+
+function renderUnassignedProducts() {
+  const section = document.getElementById("categories-unassigned");
+  const list = document.getElementById("categories-unassigned-list");
+  if (!section || !list) return;
+  const linked = new Set();
+  adminCategoryState.rows.forEach((row) => row.itemIds.forEach((id) => linked.add(id)));
+  const products = adminCategoryState.products.filter(
+    (item) => isUuidLike(item?.id) && !linked.has(toSafeString(item.id)),
+  );
+  section.hidden = products.length === 0;
+  const fragment = document.createDocumentFragment();
+  products.forEach((product) => {
+    const id = toSafeString(product.id);
+    const li = document.createElement("li");
+    li.className = "category-unassigned-row";
+    const name = document.createElement("span");
+    name.className = "category-unassigned-name";
+    name.textContent = adminProductTitle(product);
+    const select = makeCategorySelect(adminCategoryState.rows, "Choose a category");
+    select.setAttribute("aria-label", `Category for ${adminProductTitle(product)}`);
+    const assign = makeAdminTextButton("Assign", "fa-check");
+    assign.disabled = adminCategoryState.rows.length === 0;
+    assign.addEventListener("click", async () => {
+      const category = getAdminCategory(select.value);
+      if (!category) {
+        showNotification("Choose a category first.", "error");
+        select.focus();
+        return;
+      }
+      const result = await runCategoryWrite({
+        actionKey: `category-assign-${id}`,
+        controls: [assign, select],
+        title: "Assigning category",
+        success: `${adminProductTitle(product)} is now in ${category.name}.`,
+        task: async () => {
+          await linkProductsToCategory(category.id, [id]);
+          await setProductsMainCategory([id], category);
+        },
+      });
+      if (result.ok) renderCategoriesPanel();
+    });
+    li.append(name, select, assign);
+    fragment.appendChild(li);
+  });
+  list.replaceChildren(fragment);
+}
+
+async function moveCategory(index, step, button) {
+  const rows = adminCategoryState.rows.slice();
+  const target = index + step;
+  if (target < 0 || target >= rows.length) return;
+  const [moved] = rows.splice(index, 1);
+  rows.splice(target, 0, moved);
+  const payload = rows.map((row, i) => ({
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    sort_order: (i + 1) * 10,
+  }));
+  const result = await runCategoryWrite({
+    actionKey: "category-reorder",
+    controls: [button],
+    title: "Saving the order",
+    success: "",
+    task: () =>
+      secureRequest(`${CATEGORIES_ENDPOINT}?on_conflict=id`, "POST", payload, {
+        authRequired: true,
+        retries: 1,
+        timeout: 15000,
+        headers: { Prefer: "resolution=merge-duplicates,return=representation" },
+      }),
+  });
+  if (result.ok) {
+    renderCategoryList({ id: moved.id, direction: step < 0 ? "up" : "down" });
+  }
+}
+
+function syncCategoryCreateSlug() {
+  const name = document.getElementById("category-create-name");
+  const slug = document.getElementById("category-create-slug");
+  const preview = document.getElementById("category-create-preview");
+  if (!name || !slug) return;
+  if (slug.dataset.touched !== "true") slug.value = slugifyCategory(name.value);
+  if (preview) {
+    preview.textContent = slug.value
+      ? `Its page: index.html?category=${slug.value}`
+      : "";
+  }
+}
+
+// Returns an error message or "".
+function validateCategorySlug(slug, exceptId = null) {
+  if (!slug) return "Give the category a link name (letters, numbers and hyphens).";
+  if (!CATEGORY_NEW_SLUG_PATTERN.test(slug) || slug.length > 80) {
+    return "The link name can only use lowercase letters, numbers and single hyphens (e.g. birthday-cakes).";
+  }
+  if (adminCategoryState.rows.some((row) => row.slug === slug && row.id !== exceptId)) {
+    return "That link name is already used by another category.";
+  }
+  return "";
+}
+
+function validateCategoryName(name, exceptId = null) {
+  if (!name) return "Give the category a name.";
+  if (name.length > CATEGORY_NAME_MAX) {
+    return `Category names can be up to ${CATEGORY_NAME_MAX} characters.`;
+  }
+  const lower = name.toLowerCase();
+  if (adminCategoryState.rows.some((row) => row.name.toLowerCase() === lower && row.id !== exceptId)) {
+    return "There's already a category with that name.";
+  }
+  return "";
+}
+
+async function createCategory(event) {
+  event?.preventDefault();
+  const nameField = document.getElementById("category-create-name");
+  const slugField = document.getElementById("category-create-slug");
+  const saveBtn = document.getElementById("category-create-save");
+  if (!nameField || !slugField) return;
+  clearFieldError(nameField);
+  clearFieldError(slugField);
+  const name = sanitizeInput(toSafeString(nameField.value).replace(/\s+/g, " ").trim());
+  const slug = toSafeString(slugField.value).trim();
+  const nameError = validateCategoryName(name);
+  if (nameError) {
+    setFieldError(nameField, nameError);
+    showNotification(nameError, "error");
+    return;
+  }
+  const slugError = validateCategorySlug(slug);
+  if (slugError) {
+    setFieldError(slugField, slugError);
+    showNotification(slugError, "error");
+    return;
+  }
+  const maxOrder = adminCategoryState.rows.reduce(
+    (max, row) => Math.max(max, row.sortOrder),
+    0,
+  );
+  const result = await runCategoryWrite({
+    actionKey: "category-create",
+    controls: [saveBtn],
+    title: "Adding category",
+    success: `${name} added. Add it to the Menu tab to show it in the header.`,
+    task: () =>
+      secureRequest(
+        CATEGORIES_ENDPOINT,
+        "POST",
+        { name, slug, sort_order: maxOrder + 10 },
+        { authRequired: true, retries: 1, timeout: 15000 },
+      ),
+  });
+  if (result.ok) {
+    nameField.value = "";
+    slugField.value = "";
+    delete slugField.dataset.touched;
+    syncCategoryCreateSlug();
+    renderCategoriesPanel();
+  }
+}
+
+function renderCategoryDetail(category) {
+  const view = document.getElementById("category-detail-view");
+  if (!view) return;
+  const fragment = document.createDocumentFragment();
+
+  const back = makeAdminTextButton("All categories", "fa-arrow-left");
+  back.classList.add("category-back");
+  back.addEventListener("click", () => {
+    adminCategoryState.openId = null;
+    renderCategoriesPanel();
+    document
+      .querySelector(`#categories-list [data-id="${category.id}"] button`)
+      ?.focus();
+  });
+  fragment.appendChild(back);
+
+  // Name + description.
+  const form = document.createElement("form");
+  form.className = "category-detail-form";
+  form.noValidate = true;
+  const heading = document.createElement("h3");
+  heading.textContent = category.name;
+  form.appendChild(heading);
+
+  const nameWrap = document.createElement("div");
+  nameWrap.className = "home-section-field";
+  const nameLabel = document.createElement("label");
+  nameLabel.setAttribute("for", "category-detail-name");
+  nameLabel.textContent = "Name";
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.id = "category-detail-name";
+  nameInput.maxLength = CATEGORY_NAME_MAX;
+  nameInput.value = category.name;
+  nameWrap.append(nameLabel, nameInput);
+
+  const descWrap = document.createElement("div");
+  descWrap.className = "home-section-field";
+  const descLabel = document.createElement("label");
+  descLabel.setAttribute("for", "category-detail-description");
+  descLabel.textContent = "Description (optional, shown under the heading on its page)";
+  const descInput = document.createElement("textarea");
+  descInput.id = "category-detail-description";
+  descInput.rows = 2;
+  descInput.maxLength = CATEGORY_DESCRIPTION_MAX;
+  descInput.value = category.description;
+  descWrap.append(descLabel, descInput);
+
+  const saveBtn = makeAdminTextButton("Save name", "fa-save", "btn btn-admin");
+  saveBtn.type = "submit";
+  const help = document.createElement("small");
+  help.className = "form-help";
+  help.textContent =
+    "Renaming changes the name everywhere (menu, home page, cards). Its link stays the same.";
+  form.append(nameWrap, descWrap, help, saveBtn);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveCategoryDetails(category.id, nameInput, descInput, saveBtn);
+  });
+  fragment.appendChild(form);
+
+  // Link (slug).
+  const linkBox = document.createElement("div");
+  linkBox.className = "category-link-box";
+  const linkText = document.createElement("p");
+  linkText.className = "category-link-text";
+  const linkLabel = document.createElement("strong");
+  linkLabel.textContent = "Link: ";
+  const linkCode = document.createElement("code");
+  linkCode.textContent = `index.html?category=${category.slug}`;
+  linkText.append(linkLabel, linkCode);
+  const changeLink = makeAdminTextButton("Change link...", "fa-link");
+  const slugWrap = document.createElement("div");
+  slugWrap.className = "category-slug-edit";
+  slugWrap.hidden = true;
+  const slugField = document.createElement("div");
+  slugField.className = "home-section-field";
+  const slugLabel = document.createElement("label");
+  slugLabel.setAttribute("for", "category-detail-slug");
+  slugLabel.textContent = "New link name";
+  const slugInput = document.createElement("input");
+  slugInput.type = "text";
+  slugInput.id = "category-detail-slug";
+  slugInput.maxLength = 80;
+  slugInput.value = category.slug;
+  slugField.append(slugLabel, slugInput);
+  const slugWarn = document.createElement("small");
+  slugWarn.className = "form-help category-warning";
+  slugWarn.textContent =
+    "Old links to this category (shared links, bookmarks, the hero button) stop working if you change it.";
+  const slugSave = makeAdminTextButton("Save link", "fa-save");
+  slugWrap.append(slugField, slugWarn, slugSave);
+  changeLink.addEventListener("click", () => {
+    slugWrap.hidden = !slugWrap.hidden;
+    if (!slugWrap.hidden) slugInput.focus();
+  });
+  slugSave.addEventListener("click", () =>
+    saveCategorySlug(category.id, slugInput, slugSave),
+  );
+  linkBox.append(linkText, changeLink, slugWrap);
+  fragment.appendChild(linkBox);
+
+  // Products in it.
+  const inHeading = document.createElement("h4");
+  const members = category.itemIds
+    .map((id) => getAdminCategoryProduct(id))
+    .filter(Boolean);
+  inHeading.textContent = `Products in ${category.name} (${members.length})`;
+  fragment.appendChild(inHeading);
+  const inList = document.createElement("ul");
+  inList.className = "category-product-list";
+  if (members.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "category-empty";
+    empty.textContent = "No products yet. Add some below.";
+    inList.appendChild(empty);
+  }
+  members.forEach((product) => {
+    const id = toSafeString(product.id);
+    const li = document.createElement("li");
+    li.className = "category-product-row";
+    const name = document.createElement("span");
+    name.className = "category-product-name";
+    name.textContent = adminProductTitle(product);
+    if (toSafeString(product.main_category_id) === category.id) {
+      const badge = document.createElement("span");
+      badge.className = "category-main-badge";
+      badge.textContent = "Main";
+      name.append(" ", badge);
+    }
+    const remove = makeAdminTextButton("Remove", "fa-xmark");
+    remove.setAttribute("aria-label", `Remove ${adminProductTitle(product)} from ${category.name}`);
+    remove.addEventListener("click", () => removeProductFromCategory(category.id, id, remove));
+    li.append(name, remove);
+    inList.appendChild(li);
+  });
+  fragment.appendChild(inList);
+
+  // Add products.
+  const addHeading = document.createElement("h4");
+  addHeading.textContent = "Add products";
+  fragment.appendChild(addHeading);
+  const candidates = adminCategoryState.products.filter(
+    (item) => isUuidLike(item?.id) && !category.itemIds.includes(toSafeString(item.id)),
+  );
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "category-add-search";
+  search.placeholder = "Search products";
+  search.setAttribute("aria-label", "Search products to add");
+  const picker = document.createElement("ul");
+  picker.className = "category-add-list";
+  candidates.forEach((product) => {
+    const li = document.createElement("li");
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = toSafeString(product.id);
+    const current = adminCategoriesForProduct(toSafeString(product.id))
+      .map((row) => row.name)
+      .join(", ");
+    const text = document.createElement("span");
+    text.textContent = adminProductTitle(product);
+    label.append(box, text);
+    if (current) {
+      const small = document.createElement("small");
+      small.textContent = current;
+      label.appendChild(small);
+    }
+    li.dataset.search = adminProductTitle(product).toLowerCase();
+    li.appendChild(label);
+    picker.appendChild(li);
+  });
+  if (candidates.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "category-empty";
+    empty.textContent = "Every product is already in this category.";
+    picker.appendChild(empty);
+    search.hidden = true;
+  }
+  search.addEventListener("input", () => {
+    const q = search.value.trim().toLowerCase();
+    Array.from(picker.children).forEach((li) => {
+      if (!li.dataset.search) return;
+      li.hidden = Boolean(q) && !li.dataset.search.includes(q);
+    });
+  });
+  const addBtn = makeAdminTextButton("Add selected", "fa-plus", "btn btn-admin");
+  addBtn.disabled = candidates.length === 0;
+  addBtn.addEventListener("click", () => {
+    const ids = Array.from(picker.querySelectorAll("input:checked")).map((box) => box.value);
+    addProductsToCategory(category.id, ids, addBtn);
+  });
+  fragment.append(search, picker, addBtn);
+
+  // Delete.
+  const del = makeAdminTextButton("Delete this category", "fa-trash", "btn btn-danger category-delete");
+  del.addEventListener("click", () => deleteCategory(category.id, del));
+  fragment.appendChild(del);
+
+  view.replaceChildren(fragment);
+}
+
+async function saveCategoryDetails(categoryId, nameInput, descInput, saveBtn) {
+  const category = getAdminCategory(categoryId);
+  if (!category) return;
+  clearFieldError(nameInput);
+  const name = sanitizeInput(toSafeString(nameInput.value).replace(/\s+/g, " ").trim());
+  const description = sanitizeInput(toSafeString(descInput.value).trim()).slice(
+    0,
+    CATEGORY_DESCRIPTION_MAX,
+  );
+  const nameError = validateCategoryName(name, categoryId);
+  if (nameError) {
+    setFieldError(nameInput, nameError);
+    showNotification(nameError, "error");
+    return;
+  }
+  const renamed = name !== category.name;
+  const result = await runCategoryWrite({
+    actionKey: `category-save-${categoryId}`,
+    controls: [saveBtn],
+    title: "Saving category",
+    success: renamed ? `Renamed to ${name}.` : "Category saved.",
+    task: async () => {
+      await secureRequest(
+        `${CATEGORIES_ENDPOINT}?id=eq.${uuidList([categoryId])[0]}`,
+        "PATCH",
+        { name, description: description || null },
+        { authRequired: true, retries: 1, timeout: 15000 },
+      );
+      if (renamed) {
+        // Keep the old text column in step for products whose main this is.
+        await secureRequest(
+          `${API_ENDPOINTS.MENU}?main_category_id=eq.${categoryId}`,
+          "PATCH",
+          { category: name },
+          { authRequired: true, retries: 1, timeout: 15000 },
+        );
+      }
+    },
+  });
+  if (result.ok) renderCategoriesPanel();
+}
+
+async function saveCategorySlug(categoryId, slugInput, saveBtn) {
+  const category = getAdminCategory(categoryId);
+  if (!category) return;
+  clearFieldError(slugInput);
+  const slug = toSafeString(slugInput.value).trim();
+  if (slug === category.slug) {
+    showNotification("The link is unchanged.", "info");
+    return;
+  }
+  const slugError = validateCategorySlug(slug, categoryId);
+  if (slugError) {
+    setFieldError(slugInput, slugError);
+    showNotification(slugError, "error");
+    return;
+  }
+  const confirmed = await openCategoryDialog({
+    title: "Change this category's link?",
+    message: [
+      `index.html?category=${category.slug} will stop working.`,
+      `The new link is index.html?category=${slug}. Update anything that points at the old one (shared links, the hero button).`,
+    ],
+    confirmLabel: "Change link",
+    danger: true,
+  });
+  if (!confirmed) return;
+  const result = await runCategoryWrite({
+    actionKey: `category-slug-${categoryId}`,
+    controls: [saveBtn],
+    title: "Changing link",
+    success: "Link changed.",
+    task: () =>
+      secureRequest(
+        `${CATEGORIES_ENDPOINT}?id=eq.${uuidList([categoryId])[0]}`,
+        "PATCH",
+        { slug },
+        { authRequired: true, retries: 1, timeout: 15000 },
+      ),
+  });
+  if (result.ok) renderCategoriesPanel();
+}
+
+async function addProductsToCategory(categoryId, productIds, button) {
+  const category = getAdminCategory(categoryId);
+  if (!category) return;
+  if (productIds.length === 0) {
+    showNotification("Tick the products to add first.", "error");
+    return;
+  }
+  // Products with no (valid) main category get this one as main.
+  const needMain = productIds.filter((id) => {
+    const main = toSafeString(getAdminCategoryProduct(id)?.main_category_id);
+    return !main || !getAdminCategory(main);
+  });
+  const result = await runCategoryWrite({
+    actionKey: `category-add-${categoryId}`,
+    controls: [button],
+    title: "Adding products",
+    success: `${productIds.length} ${productIds.length === 1 ? "product" : "products"} added to ${category.name}.`,
+    task: async () => {
+      await linkProductsToCategory(categoryId, productIds);
+      await setProductsMainCategory(needMain, category);
+    },
+  });
+  if (result.ok) renderCategoriesPanel();
+}
+
+async function removeProductFromCategory(categoryId, productId, button) {
+  const category = getAdminCategory(categoryId);
+  const product = getAdminCategoryProduct(productId);
+  if (!category || !product) return;
+  const others = adminCategoriesForProduct(productId).filter((row) => row.id !== categoryId);
+  if (others.length === 0) {
+    const message = `${adminProductTitle(product)} is only in ${category.name}. Add it to another category first: every product needs a main category.`;
+    setCategoriesStatus(message);
+    showNotification(message, "error");
+    return;
+  }
+  const isMain = toSafeString(product.main_category_id) === categoryId;
+  const newMain = others[0];
+  const result = await runCategoryWrite({
+    actionKey: `category-remove-${categoryId}-${productId}`,
+    controls: [button],
+    title: "Removing product",
+    success: isMain
+      ? `Removed. ${adminProductTitle(product)}'s main category is now ${newMain.name}.`
+      : `${adminProductTitle(product)} removed from ${category.name}.`,
+    task: async () => {
+      if (isMain) await setProductsMainCategory([productId], newMain);
+      await unlinkProductsFromCategory(categoryId, [productId]);
+    },
+  });
+  if (result.ok) renderCategoriesPanel();
+}
+
+// Removes a deleted category from nav_menu and home_sections. Returns true
+// when site_settings was changed.
+async function removeCategoryFromSiteSettings(categoryId, slug = "") {
+  const rows = await secureRequest(
+    `${SITE_SETTINGS_ENDPOINT}?id=eq.1&select=*`,
+    "GET",
+    null,
+    { authRequired: true, suppressNotifications: true, timeout: 15000, retries: 2 },
+  );
+  const row = Array.isArray(rows) ? rows[0] || null : null;
+  if (!row) return false;
+  const patch = {};
+  const nav = row.nav_menu;
+  if (nav && Array.isArray(nav.items)) {
+    const items = nav.items.filter(
+      (item) => !(item && item.type === "category" && item.id === categoryId),
+    );
+    if (items.length !== nav.items.length) patch.nav_menu = { ...nav, items };
+  }
+  const home = row.home_sections;
+  if (home && Array.isArray(home.sections)) {
+    // By id, and an old "category:<slug>" key saved before the table.
+    const keys = new Set([`category:${categoryId}`]);
+    if (slug) keys.add(`category:${foldHomeCategoryKey(slug)}`);
+    const sections = home.sections.filter(
+      (section) => !keys.has(toSafeString(section?.key)),
+    );
+    if (sections.length !== home.sections.length) {
+      patch.home_sections = { ...home, sections };
+    }
+  }
+  if (Object.keys(patch).length === 0) return false;
+  await secureRequest(`${SITE_SETTINGS_ENDPOINT}?id=eq.1`, "PATCH", patch, {
+    authRequired: true,
+    retries: 1,
+    timeout: 15000,
+  });
+  return true;
+}
+
+async function deleteCategory(categoryId, button) {
+  const category = getAdminCategory(categoryId);
+  if (!category) return;
+  const mains = adminCategoryState.products.filter(
+    (item) => toSafeString(item?.main_category_id) === categoryId,
+  );
+  const others = adminCategoryState.rows.filter((row) => row.id !== categoryId);
+  if (mains.length > 0 && others.length === 0) {
+    const message = `${category.name} is the main category of ${mains.length} ${mains.length === 1 ? "product" : "products"}. Add another category first, so they can move to it.`;
+    setCategoriesStatus(message);
+    showNotification(message, "error");
+    return;
+  }
+  let targetSelect = null;
+  let body = null;
+  if (mains.length > 0) {
+    body = document.createElement("div");
+    body.className = "home-section-field";
+    const label = document.createElement("label");
+    label.setAttribute("for", "category-delete-target");
+    label.textContent = `Move these products to (their new main category):`;
+    const names = document.createElement("small");
+    names.className = "form-help";
+    names.textContent = mains.map(adminProductTitle).join(", ");
+    targetSelect = makeCategorySelect(others, "Choose a category");
+    targetSelect.id = "category-delete-target";
+    targetSelect.required = true;
+    body.append(label, targetSelect, names);
+  }
+  const count = category.itemIds.length;
+  const confirmed = await openCategoryDialog({
+    title: `Delete ${category.name}?`,
+    message: [
+      `Its ${count} ${count === 1 ? "product stays" : "products stay"} in the shop; only the category goes. It is also removed from the menu and the home page.`,
+      `index.html?category=${category.slug} will show "category not found".`,
+    ],
+    body,
+    confirmLabel: "Delete category",
+    danger: true,
+  });
+  if (!confirmed) return;
+  const target = targetSelect ? getAdminCategory(targetSelect.value) : null;
+  if (mains.length > 0 && !target) {
+    showNotification("Choose where to move the products first.", "error");
+    return;
+  }
+  const result = await runCategoryWrite({
+    actionKey: `category-delete-${categoryId}`,
+    controls: [button],
+    title: "Deleting category",
+    success: target
+      ? `${category.name} deleted. Its products moved to ${target.name}.`
+      : `${category.name} deleted.`,
+    changeType: "all",
+    task: async () => {
+      if (target) {
+        const ids = mains.map((item) => toSafeString(item.id));
+        await linkProductsToCategory(target.id, ids);
+        await setProductsMainCategory(ids, target);
+      }
+      await secureRequest(
+        `${CATEGORIES_ENDPOINT}?id=eq.${uuidList([categoryId])[0]}`,
+        "DELETE",
+        null,
+        { authRequired: true, retries: 1, timeout: 15000 },
+      );
+      await removeCategoryFromSiteSettings(categoryId, category.slug);
+    },
+  });
+  if (result.ok) {
+    if (adminCategoryState.openId === categoryId) adminCategoryState.openId = null;
+    renderCategoriesPanel();
+  }
+}
+
+// ================== Menu tab (site_settings.nav_menu) ==================
+// Rows: { type: "deals" | "category" | "link", id?, label?, href?, visible }.
+let navMenuRows = [];
+let navMenuColumnMissing = false;
+
+function setNavMenuStatus(message) {
+  const status = document.getElementById("nav-menu-status");
+  if (status) status.textContent = message || "";
+}
+
+function normalizeNavMenuRows(raw) {
+  const rows = [];
+  const seen = new Set();
+  toArray(raw?.items).forEach((item) => {
+    if (!item || typeof item !== "object") return;
+    const visible = item.visible !== false;
+    if (item.type === "deals") {
+      if (seen.has("deals")) return;
+      seen.add("deals");
+      rows.push({ type: "deals", visible });
+    } else if (item.type === "category") {
+      const id = toSafeString(item.id);
+      if (!getAdminCategory(id) || seen.has(`category:${id}`)) return;
+      seen.add(`category:${id}`);
+      rows.push({ type: "category", id, visible });
+    } else if (item.type === "link") {
+      const label = toSafeString(item.label).trim().slice(0, NAV_MENU_LABEL_MAX);
+      const href = toSafeString(item.href).trim();
+      if (!label || href.length > NAV_MENU_HREF_MAX || !NAV_MENU_LINK_PATTERN.test(href)) return;
+      rows.push({ type: "link", label, href, visible });
+    }
+  });
+  return rows;
+}
+
+// What the storefront shows with no nav_menu saved: Deals, then the
+// categories that have products.
+function defaultNavMenuRows() {
+  return [
+    { type: "deals", visible: true },
+    ...adminCategoryState.rows
+      .filter((row) => row.itemIds.length > 0)
+      .map((row) => ({ type: "category", id: row.id, visible: true })),
+  ];
+}
+
+function navMenuRowLabel(row) {
+  if (row.type === "deals") return "Deals";
+  if (row.type === "category") return getAdminCategory(row.id)?.name || "Category";
+  return row.label;
+}
+
+function navMenuRowKind(row) {
+  if (row.type === "deals") return "Shown while something is on sale";
+  if (row.type === "category") {
+    const count = getAdminCategory(row.id)?.itemIds.length || 0;
+    return count ? "Category" : "Category (no products yet: hidden on the site)";
+  }
+  return `Link · ${row.href}`;
+}
+
+async function loadNavMenuPanel() {
+  setNavMenuStatus("Loading the menu...");
+  let row = null;
+  try {
+    const [, rows] = await Promise.all([
+      loadAdminCategories(true),
+      secureRequest(`${SITE_SETTINGS_ENDPOINT}?id=eq.1&select=*`, "GET", null, {
+        authRequired: true,
+        suppressNotifications: true,
+        timeout: 15000,
+        retries: 2,
+      }),
+    ]);
+    row = Array.isArray(rows) ? rows[0] || null : null;
+  } catch (error) {
+    debugWarn("Menu load failed:", error?.message || error);
+    setNavMenuStatus("Couldn't load the menu. Try the tab again.");
+    return false;
+  }
+  const saveBtn = document.getElementById("nav-menu-save");
+  if (!row) {
+    setNavMenuStatus(SITE_SETTINGS_MISSING_MESSAGE);
+    return false;
+  }
+  navMenuColumnMissing =
+    adminCategoryState.missing ||
+    !Object.prototype.hasOwnProperty.call(row, "nav_menu");
+  if (navMenuColumnMissing) {
+    setNavMenuStatus(CATEGORIES_MISSING_MESSAGE);
+    if (saveBtn) saveBtn.disabled = true;
+    navMenuRows = [];
+    renderNavMenuEditor();
+    return false;
+  }
+  if (saveBtn) saveBtn.disabled = false;
+  if (row.nav_menu && Array.isArray(row.nav_menu.items)) {
+    navMenuRows = normalizeNavMenuRows(row.nav_menu);
+    setNavMenuStatus("");
+  } else {
+    navMenuRows = defaultNavMenuRows();
+    setNavMenuStatus("Not saved yet: this is the automatic menu. Save to keep your own.");
+  }
+  renderNavMenuEditor();
+  return true;
+}
+
+function renderNavMenuPreview() {
+  const preview = document.getElementById("nav-menu-preview");
+  if (!preview) return;
+  const labels = navMenuRows.filter((row) => row.visible).map(navMenuRowLabel);
+  preview.textContent = labels.length
+    ? `The menu reads: ${labels.join(" · ")}`
+    : "The menu is empty: the header shows no links.";
+}
+
+function renderNavMenuAddControls() {
+  const type = document.getElementById("nav-menu-add-type");
+  const categorySelect = document.getElementById("nav-menu-add-category");
+  if (!type || !categorySelect) return;
+  const dealsOption = type.querySelector('option[value="deals"]');
+  if (dealsOption) dealsOption.disabled = navMenuRows.some((row) => row.type === "deals");
+  const used = new Set(navMenuRows.filter((r) => r.type === "category").map((r) => r.id));
+  const available = adminCategoryState.rows.filter((row) => !used.has(row.id));
+  const fresh = makeCategorySelect(
+    available,
+    available.length ? "Choose a category" : "Every category is in the menu",
+  );
+  categorySelect.replaceChildren(...Array.from(fresh.children));
+  const categoryOption = type.querySelector('option[value="category"]');
+  if (categoryOption) categoryOption.disabled = available.length === 0;
+  if (type.selectedOptions[0]?.disabled) type.value = "";
+  syncNavMenuAddFields();
+}
+
+function syncNavMenuAddFields() {
+  const type = document.getElementById("nav-menu-add-type")?.value || "";
+  const categoryWrap = document.getElementById("nav-menu-add-category-wrap");
+  const linkWrap = document.getElementById("nav-menu-add-link-wrap");
+  if (categoryWrap) categoryWrap.hidden = type !== "category";
+  if (linkWrap) linkWrap.hidden = type !== "link";
+}
+
+function renderNavMenuEditor(focus) {
+  const list = document.getElementById("nav-menu-list");
+  if (!list) return;
+  const fragment = document.createDocumentFragment();
+  if (navMenuRows.length === 0 && !navMenuColumnMissing) {
+    const empty = document.createElement("li");
+    empty.className = "category-empty";
+    empty.textContent = "No items. Add Deals, a category or a link below.";
+    fragment.appendChild(empty);
+  }
+  navMenuRows.forEach((row, index) => {
+    const label = navMenuRowLabel(row);
+    const li = document.createElement("li");
+    li.className = "nav-menu-row";
+    li.dataset.index = String(index);
+    if (!row.visible) li.classList.add("is-hidden");
+
+    const order = document.createElement("span");
+    order.className = "home-section-order";
+    order.setAttribute("aria-hidden", "true");
+    order.textContent = String(index + 1);
+
+    const name = document.createElement("div");
+    name.className = "home-section-name";
+    const strong = document.createElement("strong");
+    strong.textContent = label;
+    const small = document.createElement("small");
+    small.textContent = navMenuRowKind(row);
+    name.append(strong, small);
+
+    const visibleLabel = document.createElement("label");
+    visibleLabel.className = "home-section-visible";
+    const visible = document.createElement("input");
+    visible.type = "checkbox";
+    visible.checked = row.visible;
+    visible.addEventListener("change", () => {
+      row.visible = visible.checked;
+      li.classList.toggle("is-hidden", !visible.checked);
+      renderNavMenuPreview();
+    });
+    visibleLabel.append(visible, document.createTextNode(" Show"));
+
+    const moves = document.createElement("div");
+    moves.className = "home-section-moves";
+    [
+      ["up", "fa-arrow-up", -1],
+      ["down", "fa-arrow-down", 1],
+    ].forEach(([direction, icon, step]) => {
+      const button = makeAdminIconButton(
+        icon,
+        `Move ${label} ${direction}`,
+        "btn btn-secondary btn-small home-section-move",
+      );
+      button.dataset.direction = direction;
+      const target = index + step;
+      button.disabled = target < 0 || target >= navMenuRows.length;
+      button.addEventListener("click", () => {
+        const [moved] = navMenuRows.splice(index, 1);
+        navMenuRows.splice(target, 0, moved);
+        renderNavMenuEditor({ row: moved, direction });
+      });
+      moves.appendChild(button);
+    });
+    const remove = makeAdminIconButton(
+      "fa-xmark",
+      `Remove ${label} from the menu`,
+      "btn btn-danger btn-small home-section-move",
+    );
+    remove.addEventListener("click", () => {
+      navMenuRows.splice(index, 1);
+      renderNavMenuEditor();
+      document.getElementById("nav-menu-add-type")?.focus();
+    });
+    moves.appendChild(remove);
+
+    li.append(order, name, visibleLabel, moves);
+    fragment.appendChild(li);
+  });
+  list.replaceChildren(fragment);
+  renderNavMenuPreview();
+  renderNavMenuAddControls();
+  if (focus) {
+    const li = list.children[navMenuRows.indexOf(focus.row)];
+    const button =
+      li?.querySelector(`[data-direction="${focus.direction}"]:not(:disabled)`) ||
+      li?.querySelector(".home-section-move:not(:disabled)");
+    button?.focus();
+  }
+}
+
+function addNavMenuItem() {
+  const typeField = document.getElementById("nav-menu-add-type");
+  const type = typeField?.value || "";
+  if (navMenuColumnMissing) return;
+  if (type === "deals") {
+    if (navMenuRows.some((row) => row.type === "deals")) return;
+    navMenuRows.push({ type: "deals", visible: true });
+  } else if (type === "category") {
+    const select = document.getElementById("nav-menu-add-category");
+    const category = getAdminCategory(select?.value || "");
+    if (!category) {
+      showNotification("Choose a category to add.", "error");
+      select?.focus();
+      return;
+    }
+    navMenuRows.push({ type: "category", id: category.id, visible: true });
+  } else if (type === "link") {
+    const labelField = document.getElementById("nav-menu-add-link-label");
+    const hrefField = document.getElementById("nav-menu-add-link-href");
+    clearFieldError(labelField);
+    clearFieldError(hrefField);
+    const label = sanitizeInput(toSafeString(labelField?.value).replace(/\s+/g, " ").trim());
+    const href = toSafeString(hrefField?.value).trim();
+    if (!label || label.length > NAV_MENU_LABEL_MAX) {
+      const message = `Give the link a label (up to ${NAV_MENU_LABEL_MAX} characters).`;
+      setFieldError(labelField, message);
+      showNotification(message, "error");
+      return;
+    }
+    if (!href || href.length > NAV_MENU_HREF_MAX || !NAV_MENU_LINK_PATTERN.test(href)) {
+      const message =
+        "The link must be a page on this site, e.g. about.html or /order.html. Links to other sites aren't allowed in the menu.";
+      setFieldError(hrefField, message);
+      showNotification(message, "error");
+      return;
+    }
+    navMenuRows.push({ type: "link", label, href, visible: true });
+    labelField.value = "";
+    hrefField.value = "";
+  } else {
+    showNotification("Choose what to add first.", "error");
+    typeField?.focus();
+    return;
+  }
+  if (typeField) typeField.value = "";
+  renderNavMenuEditor();
+}
+
+async function saveNavMenu() {
+  if (navMenuColumnMissing) {
+    showNotification(CATEGORIES_MISSING_MESSAGE, "error");
+    return;
+  }
+  const items = navMenuRows.map((row) => {
+    if (row.type === "category") return { type: "category", id: row.id, visible: row.visible };
+    if (row.type === "link") {
+      return { type: "link", label: row.label, href: row.href, visible: row.visible };
+    }
+    return { type: "deals", visible: row.visible };
+  });
+  const saveBtn = document.getElementById("nav-menu-save");
+  const result = await runAdminAction({
+    actionKey: "nav-menu-save",
+    controls: [saveBtn].filter(Boolean),
+    progressTitle: "Saving the menu",
+    progressText: "Saving...",
+    task: async (progress) => {
+      const baselineVersion = (await fetchServerUpdateSignal()).contentVersion;
+      const saved = await secureRequest(
+        `${SITE_SETTINGS_ENDPOINT}?id=eq.1`,
+        "PATCH",
+        { nav_menu: { v: 1, items } },
+        { authRequired: true, retries: 1, timeout: 15000 },
+      );
+      const row = Array.isArray(saved) ? saved[0] || null : saved;
+      if (!row || typeof row !== "object") throw new Error(SITE_SETTINGS_MISSING_MESSAGE);
+      const contentVersion = await ensureContentVersionAfterWrite(baselineVersion, "all");
+      markPublicContentCacheDirty();
+      navMenuRows = normalizeNavMenuRows(row.nav_menu);
+      renderNavMenuEditor();
+      setNavMenuStatus("Menu saved.");
+      progress.complete("Menu saved");
+      showNotification("Menu saved.", "success");
+      dataSync.notifyDataChanged("update", "all", { contentVersion });
+      return row;
+    },
+  });
+  if (!result.ok && !result.skipped) {
+    const message = /nav_menu|42703|PGRST204/.test(toSafeString(result.error?.message))
+      ? CATEGORIES_MISSING_MESSAGE
+      : result.error?.message || "Failed to save the menu";
+    setNavMenuStatus(message);
+    showNotification(message, "error");
+  }
+}
+
+// ================== Products form: categories ==================
+// Table mode: ticked categories + a required main category. Legacy mode
+// (SQL not run): the single #menu-category select, unchanged.
+function isMenuCategoryMultiMode() {
+  return adminCategoryState.loaded && !adminCategoryState.missing;
+}
+
+function syncMenuCategoryMode() {
+  const multi = document.getElementById("menu-categories-multi");
+  const single = document.getElementById("menu-category-single");
+  const on = isMenuCategoryMultiMode();
+  if (multi) multi.hidden = !on;
+  if (single) single.hidden = on;
+  if (!on) return;
+  // Keep what is ticked in an open form; otherwise the product's own.
+  const box = document.getElementById("menu-categories-checks");
+  if (box && box.querySelector("input[type='checkbox']")) {
+    renderMenuCategoryChecks(
+      getTickedMenuCategoryIds(),
+      toSafeString(document.getElementById("menu-main-category")?.value),
+    );
+    return;
+  }
+  const id = toSafeString(document.getElementById("menu-id")?.value).trim();
+  const product = id ? getAdminCategoryProduct(id) : null;
+  renderMenuCategoryChecks(
+    id ? adminCategoriesForProduct(id).map((row) => row.id) : [],
+    toSafeString(product?.main_category_id),
+  );
+}
+
+function renderMenuCategoryChecks(selectedIds = [], mainId = "") {
+  const box = document.getElementById("menu-categories-checks");
+  const main = document.getElementById("menu-main-category");
+  if (!box || !main) return;
+  const selected = new Set(selectedIds);
+  const fragment = document.createDocumentFragment();
+  if (adminCategoryState.rows.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "form-help";
+    empty.textContent = "No categories yet. Add one in the Categories tab first.";
+    fragment.appendChild(empty);
+  }
+  adminCategoryState.rows.forEach((category) => {
+    const label = document.createElement("label");
+    label.className = "menu-category-check";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = category.id;
+    input.checked = selected.has(category.id);
+    input.addEventListener("change", () => syncMenuMainCategoryOptions());
+    label.append(input, document.createTextNode(` ${category.name}`));
+    fragment.appendChild(label);
+  });
+  box.replaceChildren(fragment);
+  syncMenuMainCategoryOptions(mainId);
+}
+
+function getTickedMenuCategoryIds() {
+  return Array.from(
+    document.querySelectorAll("#menu-categories-checks input[type='checkbox']:checked"),
+  ).map((input) => input.value);
+}
+
+function syncMenuMainCategoryOptions(preferred) {
+  const main = document.getElementById("menu-main-category");
+  if (!main) return;
+  const keep = preferred !== undefined ? preferred : main.value;
+  const ticked = getTickedMenuCategoryIds()
+    .map((id) => getAdminCategory(id))
+    .filter(Boolean);
+  const fresh = makeCategorySelect(
+    ticked,
+    ticked.length ? "Choose the main category" : "Tick at least one category",
+  );
+  main.replaceChildren(...Array.from(fresh.children));
+  if (ticked.some((row) => row.id === keep)) main.value = keep;
+  else if (ticked.length === 1) main.value = ticked[0].id;
+  else main.value = "";
+}
+
+// { ids, main } or { error, field }.
+function readMenuCategoryChoice() {
+  const ids = getTickedMenuCategoryIds().filter((id) => getAdminCategory(id));
+  const mainField = document.getElementById("menu-main-category");
+  if (ids.length === 0) {
+    return {
+      error: adminCategoryState.rows.length
+        ? "Tick at least one category."
+        : "Add a category in the Categories tab first.",
+      field: document.getElementById("menu-categories-checks"),
+    };
+  }
+  const main = getAdminCategory(toSafeString(mainField?.value));
+  if (!main || !ids.includes(main.id)) {
+    return { error: "Choose the main category.", field: mainField };
+  }
+  return { ids, main };
+}
+
+// After a product save: add/remove its links to match the ticked list.
+async function syncProductCategoryLinks(productId, wantedIds) {
+  if (!isUuidLike(productId)) return;
+  const current = adminCategoriesForProduct(productId).map((row) => row.id);
+  const add = wantedIds.filter((id) => !current.includes(id));
+  const remove = current.filter((id) => !wantedIds.includes(id));
+  for (const categoryId of add) {
+    await linkProductsToCategory(categoryId, [productId]);
+  }
+  if (remove.length) {
+    await secureRequest(
+      `${PRODUCT_CATEGORIES_ENDPOINT}?menu_item_id=eq.${productId}&category_id=in.(${uuidList(remove).join(",")})`,
+      "DELETE",
+      null,
+      { authRequired: true, retries: 1, timeout: 15000 },
+    );
   }
 }
 
@@ -2095,6 +3627,7 @@ async function refreshAdminUiFromSync(changeType = "all", payload = {}) {
 
   clearDataCache();
   resetLoadedTabs();
+  adminCategoryState.loadedAt = 0;
   queueStatsPanelRefresh(320);
 
   const tasks = [];
@@ -2106,6 +3639,7 @@ async function refreshAdminUiFromSync(changeType = "all", payload = {}) {
   } else {
     if (normalizedType === "menu") {
       if (activeTab === "menu") tasks.push(renderMenuItems(true));
+      if (activeTab === "categories") tasks.push(loadAdminTabData("categories", true));
     }
     if (normalizedType === "carousel" && activeTab === "carousel") {
       tasks.push(renderCarouselItems(true));
@@ -5416,6 +6950,10 @@ async function renderMenuItems(forceRefresh = false) {
     container.replaceChildren(fragment);
     cacheItemsForType("menu", sortedItems);
     populateMenuCategorySelect(); // keeps the current choice
+    // Categories table (supabase-categories.sql): multi-select + main.
+    Promise.resolve(loadAdminCategories(forceRefresh))
+      .then(syncMenuCategoryMode)
+      .catch(() => {});
   } catch (error) {
     console.error(`Error rendering menu items:`, error);
     cacheItemsForType("menu", []);
@@ -5625,13 +7163,18 @@ async function saveMenuItem(e) {
     return;
   }
 
-  const categoryResult = resolveMenuCategoryForSave();
+  // Categories table: ticked categories + main (the text column keeps the
+  // main's name). Before the SQL has run: the single select, as before.
+  const multiCategory = isMenuCategoryMultiMode();
+  const categoryResult = multiCategory
+    ? readMenuCategoryChoice()
+    : resolveMenuCategoryForSave();
   if (categoryResult.error) {
     setFieldError(categoryResult.field || categoryField, categoryResult.error);
     showNotification(categoryResult.error, "error");
     return;
   }
-  const category = categoryResult.value;
+  const category = multiCategory ? categoryResult.main.name : categoryResult.value;
 
   if (!Number.isFinite(rawPriceValue) || rawPriceValue < 0) {
     setFieldError(priceField, "Price must be 0 or higher.");
@@ -5717,6 +7260,7 @@ async function saveMenuItem(e) {
         is_available: isAvailable,
         display_order: displayOrder,
       };
+      if (multiCategory) formData.main_category_id = categoryResult.main.id;
       // Calories left the form (admin round); the column stays and is not
       // sent, so a stored value is kept.
       // Phase 8a columns come from an owner-run SQL file. Send each one only
@@ -5760,6 +7304,10 @@ async function saveMenuItem(e) {
         savedRecord.image = recordCandidate?.image ?? existingUrl ?? "";
       }
       const savedId = toSafeString(savedRecord.id).trim();
+      if (multiCategory && savedId) {
+        await syncProductCategoryLinks(savedId, categoryResult.ids);
+        await loadAdminCategories(true).catch(() => {});
+      }
       const normalization = await normalizeDisplayOrderConflicts(
         "menu",
         savedId,
@@ -5819,6 +7367,12 @@ async function editMenuItem(id) {
     document.getElementById("menu-description").value = item.description;
     document.getElementById("menu-price").value = item.price;
     populateMenuCategorySelect(item.category || "");
+    if (isMenuCategoryMultiMode()) {
+      renderMenuCategoryChecks(
+        adminCategoriesForProduct(toSafeString(item.id)).map((row) => row.id),
+        toSafeString(item.main_category_id),
+      );
+    }
     document.getElementById("menu-tags").value = Array.isArray(item.tags)
       ? item.tags.join(", ")
       : "";
@@ -7291,6 +8845,7 @@ function resetMenuForm() {
     imageField.required = false; // photo optional (2026-12-20)
   }
   populateMenuCategorySelect("");
+  if (isMenuCategoryMultiMode()) renderMenuCategoryChecks([], "");
   document.getElementById("menu-image-preview").innerHTML = "";
   document.getElementById("menu-form-container").style.display = "none";
   isEditing = false;
@@ -7591,6 +9146,30 @@ function setupEventListeners() {
       }
     });
   }
+
+  // Categories tab + Menu tab (supabase-categories.sql).
+  const categoryCreateForm = document.getElementById("category-create-form");
+  if (categoryCreateForm) {
+    categoryCreateForm.addEventListener("submit", createCategory);
+  }
+  const categoryCreateName = document.getElementById("category-create-name");
+  if (categoryCreateName) {
+    categoryCreateName.addEventListener("input", syncCategoryCreateSlug);
+  }
+  const categoryCreateSlug = document.getElementById("category-create-slug");
+  if (categoryCreateSlug) {
+    categoryCreateSlug.addEventListener("input", () => {
+      // Typing a link name stops it following the name; clearing it resumes.
+      if (categoryCreateSlug.value.trim()) categoryCreateSlug.dataset.touched = "true";
+      else delete categoryCreateSlug.dataset.touched;
+      syncCategoryCreateSlug();
+    });
+  }
+  document
+    .getElementById("nav-menu-add-type")
+    ?.addEventListener("change", syncNavMenuAddFields);
+  document.getElementById("nav-menu-add-btn")?.addEventListener("click", addNavMenuItem);
+  document.getElementById("nav-menu-save")?.addEventListener("click", saveNavMenu);
 
   const siteSettingsForm = document.getElementById("site-settings-form");
   if (siteSettingsForm) {

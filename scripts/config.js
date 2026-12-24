@@ -14,6 +14,8 @@ const API_ENDPOINTS = {
   THEMES: "/rest/v1/website_themes",
   CAROUSEL: "/rest/v1/hero_carousel",
   SITE_SETTINGS: "/rest/v1/site_settings",
+  CATEGORIES: "/rest/v1/categories",
+  PRODUCT_CATEGORIES: "/rest/v1/product_categories",
 };
 
 window.SUPABASE_CONFIG = SUPABASE_CONFIG;
