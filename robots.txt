@@ -2,5 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /admin-panel.html
 
-# Use a relative sitemap entry so the file remains portable across environments
-Sitemap: /sitemap.xml
+Sitemap: https://tokebakes-ten.vercel.app/sitemap.xml
