@@ -63,6 +63,7 @@ than pages.
 | P-3 | Visible polish after C-1 (owner, 2026-12-23): 32px logo-to-links gap, translucent dark category pill, auto-hiding desktop scrollbar (green scrollbar-track strip removed), Font Awesome cart-plus on the card add button (SW v73, the one bump for C-1 + P-3) | **Committed locally**, awaiting owner review/push. No SQL. See "P-3 Visible polish" below |
 | C-1 | Cleanup + performance: dead CSS/JS/tokens out, duplicate theme and option requests merged, admin theme previews lazy, smaller SW precache, font preconnects. No visible or behavioural change | **Committed locally** (e67c749..7599d90, five commits), verified against P-2 with the local harness, awaiting owner review/push. No SQL. SW bump shared with P-3. See "C-1 Cleanup + performance" below |
 | CAT-1 | Categories as records (many per product, one main) + header menu editor: SQL, admin Categories and Menu tabs, multi-category product form, storefront header/menu/rows/pages/cards/breadcrumbs/search/related read the records | Built, **committed locally (16d8c02 SQL, 3ba24b6 admin, storefront after it), not pushed**. Owner runs `supabase/supabase-categories.sql` **after the push is live**. See "CAT-1" below |
+| P-4 | Aesthetic polish after CAT-1: no "All products" / missing header links on first load (cached links + heading drawn at parse time, held space and fade-in on a first visit), steadier product page skeleton, new empty-cart illustration, admin Categories row buttons tidied | Built, **committed locally (b23d988, 379377b, admin tidy after them), not pushed**. No SQL. See "P-4" below |
 | R-1 | Announcement bar fix, admin "Home page" tab, warmer cart page, PWA/service worker retired, one scroll handler, global refresh fixes, PageSpeed follow-ups (fonts link, hero preload, card thumbnails, accessibility) | Built, **committed locally (544b912..HEAD), not pushed**. Owner runs two additive SQL files. See "R-1" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
@@ -162,6 +163,33 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### P-4 Aesthetic polish after CAT-1 (2026-12-24)
+Three commits, not pushed, no SQL. One new storage key,
+`toke_bakes_header_links_v1` (nothing renamed or removed). Verified in the
+local harness (mock Supabase, headless Chromium, Lighthouse mobile preset
+against the mock with the host mapping checked in `/__log`).
+- **First load.** index.html's early script marks category URLs
+  (`html[data-heading-pending]`); an inline script after
+  `#catalogue-heading` puts in the cached category name or a skeleton bar
+  (`aria-busy`), never "All products". TBHeaderNav saves the links it
+  draws with the PC layout and list width; an inline script after the
+  header on every page with one (index, product, order, privacy, terms)
+  draws them before script.js runs. No saved copy:
+  `html[data-header-links="pending"]` keeps the phone menu button's slot,
+  a placeholder pill holds the links' place on PC, and the links fade in
+  once the menu, `TBCategories.settled()` and the site settings are all
+  known (6 s fallback). Product page: the skeleton holds the screen below
+  the header and has a breadcrumb line.
+- **CLS (mock).** Lighthouse mobile: category 0.002 -> 0.001, product
+  0.120 -> 0.000. Category page at 1024px (header links on a second row):
+  first visit 0.28 -> 0.035, repeat 0.20 -> 0. A small shift while the
+  stylesheet and logo settle (about 0.03 at 1024px) was there before.
+- **Empty cart.** Redrawn SVG (open box, ribbon and bow, frosted cupcake
+  with cherry, sprinkles); token colours mixed with `--background`, checked
+  in all six themes; same canvas, label and one-time bob.
+- **Admin.** Categories rows: text buttons 40px like the round buttons,
+  actions centred and right-aligned on phones (as Menu / Home page tabs).
 
 ### CAT-1 Categories as records + menu editor (2026-12-24)
 Three commits (SQL, admin, storefront), not pushed. No storage key renamed
