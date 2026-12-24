@@ -249,6 +249,35 @@ harness (mock Supabase + headless Chromium); production was only read.
   `order_now`: "Most loved" is unaffected). C-1's Lighthouse numbers were
   therefore measured with live data. Fixed runner: start Chrome with the
   rules and run `lighthouse --port`; verify via the mock's `/__log`.
+  Cleanup: `supabase/supabase-cleanup-lighthouse-events.sql` (owner runs
+  it; count first, guarded delete).
+- **Follow-up before push (2026-12-24, commits 02fa2b7..39c847d):**
+  - Phone right-edge strip: the global `::-webkit-scrollbar { width }`
+    turns Android Chromium's overlay scrollbar into a classic 10px one,
+    and `scrollbar-gutter: stable` then reserved it. Both (and the custom
+    track/thumb) are now inside `(hover: hover) and (pointer: fine)`.
+    Touch: gutter 0 at 360/390/430 on home, category, product, cart.
+    (DevTools' `mobile: true` emulation hides the root scrollbar: measure
+    with a touch pointer via blink-settings + `OverlayScrollbar`.)
+  - Cream sheet peeking: the product configurator panel, closed by
+    transform only, with an upward shadow. Closed now = `visibility:
+    hidden` (after the slide), `inert`, `aria-hidden`, and translated by
+    100% + 4rem + the safe area.
+  - Phone slim bar shows the compact logo (same size and 16px inset as
+    the normal phone header).
+  - Hero: first slide is static in index.html (`[data-static-slide]`,
+    `<picture>`, fetchpriority high, 1920x1080); carousel.js adopts the
+    same `<img>` node. Mock LCP first visit 390px 2.53 -> 0.64 s, 1366px
+    2.77 -> 1.03 s; phones fetch only the -mobile file.
+  - Layout shift: an inline script before `<header>` draws the
+    announcement from `toke_bakes_flash_bar_early` (snapshot script.js
+    keeps) before the first paint; a bar that arrives after the first
+    paint (first visit) floats bottom-left instead of pushing the page.
+    The home skeleton row sits inside the rows list and matches the real
+    row within 2-5px at 360-1920. Mock 412px 4x CPU first visit: home CLS
+    0.168 -> 0.001, cart 0.040 -> 0.001; slow-network repeat home 0.045 ->
+    0. Left as is: the product page's footer settles as the product loads
+    (0.04-0.05, was 0.08-0.22).
 
 ### P-3 Visible polish (2026-12-24, SW v73)
 Deliberate visible changes, separate from C-1 (whose diff is zero). No SQL.
