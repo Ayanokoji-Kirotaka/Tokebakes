@@ -7487,14 +7487,22 @@ function ensureProductConfiguratorStyles() {
       letter-spacing: 0.01em;
       color: var(--primary);
     }
+    /* Closed = not rendered at all (R-1 follow-up): on Android the fixed
+       layer can lag the collapsing toolbar, and a sheet that was only
+       translated below the edge peeked in (cream top + its shadow).
+       visibility flips after the closing slide (280ms). */
     .product-configurator {
       position: fixed;
       inset: 0;
       z-index: 5000;
       pointer-events: none;
+      visibility: hidden;
+      transition: visibility 0s linear 300ms;
     }
     .product-configurator.visible {
       pointer-events: auto;
+      visibility: visible;
+      transition-delay: 0s;
     }
     .product-configurator .pc-backdrop {
       position: absolute;
@@ -7510,7 +7518,8 @@ function ensureProductConfiguratorStyles() {
       flex-direction: column;
       background: var(--background);
       color: var(--text);
-      transform: translateY(100%);
+      /* Past the edge by its shadow and the safe area too. */
+      transform: translateY(calc(100% + 4rem + env(safe-area-inset-bottom, 0px)));
       transition: transform 280ms cubic-bezier(0.2, 0.9, 0.3, 1);
       border-radius: 22px 22px 0 0;
       overflow: hidden;
@@ -7970,6 +7979,8 @@ function ensureProductConfiguratorDom() {
     root = document.createElement("div");
     root.id = "product-configurator";
     root.className = "product-configurator";
+    root.setAttribute("aria-hidden", "true");
+    root.inert = true;
     root.innerHTML = buildConfiguratorMarkup("modal");
     document.body.appendChild(root);
   }
@@ -8224,6 +8235,7 @@ function closeProductConfigurator() {
   resetProductConfiguratorState();
   dom.root.classList.remove("visible");
   dom.root.setAttribute("aria-hidden", "true");
+  dom.root.inert = true;
   dom.title.textContent = "";
   dom.description.textContent = "";
   dom.basePrice.textContent = "₦0";
@@ -8281,6 +8293,7 @@ async function openProductConfigurator(item) {
 
   activateConfigurator(dom, item, groups);
 
+  dom.root.inert = false;
   dom.root.classList.add("visible");
   dom.root.setAttribute("aria-hidden", "false");
   document.body.classList.add("product-configurator-open");

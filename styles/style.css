@@ -131,7 +131,15 @@ html {
   min-height: 100%;
   overflow-x: hidden;
   scroll-behavior: smooth;
-  scrollbar-gutter: stable;
+}
+
+/* Mouse/trackpad only (R-1 follow-up). On touch screens the system overlay
+   scrollbar takes no space; a reserved gutter showed as a pale band down
+   the right edge on Android (Brave, Chrome). */
+@media (hover: hover) and (pointer: fine) {
+  html {
+    scrollbar-gutter: stable;
+  }
 }
 
 body {
@@ -1359,25 +1367,30 @@ html.tb-hero-pending .hero .hero-copy {
   }
 }
 
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
+/* Mouse/trackpad only (R-1 follow-up): any ::-webkit-scrollbar style makes
+   Chromium on Android drop its overlay scrollbar for a classic one that
+   takes 10px of width; that was the pale strip on phones. */
+@media (hover: hover) and (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
 
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 
-::-webkit-scrollbar-thumb {
-  background-color: color-mix(in srgb, var(--text) 24%, var(--background));
-  background-clip: padding-box;
-  border: 3px solid transparent;
-  border-radius: var(--radius-pill);
-}
+  ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--text) 24%, var(--background));
+    background-clip: padding-box;
+    border: 3px solid transparent;
+    border-radius: var(--radius-pill);
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--text) 42%, var(--background));
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--text) 42%, var(--background));
+  }
 }
 
 /* The page's own scrollbar on desktop (owner, 2026-12-23): with a mouse or
@@ -4308,6 +4321,12 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   html[data-page-header="hero"][data-header-slim] #site-header .header-inner {
     min-height: var(--slim-bar-h);
     padding: 0.25rem 1rem;
+  }
+
+  /* Phones have no category links in the slim bar, so the logo stays
+     (R-1 follow-up): same lockup and steps as the normal phone header. */
+  html[data-page-header="hero"][data-header-slim] #site-header .brand-home {
+    display: flex;
   }
 }
 
