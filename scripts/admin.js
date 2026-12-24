@@ -1170,6 +1170,11 @@ async function loadAdminTabData(tabId, force = false) {
     return;
   }
 
+  if (tabId === "home") {
+    if (await loadHomeSectionsPanel()) loadedAdminTabs.add(tabId);
+    return;
+  }
+
   if (tabId === "content") {
     // Only mark it loaded on success, so a failed load retries on the next
     // tab click; a loaded form is not re-filled over unsaved edits.
@@ -1380,6 +1385,340 @@ async function saveSiteSettings(event) {
       actionResult.error?.message || "Failed to save site content",
       "error",
     );
+  }
+}
+
+// ---------------------------------------------------------------------
+// Home page tab (R-1): site_settings.home_sections (jsonb). Layout only:
+// order, show/hide, heading and item count per home row. Which products a
+// row shows stays automatic, so no surface holds a product list.
+// Same shape and rules as script.js normalizeHomeSections / renderHome.
+// ---------------------------------------------------------------------
+const HOME_SECTIONS_LIMIT_MIN = 4;
+const HOME_SECTIONS_LIMIT_MAX = 12;
+const HOME_SECTIONS_LIMIT_DEFAULT = 8;
+const HOME_SECTIONS_MISSING_MESSAGE =
+  "The home page layout isn't set up yet. Run supabase/supabase-home-sections.sql in Supabase, then reload this page.";
+// Rows currently in the editor: { key, defaultTitle, visible, title, limit }.
+let homeSectionsRows = [];
+
+function setHomeSectionsStatus(message) {
+  const status = document.getElementById("home-sections-status");
+  if (status) status.textContent = message || "";
+}
+
+// Same folding as the storefront's category keys (script.js fold()).
+function foldHomeCategoryKey(value) {
+  let text = toSafeString(value).toLowerCase();
+  try {
+    text = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  } catch {}
+  return text.replace(/\s+/g, " ").trim();
+}
+
+// Same as script.js formatCategoryLabel: "birthday-cakes" -> "Birthday Cakes".
+function formatHomeCategoryLabel(raw) {
+  return toSafeString(raw)
+    .trim()
+    .replace(/[-_]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+// The storefront's default order: "Most loved", categories biggest first
+// (available products; ties alphabetical), then Deals.
+function buildDefaultHomeSections(menuItems) {
+  const byKey = new Map();
+  toArray(menuItems).forEach((item) => {
+    if (!item || item.is_available === false) return;
+    const key = foldHomeCategoryKey(item.category);
+    if (!key) return;
+    const existing = byKey.get(key);
+    if (existing) existing.count += 1;
+    else byKey.set(key, { key, label: formatHomeCategoryLabel(item.category), count: 1 });
+  });
+  const categories = Array.from(byKey.values()).sort(
+    (a, b) => b.count - a.count || a.label.localeCompare(b.label),
+  );
+  return [
+    { key: "most-loved", defaultTitle: "Most loved" },
+    ...categories.map((c) => ({ key: `category:${c.key}`, defaultTitle: c.label })),
+    { key: "deals", defaultTitle: "Deals" },
+  ];
+}
+
+// Saved order first (keys the shop still has), then new sections at the end.
+function mergeHomeSections(defaults, saved) {
+  const byKey = new Map(defaults.map((d) => [d.key, d]));
+  const rows = [];
+  const placed = new Set();
+  const savedList = Array.isArray(saved?.sections) ? saved.sections : [];
+  savedList.forEach((section) => {
+    const key = toSafeString(section?.key);
+    const def = byKey.get(key);
+    if (!def || placed.has(key)) return;
+    placed.add(key);
+    const limit = Math.round(Number(section.limit));
+    rows.push({
+      key,
+      defaultTitle: def.defaultTitle,
+      visible: section.visible !== false,
+      title: toSafeString(section.title).trim().slice(0, 60),
+      limit: Number.isFinite(limit)
+        ? Math.min(HOME_SECTIONS_LIMIT_MAX, Math.max(HOME_SECTIONS_LIMIT_MIN, limit))
+        : HOME_SECTIONS_LIMIT_DEFAULT,
+    });
+  });
+  defaults.forEach((def) => {
+    if (placed.has(def.key)) return;
+    rows.push({
+      key: def.key,
+      defaultTitle: def.defaultTitle,
+      visible: true,
+      title: "",
+      limit: HOME_SECTIONS_LIMIT_DEFAULT,
+    });
+  });
+  return rows;
+}
+
+function readHomeSectionsEditor() {
+  const list = document.getElementById("home-sections-list");
+  if (!list) return;
+  Array.from(list.children).forEach((li, index) => {
+    const row = homeSectionsRows[index];
+    if (!row || li.dataset.key !== row.key) return;
+    row.visible = Boolean(li.querySelector("[data-home-visible]")?.checked);
+    row.title = toSafeString(li.querySelector("[data-home-title]")?.value)
+      .trim()
+      .slice(0, 60);
+    const limit = Math.round(Number(li.querySelector("[data-home-limit]")?.value));
+    row.limit = Number.isFinite(limit)
+      ? Math.min(HOME_SECTIONS_LIMIT_MAX, Math.max(HOME_SECTIONS_LIMIT_MIN, limit))
+      : HOME_SECTIONS_LIMIT_DEFAULT;
+  });
+}
+
+function renderHomeSectionsEditor(focusKey, focusDirection) {
+  const list = document.getElementById("home-sections-list");
+  if (!list) return;
+  const fragment = document.createDocumentFragment();
+  homeSectionsRows.forEach((row, index) => {
+    const li = document.createElement("li");
+    li.className = "home-section-row";
+    li.dataset.key = row.key;
+    if (!row.visible) li.classList.add("is-hidden");
+    const idBase = `home-section-${index}`;
+
+    const order = document.createElement("span");
+    order.className = "home-section-order";
+    order.textContent = String(index + 1);
+    order.setAttribute("aria-hidden", "true");
+
+    const name = document.createElement("div");
+    name.className = "home-section-name";
+    const strong = document.createElement("strong");
+    strong.textContent = row.defaultTitle;
+    const kind = document.createElement("small");
+    kind.textContent =
+      row.key === "most-loved"
+        ? "Most popular products"
+        : row.key === "deals"
+          ? "Products on sale"
+          : "Category";
+    name.append(strong, kind);
+
+    const visibleLabel = document.createElement("label");
+    visibleLabel.className = "home-section-visible";
+    const visible = document.createElement("input");
+    visible.type = "checkbox";
+    visible.checked = row.visible;
+    visible.dataset.homeVisible = "";
+    visible.addEventListener("change", () => {
+      li.classList.toggle("is-hidden", !visible.checked);
+    });
+    visibleLabel.append(visible, document.createTextNode(" Show"));
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "home-section-field";
+    const titleLabel = document.createElement("label");
+    titleLabel.setAttribute("for", `${idBase}-title`);
+    titleLabel.textContent = "Heading";
+    const title = document.createElement("input");
+    title.type = "text";
+    title.id = `${idBase}-title`;
+    title.maxLength = 60;
+    title.placeholder = row.defaultTitle;
+    title.value = row.title;
+    title.dataset.homeTitle = "";
+    titleWrap.append(titleLabel, title);
+
+    const limitWrap = document.createElement("div");
+    limitWrap.className = "home-section-field home-section-field--limit";
+    const limitLabel = document.createElement("label");
+    limitLabel.setAttribute("for", `${idBase}-limit`);
+    limitLabel.textContent = "Items";
+    const limit = document.createElement("select");
+    limit.id = `${idBase}-limit`;
+    limit.dataset.homeLimit = "";
+    for (let n = HOME_SECTIONS_LIMIT_MIN; n <= HOME_SECTIONS_LIMIT_MAX; n += 1) {
+      const option = document.createElement("option");
+      option.value = String(n);
+      option.textContent = String(n);
+      if (n === row.limit) option.selected = true;
+      limit.appendChild(option);
+    }
+    limitWrap.append(limitLabel, limit);
+
+    const moves = document.createElement("div");
+    moves.className = "home-section-moves";
+    [
+      ["up", "fa-arrow-up", -1],
+      ["down", "fa-arrow-down", 1],
+    ].forEach(([direction, icon, step]) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn btn-secondary btn-small home-section-move";
+      button.dataset.direction = direction;
+      button.setAttribute("aria-label", `Move ${row.defaultTitle} ${direction}`);
+      const i = document.createElement("i");
+      i.className = `fas ${icon}`;
+      i.setAttribute("aria-hidden", "true");
+      button.appendChild(i);
+      const target = index + step;
+      button.disabled = target < 0 || target >= homeSectionsRows.length;
+      button.addEventListener("click", () => {
+        readHomeSectionsEditor();
+        const [moved] = homeSectionsRows.splice(index, 1);
+        homeSectionsRows.splice(target, 0, moved);
+        renderHomeSectionsEditor(moved.key, direction);
+      });
+      moves.appendChild(button);
+    });
+
+    li.append(order, name, visibleLabel, titleWrap, limitWrap, moves);
+    fragment.appendChild(li);
+  });
+  list.replaceChildren(fragment);
+  if (focusKey) {
+    const li = Array.from(list.children).find((n) => n.dataset.key === focusKey);
+    const button =
+      li?.querySelector(`.home-section-move[data-direction="${focusDirection}"]:not(:disabled)`) ||
+      li?.querySelector(".home-section-move:not(:disabled)");
+    if (button) button.focus();
+  }
+}
+
+async function loadHomeSectionsPanel() {
+  setHomeSectionsStatus("Loading home page layout...");
+  let row = null;
+  let menuItems = [];
+  try {
+    const [settingsRows, items] = await Promise.all([
+      secureRequest(`${SITE_SETTINGS_ENDPOINT}?id=eq.1&select=*`, "GET", null, {
+        authRequired: true,
+        suppressNotifications: true,
+        timeout: 15000,
+        retries: 2,
+      }),
+      loadDataFromSupabase(API_ENDPOINTS.MENU),
+    ]);
+    row = Array.isArray(settingsRows) ? settingsRows[0] || null : null;
+    menuItems = Array.isArray(items) ? items : [];
+  } catch (error) {
+    debugWarn("Home sections load failed:", error?.message || error);
+    setHomeSectionsStatus("Couldn't load the home page layout. Try the tab again.");
+    return false;
+  }
+  if (!row) {
+    setHomeSectionsStatus(SITE_SETTINGS_MISSING_MESSAGE);
+    return false;
+  }
+  if (!Object.prototype.hasOwnProperty.call(row, "home_sections")) {
+    setHomeSectionsStatus(HOME_SECTIONS_MISSING_MESSAGE);
+  } else {
+    setHomeSectionsStatus("");
+  }
+  homeSectionsRows = mergeHomeSections(
+    buildDefaultHomeSections(menuItems),
+    row.home_sections,
+  );
+  renderHomeSectionsEditor();
+  return true;
+}
+
+async function saveHomeSections(reset = false) {
+  readHomeSectionsEditor();
+  const payload = {
+    home_sections: reset
+      ? null
+      : {
+          v: 1,
+          sections: homeSectionsRows.map((row) => ({
+            key: row.key,
+            visible: row.visible,
+            title: row.title,
+            limit: row.limit,
+          })),
+        },
+  };
+  const saveBtn = document.getElementById("home-sections-save");
+  const resetBtn = document.getElementById("home-sections-reset");
+  const actionResult = await runAdminAction({
+    actionKey: "home-sections-save",
+    controls: [saveBtn, resetBtn].filter(Boolean),
+    progressTitle: "Saving home page",
+    progressText: "Saving...",
+    task: async (progress) => {
+      const baselineVersion = (await fetchServerUpdateSignal()).contentVersion;
+      let result;
+      try {
+        result = await secureRequest(
+          `${SITE_SETTINGS_ENDPOINT}?id=eq.1`,
+          "PATCH",
+          payload,
+          { authRequired: true, retries: 1, timeout: 15000 },
+        );
+      } catch (error) {
+        if (/home_sections|42703|PGRST204/i.test(toSafeString(error?.message))) {
+          throw new Error(HOME_SECTIONS_MISSING_MESSAGE);
+        }
+        throw error;
+      }
+      const saved = Array.isArray(result) ? result[0] || null : result;
+      if (!saved || typeof saved !== "object") {
+        throw new Error(SITE_SETTINGS_MISSING_MESSAGE);
+      }
+      // The table's trigger bumps the version with 'all'; this only bumps
+      // again if that didn't happen. Open storefronts redraw their rows.
+      const contentVersion = await ensureContentVersionAfterWrite(
+        baselineVersion,
+        "all",
+      );
+      markPublicContentCacheDirty();
+      homeSectionsRows = mergeHomeSections(
+        homeSectionsRows.map(({ key, defaultTitle }) => ({ key, defaultTitle })),
+        saved.home_sections,
+      );
+      renderHomeSectionsEditor();
+      setHomeSectionsStatus(
+        reset ? "Home page is back to the default layout." : "Home page saved.",
+      );
+      progress.complete("Home page saved");
+      showNotification(
+        reset ? "Home page reset to default." : "Home page saved.",
+        "success",
+      );
+      dataSync.notifyDataChanged("update", "all", { contentVersion });
+      return saved;
+    },
+  });
+  if (!actionResult.ok && !actionResult.skipped) {
+    const message = actionResult.error?.message || "Failed to save the home page";
+    setHomeSectionsStatus(message);
+    showNotification(message, "error");
   }
 }
 
@@ -6975,6 +7314,19 @@ function setupEventListeners() {
       closeMenuOptionsManager();
     });
   });
+
+  const homeSectionsSave = document.getElementById("home-sections-save");
+  if (homeSectionsSave) {
+    homeSectionsSave.addEventListener("click", () => saveHomeSections(false));
+  }
+  const homeSectionsReset = document.getElementById("home-sections-reset");
+  if (homeSectionsReset) {
+    homeSectionsReset.addEventListener("click", () => {
+      if (window.confirm("Put the home page back to the default layout?")) {
+        saveHomeSections(true);
+      }
+    });
+  }
 
   const siteSettingsForm = document.getElementById("site-settings-form");
   if (siteSettingsForm) {

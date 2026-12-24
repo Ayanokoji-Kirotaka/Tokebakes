@@ -1536,6 +1536,79 @@ function flashBarEndOfLagosDay(ms) {
   );
 }
 
+// ---- Home page sections (R-1) ----
+// site_settings.home_sections (jsonb, admin "Home page" tab): the order,
+// visibility, heading and item count of the home rows. Layout only: which
+// products a row shows stays automatic (popularity / category / on sale),
+// so no surface holds its own product list. null = today's default layout.
+// Shape: { v: 1, sections: [{ key, visible, title, limit }] } where key is
+// "most-loved", "deals" or "category:<folded category>".
+const HOME_SECTION_LIMIT_MIN = 4;
+const HOME_SECTION_LIMIT_MAX = 12;
+const HOME_SECTION_LIMIT_DEFAULT = 8;
+
+function normalizeHomeSections(raw) {
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.sections)) {
+    return null;
+  }
+  const seen = new Set();
+  const sections = [];
+  raw.sections.slice(0, 100).forEach((section) => {
+    if (!section || typeof section !== "object") return;
+    const key = toSafeString(section.key).trim().slice(0, 120);
+    const valid =
+      key === "most-loved" ||
+      key === "deals" ||
+      (key.startsWith("category:") && key.length > 9);
+    if (!valid || seen.has(key)) return;
+    seen.add(key);
+    const limit = Math.round(Number(section.limit));
+    sections.push({
+      key,
+      visible: section.visible !== false,
+      title: toSafeString(section.title).trim().slice(0, 60),
+      limit: Number.isFinite(limit)
+        ? Math.min(HOME_SECTION_LIMIT_MAX, Math.max(HOME_SECTION_LIMIT_MIN, limit))
+        : HOME_SECTION_LIMIT_DEFAULT,
+    });
+  });
+  return sections.length ? { v: 1, sections } : null;
+}
+
+// The current home layout. set() fires "tb:home-layout" when it changes, so
+// an open home page redraws its rows (content sync -> refreshSiteSettings).
+// whenSettled() resolves once the first settings answer (cache, fetch or
+// failure) is in, so the first draw of the rows can wait for it.
+window.TBHomeLayout = (function createHomeLayoutStore() {
+  let layout = null;
+  let settled = false;
+  let resolveSettled = null;
+  const settledPromise = new Promise((resolve) => {
+    resolveSettled = resolve;
+  });
+  function settle() {
+    if (settled) return;
+    settled = true;
+    resolveSettled();
+  }
+  return {
+    get: () => layout,
+    set(next) {
+      const before = JSON.stringify(layout);
+      layout = next || null;
+      settle();
+      if (JSON.stringify(layout) !== before) {
+        try {
+          window.dispatchEvent(new CustomEvent("tb:home-layout"));
+        } catch {}
+      }
+    },
+    settle,
+    isSettled: () => settled,
+    whenSettled: () => settledPromise,
+  };
+})();
+
 // "2026-12-26" for the Lagos day an end time falls on, or "".
 function flashBarLagosDateKey(ms) {
   if (!Number.isFinite(ms)) return "";
@@ -1559,6 +1632,7 @@ function normalizeSiteSettings(raw) {
     flashBarEndsAt: flashBarEndOfLagosDay(endsAtMs),
     flashBarEndDateKey: flashBarLagosDateKey(endsAtMs),
     dealsRowEnabled: raw.deals_row_enabled === true,
+    homeSections: normalizeHomeSections(raw.home_sections),
     factDelivery: toSafeString(raw.fact_delivery).trim().slice(0, 80),
     factNotice: toSafeString(raw.fact_notice).trim().slice(0, 80),
     factHowToOrder: toSafeString(raw.fact_how_to_order).trim().slice(0, 80),
@@ -1760,6 +1834,7 @@ function renderFlashBar(settings) {
 // still edits them; the data is left alone.
 function renderSiteSettingsSurfaces(settings) {
   renderFlashBar(settings);
+  window.TBHomeLayout.set(settings ? settings.homeSections : null);
 }
 
 async function refreshSiteSettings(forceRefresh = false) {
@@ -1774,7 +1849,11 @@ async function refreshSiteSettings(forceRefresh = false) {
     renderSiteSettingsSurfaces(result.settings);
   } else if (result.missing) {
     renderSiteSettingsSurfaces(null);
-  } else if (forceRefresh && result.error) {
+  } else {
+    // A failure keeps the current (or default) layout; don't hold rows back.
+    window.TBHomeLayout.settle();
+  }
+  if (forceRefresh && result.error) {
     // Only a content sync forces: tell it to retry.
     throw result.error;
   }
@@ -3318,7 +3397,7 @@ window.TBStorefront = (function createStorefront() {
   // Up to 8: the visit's ranking (get_popular_items), then products on sale,
   // then the owner's display order. No duplicates, available products only
   // (the entries are the available menu).
-  function getMostLovedEntries() {
+  function getMostLovedEntries(limit = HOME_ROW_LIMIT) {
     const byId = new Map();
     state.entries.forEach((entry) => {
       const id = normalizeItemId(entry.item.id);
@@ -3327,7 +3406,7 @@ window.TBStorefront = (function createStorefront() {
     const picked = [];
     const seen = new Set();
     const add = (entry) => {
-      if (!entry || picked.length >= HOME_ROW_LIMIT) return;
+      if (!entry || picked.length >= limit) return;
       const key = normalizeItemId(entry.item.id) || entry;
       if (seen.has(key)) return;
       seen.add(key);
@@ -3348,36 +3427,53 @@ window.TBStorefront = (function createStorefront() {
     const list = root?.querySelector("[data-home-rows-list]");
     if (!root || !list) return;
     const waitForRanking =
-      !mostLovedWaitOver && !window.TBPopular.isSettled();
+      !mostLovedWaitOver &&
+      (!window.TBPopular.isSettled() || !window.TBHomeLayout.isSettled());
     if (waitForRanking) startMostLovedWait();
     else root.querySelector("[data-home-skeleton]")?.remove();
     root.removeAttribute("data-home-state");
     const specs = [];
+    // Default specs (no saved layout = exactly this): "Most loved", the
+    // categories biggest first, then Deals. entriesFor(limit) picks the
+    // products; the saved layout only reorders, hides, renames and sizes.
+    const defaults = [];
     if (!waitForRanking) {
-      specs.push({
+      defaults.push({
         key: "most-loved",
         title: "Most loved",
-        entries: getMostLovedEntries(),
+        entriesFor: (limit) => getMostLovedEntries(limit),
       });
     }
     state.categories.forEach(({ key, label }) => {
-      specs.push({
+      defaults.push({
         key: `category:${key}`,
         title: label,
-        entries: state.entries
-          .filter((entry) => entry.categoryKey === key)
-          .slice(0, HOME_ROW_LIMIT),
+        entriesFor: (limit) =>
+          state.entries
+            .filter((entry) => entry.categoryKey === key)
+            .slice(0, limit),
         seeAll: { href: `index.html?category=${encodeURIComponent(key)}`, label },
       });
     });
     if (hasDeals()) {
-      specs.push({
+      defaults.push({
         key: "deals",
         title: "Deals",
-        entries: state.entries.filter(isDealEntry).slice(0, HOME_ROW_LIMIT),
+        entriesFor: (limit) =>
+          state.entries.filter(isDealEntry).slice(0, limit),
         seeAll: { href: "index.html?view=specials", label: "deals" },
       });
     }
+    applyHomeLayout(defaults, window.TBHomeLayout.get()).forEach(
+      ({ spec, title, limit }) => {
+        specs.push({
+          key: spec.key,
+          title,
+          entries: spec.entriesFor(limit),
+          seeAll: spec.seeAll,
+        });
+      },
+    );
     const existing = new Map();
     Array.from(list.children).forEach((node) => {
       if (node.dataset.homeRow) existing.set(node.dataset.homeRow, node);
@@ -3425,6 +3521,39 @@ window.TBStorefront = (function createStorefront() {
     if (browse) browse.hidden = state.entries.length === 0;
   }
 
+  // Saved layout over the default specs: saved order first, then anything
+  // not in it (a new category) at the end, shown, with defaults. Hidden
+  // sections drop out. Keys the shop doesn't have (an emptied category,
+  // no deals right now) are skipped. layout null = defaults unchanged.
+  function applyHomeLayout(defaults, layout) {
+    const toRow = (spec, saved) => ({
+      spec,
+      title: (saved && saved.title) || spec.title,
+      limit: saved ? saved.limit : HOME_ROW_LIMIT,
+    });
+    if (!layout || !Array.isArray(layout.sections)) {
+      return defaults.map((spec) => toRow(spec, null));
+    }
+    const byKey = new Map(defaults.map((spec) => [spec.key, spec]));
+    const rows = [];
+    const placed = new Set();
+    layout.sections.forEach((saved) => {
+      const spec = byKey.get(saved.key);
+      if (!spec || placed.has(saved.key)) return;
+      placed.add(saved.key);
+      if (saved.visible) rows.push(toRow(spec, saved));
+    });
+    defaults.forEach((spec) => {
+      if (!placed.has(spec.key)) rows.push(toRow(spec, null));
+    });
+    return rows;
+  }
+
+  // A saved layout arrived or changed (content sync): redraw the rows.
+  window.addEventListener("tb:home-layout", () => {
+    if (hasData() && getShopView() === "home") renderHome();
+  });
+
   // Ends the wait when the ranking settles (found, or failed: then the
   // fallback order) or after MOST_LOVED_WAIT_MS, and draws "Most loved".
   function startMostLovedWait() {
@@ -3436,7 +3565,12 @@ window.TBStorefront = (function createStorefront() {
       if (hasData() && getShopView() === "home") renderHome();
     };
     mostLovedWaitTimer = setTimeout(finish, MOST_LOVED_WAIT_MS);
-    window.TBPopular.load().then(finish, finish);
+    // The first draw also waits for the saved layout, so rows aren't drawn
+    // in the default order and then moved.
+    Promise.allSettled([
+      window.TBPopular.load(),
+      window.TBHomeLayout.whenSettled(),
+    ]).then(finish, finish);
   }
 
   // The ranking arrived after the results page drew its "Most loved" row.
