@@ -20,6 +20,8 @@ Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
 ## Always
 - Check: run `node --check` on every JS file you changed. There is no test suite.
 - Money goes through toMoney / addMoney / multiplyMoney, displayed as "₦12,500" (sign, no space, whole naira, rounded) via formatPrice.
+- When the first live hero slide changes (admin > Carousel), update the two
+  `<link rel="preload" as="image">` lines for images/hero/* in index.html.
 - Grep for a top-level name before declaring it. Classic scripts share one global
   scope; a duplicate top-level const is a SyntaxError that blanks the page.
 - Local dev writes to PRODUCTION Supabase. There is no staging. No destructive writes.

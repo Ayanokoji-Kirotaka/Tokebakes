@@ -171,6 +171,9 @@ const normalizeCarouselAsset = (value) => {
     ) {
       return "";
     }
+    // Shipped hero art keeps its plain URL so it matches the static
+    // <link rel="preload"> in index.html (R-1). Vercel revalidates it anyway.
+    if (path.startsWith("images/hero/")) return normalized;
   }
   return appendCarouselAssetVersion(normalized);
 };
@@ -438,6 +441,7 @@ class HeroCarousel {
       }
 
       this.setupCarousel({ preferredIndex: 0 });
+      if (loadResult?.fromCache) this.revealHeroCopy();
       this.syncTransitionDurationFromCss();
       await this.waitForFirstSlideReady();
       this.hideLoadingState();
@@ -450,7 +454,7 @@ class HeroCarousel {
         this.refresh(true, {
           showLoading: false,
           forceRebuild: !loadResult?.fromCache,
-        }).catch(() => {});
+        }).catch(() => this.revealHeroCopy());
       }
     } finally {
       this.announceReady();
@@ -647,6 +651,15 @@ class HeroCarousel {
       image.addEventListener("error", finish, { once: true });
       setTimeout(finish, timeoutMs);
     });
+  }
+
+  // index.html hides the static fallback copy (html.tb-hero-pending) so it
+  // doesn't flash before the first slide's text. Shown once a slide's text is
+  // in, or once we know there are no slides (the head script caps it at 4 s).
+  revealHeroCopy() {
+    try {
+      document.documentElement.classList.remove("tb-hero-pending");
+    } catch {}
   }
 
   announceReady() {
@@ -1683,6 +1696,7 @@ class HeroCarousel {
       previousSignature === nextSignature &&
       !options.forceRebuild
     ) {
+      this.revealHeroCopy();
       this.announceReady();
       return loadResult;
     }
@@ -1696,6 +1710,7 @@ class HeroCarousel {
           }
         : { preferredIndex: 0 }
     );
+    this.revealHeroCopy();
     this.syncTransitionDurationFromCss();
     await this.waitForFirstSlideReady();
     this.setupEventListeners();

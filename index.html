@@ -331,7 +331,19 @@
         }, 3200);
       })();
     </script>
+    <!-- First hero slide (R-1). Keep these in step with the first live slide
+         in admin > Carousel; carousel.js requests images/hero/* art without
+         a ?cv= token so the URLs match. -->
+    <link rel="preload" as="image" href="images/hero/festive-mobile.webp" media="(max-width: 600px)" fetchpriority="high" />
+    <link rel="preload" as="image" href="images/hero/festive-desktop.webp" media="(min-width: 601px)" fetchpriority="high" />
     <script>
+      // Hide the static fallback hero copy until carousel.js has the first
+      // slide's text (or knows there are none). 4 s cap so it never sticks.
+      (function holdHeroCopy() {
+        const root = document.documentElement;
+        root.classList.add("tb-hero-pending");
+        setTimeout(() => root.classList.remove("tb-hero-pending"), 4000);
+      })();
       (function warmHeroImageFromCache() {
         try {
           const raw = localStorage.getItem("hero_carousel_data");
@@ -342,8 +354,18 @@
           const first = slides.find((slide) => slide && slide.image);
           if (!first || !first.image) return;
 
-          const imageUrl = String(first.image).trim();
+          let imageUrl = String(first.image).trim();
           if (!imageUrl) return;
+          // Shipped art has a phone crop; carousel.js serves it at <=600px.
+          if (
+            /(^|\/)images\/hero\/[a-z0-9-]+-desktop\.webp(\?|#|$)/i.test(imageUrl) &&
+            window.matchMedia &&
+            window.matchMedia("(max-width: 600px)").matches
+          ) {
+            imageUrl = imageUrl.replace(/-desktop\.webp/i, "-mobile.webp");
+          }
+          // Already preloaded above.
+          if (/^images\/hero\/festive-(desktop|mobile)\.webp$/.test(imageUrl)) return;
 
           const img = new Image();
           img.decoding = "async";

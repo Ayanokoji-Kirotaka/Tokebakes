@@ -497,6 +497,12 @@ header {
   transform: translateZ(0);
 }
 
+/* index.html holds the fallback copy back until the first slide's text is in
+   (R-1); the box keeps its size, so nothing shifts. */
+html.tb-hero-pending .hero .hero-copy {
+  visibility: hidden;
+}
+
 .hero-copy {
   display: flex;
   flex-direction: column;
