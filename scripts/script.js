@@ -273,8 +273,14 @@ class WebsiteAutoUpdater {
       debugLog("Cart refreshed after content sync");
     }
 
+    // Once per 10s per tab (R-1): two quick admin publishes (v+1, v+2) can
+    // arrive back to back; the second refresh is silent.
     if (payload?._notifyUser && typeof showNotification === "function") {
-      showNotification("New updates are now live.", "info");
+      const now = Date.now();
+      if (now - (this.lastLiveToastAt || 0) > 10000) {
+        this.lastLiveToastAt = now;
+        showNotification("New updates are now live.", "info");
+      }
     }
   }
 

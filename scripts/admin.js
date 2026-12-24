@@ -1036,10 +1036,15 @@ async function bumpServerUpdateSignal(changeType = "all") {
   return fallback;
 }
 
+// strict (R-1): throw when the server signal could not be bumped, instead
+// of inventing a local version. The global refresh button uses it: before,
+// a failed bump still reported "Global refresh sent" while no storefront
+// would ever see a new version.
 async function ensureContentVersionAfterWrite(
   previousVersion = null,
   changeType = "all",
   forceIncrement = false,
+  strict = false,
 ) {
   const before =
     Number.isFinite(previousVersion) && previousVersion >= 0
@@ -1053,6 +1058,31 @@ async function ensureContentVersionAfterWrite(
   }
 
   const bumped = await bumpServerUpdateSignal(changeType);
+  if (strict) {
+    // bumpServerUpdateSignal falls back to a made-up local version when the
+    // RPCs fail, so confirm on the server itself (no local fallback here).
+    let confirmed = NaN;
+    try {
+      const result = await secureRequest(
+        "/rest/v1/rpc/get_update_signal",
+        "POST",
+        {},
+        { authRequired: true, retries: 1, timeout: 9000, suppressNotifications: true },
+      );
+      confirmed = Number(parseUpdateSignalPayload(result)?.contentVersion);
+    } catch {}
+    if (
+      !Number.isFinite(confirmed) ||
+      (Number.isFinite(before) && confirmed <= before)
+    ) {
+      if (Number.isFinite(before)) setStoredContentVersion(before);
+      throw new Error(
+        "Couldn't publish the update signal, so shops were not told to refresh. Try again.",
+      );
+    }
+    setStoredContentVersion(confirmed);
+    return confirmed;
+  }
   if (Number.isFinite(bumped) && bumped >= 0) {
     return bumped;
   }
@@ -1990,8 +2020,11 @@ async function refreshAdminUiFromSync(changeType = "all", payload = {}) {
     await Promise.allSettled(tasks);
   }
 
-  if (normalizedType === "all") {
+  if (normalizedType === "all" && payload?.forcedGlobalRefresh) {
     showNotification("Global refresh applied. Sync complete.", "success");
+  } else if (normalizedType === "all") {
+    // An ordinary save of site-wide content (Content / Home page tabs).
+    showNotification("Admin synced latest changes.", "info");
   } else {
     showNotification("Admin synced latest changes.", "info");
   }
@@ -2021,6 +2054,7 @@ async function runGlobalRefreshFromStats() {
       let contentVersion = await ensureContentVersionAfterWrite(
         baselineVersion,
         "all",
+        true,
         true,
       );
       const verifiedSignal = await fetchServerUpdateSignal();
@@ -2064,9 +2098,20 @@ async function runGlobalRefreshFromStats() {
       ? `v${actionResult.value}`
       : "latest version";
     setStatsStatus(
-      `Global refresh published (${versionLabel}). Active devices will sync automatically.`,
+      `Global refresh published (${versionLabel}). Open shop pages pick it up within about 35 seconds (at once when a tab is brought back to the front).`,
     );
     showNotification(`Global refresh sent (${versionLabel}).`, "success");
+    // Short cooldown (R-1): a second press right after a successful one
+    // would make every open shop refresh twice.
+    if (globalRefreshBtn) {
+      const label = Array.from(globalRefreshBtn.childNodes);
+      globalRefreshBtn.disabled = true;
+      globalRefreshBtn.textContent = "Sent \u2713";
+      setTimeout(() => {
+        globalRefreshBtn.replaceChildren(...label);
+        globalRefreshBtn.disabled = false;
+      }, 5000);
+    }
     return;
   }
 
@@ -2075,7 +2120,11 @@ async function runGlobalRefreshFromStats() {
   recordAdminError("sync", "Global refresh action failed", {
     message: actionResult.error?.message || "",
   });
-  setStatsStatus("Global refresh failed. Check diagnostics.", true);
+  const failReason = toSafeString(actionResult.error?.message).trim();
+  setStatsStatus(
+    `Global refresh failed. ${failReason || "Check diagnostics."}`,
+    true,
+  );
   showNotification("Global refresh failed.", "error");
 }
 
