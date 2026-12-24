@@ -451,8 +451,39 @@
           <button id="proceed-order" class="btn">Send order on WhatsApp</button>
         </div>
       </section>
-      <!-- "Most loved" under an empty cart (script.js renderCartPopularRow). -->
-      <section class="cart-popular" id="cart-most-loved" aria-label="Most loved" hidden></section>
+      <!-- "Most loved" under an empty cart (script.js renderCartPopularRow).
+           The skeleton holds its space until the row is filled. -->
+      <section class="cart-popular" id="cart-most-loved" aria-label="Most loved" hidden>
+        <div class="product-row home-row--skeleton" aria-hidden="true">
+          <div class="product-row-head"><span class="tb-skel tb-skel--line home-row-skel-title"></span></div>
+          <div class="product-row-track">
+            <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+            <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+            <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+            <div class="product-card-skeleton" aria-hidden="true" data-tb-skeleton><span class="tb-skel tb-skel--media"></span><span class="tb-skel tb-skel--line"></span><span class="tb-skel tb-skel--line tb-skel--short"></span></div>
+          </div>
+        </div>
+      </section>
+      <script>
+        // R-1: choose empty/filled before the first paint, so the intro and
+        // the footer don't jump when script.js runs (it re-checks the cart
+        // and owns the page from then on). Only reads the cart.
+        (function () {
+          try {
+            var list = JSON.parse(localStorage.getItem("toke_bakes_cart_v1") || "[]");
+            var empty = !Array.isArray(list) || list.length === 0;
+            var page = document.querySelector(".cart-page");
+            if (!page || page.getAttribute("data-cart-state") !== "loading") return;
+            page.setAttribute("data-cart-state", empty ? "empty" : "filled");
+            var on = page.querySelector(empty ? "[data-cart-empty]" : "[data-cart-filled]");
+            if (on) on.hidden = false;
+            if (empty) {
+              var popular = document.getElementById("cart-most-loved");
+              if (popular) popular.hidden = false;
+            }
+          } catch (e) {}
+        })();
+      </script>
     </main>
 
     <footer id="site-footer" class="bakes-footer">

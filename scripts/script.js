@@ -9258,7 +9258,8 @@ async function renderCartPopularRow(force = false) {
     holder.hidden = true;
     return;
   }
-  let section = holder.querySelector(".product-row");
+  // The static skeleton in order.html is replaced by the real row.
+  let section = holder.querySelector(".product-row.cart-popular-row");
   if (!section || force) {
     section = createProductRow({
       title: "Most loved",

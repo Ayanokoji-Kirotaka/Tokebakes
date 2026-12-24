@@ -62,6 +62,7 @@ than pages.
 | P-2 | Polish 2 (owner-approved small fixes): "Most loved" drawn once (no jump from the fallback order to the ranking), row scrollbars hidden at every width (SW v72) | Built, **committed locally (8299c25), awaiting owner review/push**. No SQL. See "P-2 Polish 2" below |
 | P-3 | Visible polish after C-1 (owner, 2026-12-23): 32px logo-to-links gap, translucent dark category pill, auto-hiding desktop scrollbar (green scrollbar-track strip removed), Font Awesome cart-plus on the card add button (SW v73, the one bump for C-1 + P-3) | **Committed locally**, awaiting owner review/push. No SQL. See "P-3 Visible polish" below |
 | C-1 | Cleanup + performance: dead CSS/JS/tokens out, duplicate theme and option requests merged, admin theme previews lazy, smaller SW precache, font preconnects. No visible or behavioural change | **Committed locally** (e67c749..7599d90, five commits), verified against P-2 with the local harness, awaiting owner review/push. No SQL. SW bump shared with P-3. See "C-1 Cleanup + performance" below |
+| R-1 | Announcement bar fix, admin "Home page" tab, warmer cart page, PWA/service worker retired, one scroll handler, global refresh fixes, PageSpeed follow-ups (fonts link, hero preload, card thumbnails, accessibility) | Built, **committed locally (544b912..HEAD), not pushed**. Owner runs two additive SQL files. See "R-1" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -160,6 +161,93 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### R-1 Announcement, Home page tab, cart, PWA out, header, refresh, PageSpeed (2026-12-24)
+One commit per part from 544b912, not pushed. No storage key renamed
+or removed, cart entry shape, `configuration_key` and the content_version
+sync unchanged, no policy touched. Everything verified in the local
+harness (mock Supabase + headless Chromium); production was only read.
+- **SQL the owner runs** (Supabase SQL editor, whole file, any time; both
+  additive and re-runnable; code works before and after):
+  `supabase/supabase-home-sections.sql` before saving the admin "Home
+  page" tab; `supabase/supabase-menu-image-thumb.sql` before uploading
+  products or pressing "Make small copies for existing products".
+- **Part 1, announcement bar.** Causes found: a dismissal remembered text
+  + link only, so a dismissed bar stayed hidden after its end date
+  changed; the admin's `datetime-local` saved the time of saving, so "26
+  Dec" ended at 10:05 Lagos time; any 4xx (400/401/403) from site_settings
+  was treated as "table missing" and wiped the bar and its cache; the old
+  SW could answer with a stale cached settings row. Fixes: `ends_at` means
+  the end of that day in Africa/Lagos (fixed UTC+1); the admin field is a
+  date and saves `<date>T23:59:59.999+01:00`; new key
+  `toke_bakes_flash_bar_dismissed_v2` = hash of text + link + Lagos end
+  date (the old key is still read and migrated once, never removed); only
+  404 / PGRST205 / 42P01 mean missing; `select=*`.
+- **Part 2, Home page tab.** `site_settings.home_sections` (jsonb, layout
+  only: per row key, visible, title, limit 4-12). `window.TBHomeLayout`
+  in script.js; renderHome applies it over the default rows; categories
+  not in the saved list are appended, shown. NULL = the old layout (DOM
+  identical to before). Saving bumps content sync, open shops redraw.
+- **Part 3, cart page.** Empty state (SVG in tokens, owner copy, "Browse
+  cakes", "See what's popular" scrolls to a Most loved row under it, no
+  send button), filled heading "Your treats", button "Send order on
+  WhatsApp". Cart logic and the WhatsApp URL byte-identical (checked).
+  `pickMostLovedItems` shared with the home row.
+- **Part 4, PWA removed.** manifest.json, sw-register.js, the install UI
+  and manifest-only icons deleted; service-worker.js is a retirement stub
+  (see section 5); "new version is ready" toast gone, content-sync toast
+  kept. Old-SW browser checked: caches and registration gone, at most one
+  reload, fresh files after.
+- **Part 5, header.** `window.TBScrollFrame`: one passive scroll listener,
+  position read once per rAF, header and scroll thumb subscribe; header
+  measuring moved off the scroll path; header transitions transform /
+  opacity only. Scroll handler time per 120 events (median of 3): touch
+  1024 440->153 ms, 1366 418->127, 1920 355->139, 390 262->116; mouse
+  1024 387->90, 1366 244->108, 1920 335->117. CLS 0, forced layouts 0,
+  switch points unchanged, no strip at the right edge.
+- **Part 6, global refresh.** strict mode in
+  `ensureContentVersionAfterWrite` confirms the bump on the server (the
+  button used to report success with a made-up local version); 5 s
+  "Sent" cooldown; storefront toast at most once per 10 s. Checked: double
+  press = one bump; home, product, cart and category tabs refreshed in
+  27-28 s without reload, one toast each; forced failure is reported.
+- **Part 7.** 7a fonts `<link>` in every head instead of the `@import`,
+  logo preloads removed. 7b static preload of the first slide
+  (festive-mobile / festive-desktop, update when the first slide changes;
+  shipped hero art has no `?cv=`), fallback hero copy hidden until the
+  slide text is in (4 s cap). 7c `menu_items.image_thumb`: admin makes a
+  480px WebP under `thumbs/` on upload + a backfill button; cards use it
+  via srcset (full photo for sharp screens), product page and cart keep
+  the original. 7d Lighthouse accessibility 87-92 -> 100 on home,
+  product, cart, category (dialog element/name, inert chat panel, 24px
+  dot targets).
+- **Part 7e, cart layout.** order.html picks empty/filled with a small
+  inline script before first paint (reads `toke_bakes_cart_v1` only) and
+  holds the Most loved row's space with the home skeleton row. Real
+  browser, 412px, 4x CPU: cart CLS 0.04 (the announcement bar insert,
+  same as before), no footer shift from the row; home 0.19-0.27 -> 0.167
+  (hero text jump gone).
+- **Lighthouse mobile, median of 3, local mock** (this machine's CPU is
+  slow: absolute scores are low, compare before/after only):
+  | page | score | FCP | LCP | TBT | SI |
+  |---|---|---|---|---|---|
+  | home | 32 -> 32 | 3.21 -> 2.86 s | 6.17 -> 6.54 s | 13.9 -> 7.9 s | 10.5 -> 9.1 s |
+  | product | 32 -> 36 | 3.09 -> 2.75 s | 7.63 -> 6.50 s | 6.5 -> 4.6 s | 7.2 -> 5.9 s |
+  | cart | 42 -> 41 | 3.08 -> 2.75 s | 5.52 -> 5.87 s | 3.9 -> 4.4 s | 4.5 -> 4.7 s |
+  Home LCP is the first slide image: its load delay fell 4.8 s -> 0.5 s
+  (preload), but it now waits on carousel.js creating the slide (render
+  delay). Next step if wanted: the first slide's `<img>` in the HTML.
+  Cards will shrink further once the thumbnail SQL runs and the backfill
+  is pressed (the mock had no thumbnails in these runs).
+- **Harness bug found (R-1):** `lighthouse --chrome-flags` splits on
+  spaces and dropped the host-resolver MAP rules, so earlier Lighthouse
+  runs (C-1: 2026-12-23 23:53Z-00:03Z and 2026-12-24 10:28-10:43Z, 27
+  loads; R-1: 2026-12-24 13:11-13:34Z, 26 loads) loaded the pages against
+  PRODUCTION Supabase: anon reads plus `page_view` / `menu_view` /
+  `product_view` rows in site_events (no clicks, so no `add_to_cart` /
+  `order_now`: "Most loved" is unaffected). C-1's Lighthouse numbers were
+  therefore measured with live data. Fixed runner: start Chrome with the
+  rules and run `lighthouse --port`; verify via the mock's `/__log`.
 
 ### P-3 Visible polish (2026-12-24, SW v73)
 Deliberate visible changes, separate from C-1 (whose diff is zero). No SQL.
