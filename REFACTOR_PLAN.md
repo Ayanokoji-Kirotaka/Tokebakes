@@ -59,7 +59,8 @@ than pages.
 | S-1 | Search redesign, stage 1: suggestions under the header search field (PC), full-screen search view (phones) | Built with S-2 in one round (owner asked for both, 2026-12-23), **committed locally, awaiting owner review/push** (SW v70). See "S Search redesign" below |
 | S-2 | Search redesign, stage 2: results page `?q=` with its own URL; typing no longer filters the home page | Built with S-1, same commit (SW v70). See "S Search redesign" below |
 | P-1 | Final polish: the window scrolls (not `<body>`), strip under the header removed, dead featured loader + unused card tokens deleted; phone header order logo / search / cart / menu with the panel from the right; card price row never under the add button, 38px cart-plus button (SW v71) | Built, **committed locally, awaiting owner review/push**. No SQL. See "P Final polish" below |
-| P-2 | Polish 2 (owner-approved small fixes): "Most loved" drawn once (no jump from the fallback order to the ranking), row scrollbars hidden at every width (SW v72) | Built, **not committed, awaiting owner review**. No SQL. Not browser-tested (no browser on the build machine). See "P-2 Polish 2" below |
+| P-2 | Polish 2 (owner-approved small fixes): "Most loved" drawn once (no jump from the fallback order to the ranking), row scrollbars hidden at every width (SW v72) | Built, **committed locally (8299c25), awaiting owner review/push**. No SQL. See "P-2 Polish 2" below |
+| C-1 | Cleanup + performance: dead CSS/JS/tokens out, duplicate theme and option requests merged, admin theme previews lazy, smaller SW precache, font preconnects. No visible or behavioural change | **Committed locally** (e67c749..7599d90, five commits), verified against P-2 with the local harness, awaiting owner review/push. No SQL. SW bump shared with P-3. See "C-1 Cleanup + performance" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -159,6 +160,85 @@ Owner answers:
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
 
+### C-1 Cleanup + performance (2026-12-24, commits e67c749..7599d90)
+Owner brief: no visible or behavioural change for customers or the admin.
+No SQL. No storage key, cart shape, `configuration_key` or content_version
+sync change. The SW_VERSION bump is shared with P-3 (one bump per round).
+- **1/5 dead CSS** (e67c749): rules whose selectors no page or script
+  produces (`#featured-container`, `.featured-grid`, `.storefront-featured`,
+  `.item-card-price`, `#cart-message`, `#order-via-gmail`, `.eyebrow`,
+  `.section-copy`/`.section-title`, `.brand-name`, `.add-cart`,
+  `.order-now`, `.hero-logo`, `#sync-status-indicator.updated`); admin.css
+  `.admin-discount-preview`, `#themes-loading.loading-active`,
+  `#themes-empty-state.empty-active`, `.show-overlay`; unused tokens
+  (`--accent` in every theme, `--bg-/--text-primary/-secondary`,
+  `--radius-sm`, `--accent-glow`, `--secondary-soft`, Ramadan's
+  `--primary-stop-1/2`, `--primary-gradient`, `--accent-gradient`,
+  `--bg-gradient`); `#loader img` / `img.hero-logo` in the inline
+  `#logo-critical` style of order/product/privacy/terms (no `#loader` there).
+- **2/5 dead JS** (9706484): the storefront card's `featured` context
+  (owner OK: featured items are gone; this reverses the P-1 keep note),
+  `useSupabase`, `shouldUseConservativePerfMode`, `BUSINESS_PHONE_E164`,
+  `BUSINESS_EMAIL`, `primeOrderPayloadFromCart`, the unused Gmail body built
+  on every order summary; admin Featured CRUD (`renderFeaturedItems`,
+  `save/edit/deleteFeaturedItem`, `populateFeaturedMenuSelect`,
+  `resetFeaturedForm`: its form no longer exists, and it returned before
+  doing anything) and `generateSessionToken`. Kept: featured stats,
+  export/import of `featured_items`, the `featured` sync type, endpoint
+  maps. carousel.js's `fetchWithTimeout` is now `carouselFetchWithTimeout`
+  (script.js's same-named global silently replaced it).
+- **3/5 duplicate requests** (8cb6855): ThemeManager no longer fetches the
+  active theme twice at start (init + `setupThemeAutoUpdate`), and
+  focus + visibilitychange on a tab return share one check
+  (`checkOnTabReturn`, one promise reused for 2s). Option groups and values
+  come in one PostgREST embed
+  (`product_option_groups?select=...,product_option_values(...)`,
+  `fetchMenuOptionRows`), flattened back into the same arrays, so the
+  `toke_bakes_menu_options_cache_v1` shape is unchanged; a 400 falls back
+  to the two requests. The relationship was confirmed with one read-only
+  production GET (HTTP 200). The product page takes its row from the full
+  menu (the same request the header links need) and fetches the single row
+  only for an item not in it (`fetchMenuItemForPage`). The default theme
+  link is `styles/style.css` with no `?v=`, the same URL as the base link,
+  so the browser reuses the sheet (inline head bootstraps + `applyTheme`);
+  seasonal themes keep `?v=`.
+- **4/5 admin images** (93cc527): the six Themes-tab previews have
+  width/height, `loading="lazy"`, `decoding="async"`.
+- **5/5 precache + hints** (7599d90): `icon-192.png`, `icon-512.png`
+  (byte copies of the -v3 files nothing links) and `icon-512-v3.png` left
+  PRECACHE_URLS; the files stay on the server. Preconnects to
+  fonts.googleapis.com / fonts.gstatic.com on the five public pages and the
+  admin.
+- **Verification** (local harness, section 8: mock Supabase, nothing
+  reached production). Screenshots of home, search, category, product,
+  cart, privacy x 360/390/768/1024/1366/1920 x 6 themes (570), base
+  8299c25 vs 7599d90. The pixel diffs that showed up were harness noise:
+  a theme clash from a parallel test, 1px footer snapping (the base
+  against itself shows the same on 59 of 239 re-shots) and the old
+  scrollbar-track band's timing race at 768px. Proof for every page that
+  differed (75 page/width/theme cases): every element's box (to 0.001px),
+  text, and computed style incl. `::before`/`::after` (custom properties
+  excluded, since unused tokens were deleted) are identical. Only the
+  auto-numbered `product-row-track-N` ids come out in another order
+  ("Most loved" is drawn earlier). Scripted flows (cart, options,
+  WhatsApp URL byte-for-byte, list pages, SPA hops and Back, content sync,
+  admin tabs) match; only request counts changed.
+- **Numbers, base 8299c25 -> 7599d90.**
+  Requests (harness flows, cold, fresh storage): home 62 -> 55, product
+  47 -> 40, cart 29 -> 26, privacy 29 -> 27, tab return 4 -> 3, admin first
+  load 49 -> 39 and 1.34 MB -> 0.57 MB (previews wait for the tab). SW
+  precache 1423 KB -> 854 KB raw per install/update. gzip: style.css
+  29.7 -> 27.9 KB, admin.js 57.7 -> 55.8 KB, script.js 78.2 -> 78.1 KB.
+  Lighthouse 12.8 mobile preset, local mock, median of 3 (2-core machine,
+  timings noisy; transfer depends on how many lazy images land before the
+  trace ends):
+
+  | Page | Score | LCP | TBT | Requests |
+  |---|---|---|---|---|
+  | home | 35 -> 30 | 6.47 -> 6.74 s | 7412 -> 5541 ms | 90 -> 76 |
+  | product | 35 -> 39 | 8.29 -> 6.32 s | 2063 -> 2217 ms | 55 -> 41 |
+  | cart | 33 -> 53 | 6.45 -> 4.34 s | 4145 -> 894 ms | 40 -> 29 |
+
 ### P-2 Polish 2 (2026-12-23, SW v72)
 No SQL. No storage key, cart shape, `configuration_key` or sync change.
 - **"Most loved" flicker.** On a visit's first home load the row was drawn
@@ -237,7 +317,8 @@ No SQL. No storage key, cart shape, `configuration_key` or sync change.
   `normalizeDateOnly`) and `featured-container` from the SPA/content lists;
   the `featured` sync change type is still accepted (a no-op), and the
   featured cache cleanup keys, `API_ENDPOINTS.FEATURED` and the card's
-  `featured` context are kept. The hero scroll effect
+  `featured` context are kept (the card context was removed in C-1, owner
+  OK). The hero scroll effect
   (`initHomeScrollEffect` and helpers, `--tb-hero-scroll-shift`) went
   too: it read `window.scrollY`, so it never ran, and would have switched
   on with window scrolling. 92 unused card colour token declarations went
@@ -4466,6 +4547,9 @@ image files (section 7).
   are not precached since 6b; since v45 they, and admin-auth-core.js, are served network-first so a deploy never pairs new admin HTML with an old admin.js) and the
   styles. Navigation is network-first (16s), with index.html as the offline
   fallback. Supabase is network-first.
+- Since C-1 the precache holds one icon (`icon-192-v3.png`); `icon-192.png`,
+  `icon-512.png` and `icon-512-v3.png` stay on the server but are not
+  precached (the browser fetches manifest icons itself at install).
 - One polling loop: update-sync's `get_update_signal` poll (35s, leader tab,
   with a cross-tab lock). ThemeManager's 45s interval was removed in 6c;
   theme changes reach every tab through update-sync.
