@@ -233,9 +233,7 @@ if (typeof document !== "undefined") {
 let currentAdmin = null;
 let isEditing = false;
 let currentEditId = null;
-let sessionTimeout = null;
-let activityMonitoringAttached = false;
-const SESSION_TIMEOUT_MINUTES = 30;
+// Inactivity sign-out lives in scripts/admin-idle-logout.js (TBAdminIdle).
 
 // Store for temporary image data
 let tempImageCache = new Map();
@@ -6456,7 +6454,7 @@ function configureAdminAuthCore() {
     cacheResponseData: cacheAdminAuthResponseData,
     onUnauthorized: () => {
       try {
-        logoutAdmin();
+        logoutAdmin({ broadcast: false });
       } catch {}
     },
     debugWarn,
@@ -6841,8 +6839,7 @@ async function checkLogin(email, password) {
     }
 
     clearStoredLoginAttempts();
-    startSessionTimeout();
-    setupActivityMonitoring();
+    startAdminIdle({ fresh: true });
     logAdminLogin("Login successful", {
       email: maskedEmail,
     });
@@ -6862,61 +6859,49 @@ async function checkLogin(email, password) {
   }
 }
 
-// Session timeout functions
-function startSessionTimeout() {
-  if (sessionTimeout) {
-    clearTimeout(sessionTimeout);
+// Auto sign-out (scripts/admin-idle-logout.js): 15 minutes without
+// activity, or 12 hours, in any tab. Waits while a save is running.
+function getAdminIdle() {
+  return window.TBAdminIdle || null;
+}
+
+let adminIdleConfigured = false;
+function startAdminIdle(options = {}) {
+  const idle = getAdminIdle();
+  if (!idle) return;
+  if (!adminIdleConfigured) {
+    idle.configure({
+      isBusy: () => adminActionLocks.size > 0,
+      signOut: async (reason, message) => {
+        // Revoke only this browser's session, then the usual clean-up.
+        await signOutAdmin({ scope: "local" });
+        logoutAdmin({ revoke: false, broadcast: false });
+        if (message) setLoginFeedback(message, "info");
+      },
+    });
+    adminIdleConfigured = true;
   }
-
-  sessionTimeout = setTimeout(
-    () => {
-      showNotification("Session expired. Please log in again.", "warning");
-      logoutAdmin();
-    },
-    SESSION_TIMEOUT_MINUTES * 60 * 1000,
-  );
+  idle.start(options);
 }
 
-function clearSessionTimeout() {
-  if (sessionTimeout) {
-    clearTimeout(sessionTimeout);
-    sessionTimeout = null;
-  }
+async function signOutAdmin(options = {}) {
+  return configureAdminAuthCore().signOutAdmin(options);
 }
 
-function setupActivityMonitoring() {
-  if (activityMonitoringAttached) return;
-
-  const resetSessionTimer = () => {
-    if (sessionTimeout) {
-      clearTimeout(sessionTimeout);
-      startSessionTimeout();
-    }
-  };
-
-  ["click", "keypress", "mousemove", "scroll"].forEach((event) => {
-    document.addEventListener(event, resetSessionTimer, { passive: true });
-  });
-
-  activityMonitoringAttached = true;
-}
-
-async function signOutAdmin() {
-  return configureAdminAuthCore().signOutAdmin();
-}
-
-// Enhanced logout
-function logoutAdmin() {
+// Enhanced logout. revoke: false when the token was already revoked
+// (auto sign-out); broadcast: false so other tabs stay signed in (an expired
+// token in this tab only).
+function logoutAdmin({ revoke = true, broadcast = true } = {}) {
   debugLog("Logging out admin...");
 
   // Clear all sensitive data
   currentAdmin = null;
   isEditing = false;
   currentEditId = null;
-  clearSessionTimeout();
+  getAdminIdle()?.stop({ broadcast });
   clearDataCache();
   resetLoadedTabs();
-  signOutAdmin();
+  if (revoke) signOutAdmin();
   clearSession();
 
   // Reset UI
@@ -9737,8 +9722,20 @@ async function initAdminPanel() {
     }
 
     let session = null;
+    // Idle or 12-hour limit passed while the tab was closed, hidden or the
+    // computer slept: sign out before restoring anything.
+    const idle = getAdminIdle();
+    const expiredReason = idle ? idle.expiredReason() : null;
+    if (expiredReason) {
+      if (getStoredSession()?.access_token) {
+        await signOutAdmin({ scope: "local" });
+        clearSession();
+      }
+      idle.stop({ broadcast: false });
+      setLoginFeedback(idle.messageFor(expiredReason), "info");
+    }
     try {
-      session = await ensureValidSession();
+      session = expiredReason ? null : await ensureValidSession();
       debugLog("Session check:", session);
     } catch (error) {
       console.error("Admin session restore failed:", error);
@@ -9757,8 +9754,7 @@ async function initAdminPanel() {
           const adminDashboard = document.getElementById("admin-dashboard");
           if (loginScreen) loginScreen.style.display = "none";
           if (adminDashboard) adminDashboard.style.display = "block";
-          startSessionTimeout();
-          setupActivityMonitoring();
+          startAdminIdle({ fresh: false });
           logAdminLogin("Restored existing admin session", {
             email: maskLoginIdentifier(currentAdmin),
           });
@@ -10039,6 +10035,7 @@ function setupEventListeners() {
   if (logoutBtn) {
     logoutBtn.addEventListener("click", function (e) {
       e.preventDefault();
+      clearLoginFeedback();
       logoutAdmin();
     });
   }

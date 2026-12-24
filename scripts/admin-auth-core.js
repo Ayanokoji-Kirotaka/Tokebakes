@@ -437,12 +437,15 @@
     }
   }
 
-  async function signOutAdmin() {
+  // scope "local" (auto sign-out) revokes only this browser's session;
+  // the default (Log out button) keeps Supabase's global sign-out.
+  async function signOutAdmin({ scope = "" } = {}) {
     const session = getStoredSession();
     if (!session?.access_token) return;
+    const query = scope === "local" ? "?scope=local" : "";
 
     try {
-      await fetch(`${global.SUPABASE_CONFIG.URL}/auth/v1/logout`, {
+      await fetch(`${global.SUPABASE_CONFIG.URL}/auth/v1/logout${query}`, {
         method: "POST",
         headers: {
           apikey: global.SUPABASE_CONFIG.ANON_KEY,

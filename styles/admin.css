@@ -2964,3 +2964,48 @@ html[data-overlay-ready="0"] .confirmation-dialog {
   color: var(--text);
   font-size: 0.95rem;
 }
+
+/* Auto sign-out warning (scripts/admin-idle-logout.js, security round).
+   Above every admin dialog; colours from the theme tokens only. */
+.tb-idle-warning {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
+.tb-idle-warning__panel {
+  width: min(100%, 420px);
+  padding: 1.75rem 1.5rem;
+  border-radius: var(--radius-lg, 16px);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-xl);
+  text-align: center;
+}
+
+.tb-idle-warning__title {
+  margin: 0 0 0.5rem;
+  font-size: 1.35rem;
+  color: var(--text);
+}
+
+.tb-idle-warning__text {
+  margin: 0 0 1.25rem;
+  color: var(--text-light);
+  line-height: 1.5;
+}
+
+.tb-idle-warning__text strong {
+  color: var(--text);
+}
+
+.tb-idle-warning__button {
+  min-height: 44px;
+  min-width: 180px;
+}

@@ -65,7 +65,8 @@ than pages.
 | CAT-1 | Categories as records (many per product, one main) + header menu editor: SQL, admin Categories and Menu tabs, multi-category product form, storefront header/menu/rows/pages/cards/breadcrumbs/search/related read the records | Built, **committed locally (16d8c02 SQL, 3ba24b6 admin, storefront after it), not pushed**. Owner runs `supabase/supabase-categories.sql` **after the push is live**. See "CAT-1" below |
 | P-4 | Aesthetic polish after CAT-1: no "All products" / missing header links on first load (cached links + heading drawn at parse time, held space and fade-in on a first visit), steadier product page skeleton, new empty-cart illustration, admin Categories row buttons tidied | Built, **committed locally (b23d988, 379377b, admin tidy after them), not pushed**. No SQL. See "P-4" below |
 | R-1 | Announcement bar fix, admin "Home page" tab, warmer cart page, PWA/service worker retired, one scroll handler, global refresh fixes, PageSpeed follow-ups (fonts link, hero preload, card thumbnails, accessibility) | Built, **committed locally (544b912..HEAD), not pushed**. Owner runs two additive SQL files. See "R-1" below |
-| SEC-1 | Security round: headers + enforced CSP (`script-src 'self'`, every inline script moved to scripts/), escapeHtml quotes, cart row and admin cards without innerHTML/inline handlers, hero CTA link check, SRI on Font Awesome, hardening + read-only audit SQL | Built, **committed locally, awaiting owner review/push**. Owner runs `supabase/security-audit-readonly.sql` (read-only) and `supabase/supabase-security-hardening.sql` (any time) plus the Auth dashboard checklist. See "SEC-1" below |
+| SEC-1 | Security round: headers + enforced CSP (`script-src 'self'`, every inline script moved to scripts/), escapeHtml quotes, cart row and admin cards without innerHTML/inline handlers, hero CTA link check, SRI on Font Awesome, hardening + read-only audit SQL | Built, **committed locally (abcdd8a), awaiting owner review/push**. Owner runs `supabase/security-audit-readonly.sql` (read-only) and `supabase/supabase-security-hardening.sql` (any time) plus the Auth dashboard checklist. See "SEC-1" below |
+| SEC-2 | Admin auto sign-out: 15 minutes without activity in any tab (and 12 hours at most), warning a minute before, never mid-save, every tab follows, local-scope token revoke | Built, **committed locally, awaiting owner review/push**. No SQL. See "SEC-2" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -164,6 +165,34 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### SEC-2 Admin auto sign-out (2026-12-25)
+One commit, not pushed, no SQL. New file `scripts/admin-idle-logout.js`
+(`TBAdminIdle`); the old in-tab 30-minute timer in admin.js is gone.
+- **The limit is one constant**, `ADMIN_IDLE_TIMEOUT_MS` (15 min), at the
+  top of the file. Also `ADMIN_IDLE_WARNING_MS` (60 s) and
+  `ADMIN_MAX_SESSION_MS` (12 h, however active).
+- **Activity** (mouse, keys, touch, scroll, wheel; one write per 5 s) goes
+  to localStorage, so tabs share it. New keys only:
+  `toke_bakes_admin_last_activity`, `toke_bakes_admin_session_started`,
+  `toke_bakes_admin_signed_out_at` (other tabs follow a sign-out).
+- **Checked** every second, on focus, visibilitychange, pageshow, the
+  storage event, and on load before a saved session is restored (closed
+  tab, sleeping laptop).
+- **Warning** "Still there?" with a countdown; only its "Stay signed in"
+  button keeps the session (a mouse brushing past does not).
+- **Never mid-save**: while `adminActionLocks` is not empty the sign-out
+  waits ("finishing your save") and happens right after.
+- **Sign-out**: `POST /auth/v1/logout?scope=local` (awaited; other devices
+  stay signed in), the usual `logoutAdmin()` clean-up, then the login
+  screen says "You were signed out after 15 minutes of inactivity." (or
+  "...after 12 hours"). The Log out button keeps the global sign-out and
+  signs out every tab.
+- **Verified** against the mock with Playwright's fake clock: 24 checks
+  (reload after 16 idle minutes, warning + countdown + focus, Stay signed
+  in, busy delay, 12 h, second tab follows idle and manual sign-out,
+  reopened tab, local vs global scope in `/__log`, 360px warning), no
+  console errors or CSP violations.
 
 ### SEC-1 Security round, part 1 (2026-12-24)
 One commit, not pushed. No storage key, cart shape or content_version sync
