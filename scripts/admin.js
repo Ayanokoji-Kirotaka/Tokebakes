@@ -1093,12 +1093,19 @@ async function ensureContentVersionAfterWrite(
   return fallback;
 }
 
+// R-1: does menu_items have image_thumb yet (supabase-menu-image-thumb.sql)?
+// null until products are loaded; read from the loaded rows (select=*).
+let adminMenuThumbColumn = null;
+
 function cacheItemsForType(itemType, items) {
   const map = itemStateCache[itemType];
   if (!map) return;
   map.clear();
 
   if (!Array.isArray(items)) return;
+  if (itemType === "menu" && items.length && items[0] && typeof items[0] === "object") {
+    adminMenuThumbColumn = Object.prototype.hasOwnProperty.call(items[0], "image_thumb");
+  }
   items.forEach((item) => {
     if (item && item.id !== undefined && item.id !== null) {
       map.set(String(item.id), item);
@@ -1748,6 +1755,107 @@ async function saveHomeSections(reset = false) {
   if (!actionResult.ok && !actionResult.skipped) {
     const message = actionResult.error?.message || "Failed to save the home page";
     setHomeSectionsStatus(message);
+    showNotification(message, "error");
+  }
+}
+
+const MENU_THUMBS_MISSING_MESSAGE =
+  "Run supabase/supabase-menu-image-thumb.sql in the Supabase SQL editor first, then try again.";
+
+function setMenuThumbsStatus(text) {
+  const el = document.getElementById("menu-thumbs-status");
+  if (el) el.textContent = toSafeString(text);
+}
+
+// R-1: makes the 480px copy for products saved before small copies existed.
+// The owner presses it once after running the SQL; safe to press again
+// (only products without a copy are touched).
+async function backfillMenuThumbs() {
+  const button = document.getElementById("menu-thumbs-backfill");
+  const bucket = STORAGE_BUCKETS.menu;
+  const actionResult = await runAdminAction({
+    actionKey: "menu-thumbs-backfill",
+    controls: [button].filter(Boolean),
+    progressTitle: "Making small copies",
+    progressText: "Checking products...",
+    task: async (progress) => {
+      const items = await loadDataFromSupabase(API_ENDPOINTS.MENU, null, true);
+      const list = Array.isArray(items) ? items : [];
+      if (list.length) cacheItemsForType("menu", list.slice().sort(compareRecordsByDisplayOrder));
+      if (!list.length) throw new Error("There are no products yet.");
+      if (adminMenuThumbColumn !== true) throw new Error(MENU_THUMBS_MISSING_MESSAGE);
+
+      const todo = list.filter(
+        (item) =>
+          item &&
+          !toSafeString(item.image_thumb).trim() &&
+          extractStoragePath(toSafeString(item.image), bucket),
+      );
+      if (!todo.length) {
+        progress.complete("Nothing to do");
+        return { made: 0, failed: 0, total: 0 };
+      }
+
+      const baselineVersion = (await fetchServerUpdateSignal()).contentVersion;
+      let made = 0;
+      let failed = 0;
+      for (let i = 0; i < todo.length; i += 1) {
+        const item = todo[i];
+        setAdminCrudProgress(
+          Math.round((i / todo.length) * 90),
+          `Product ${i + 1} of ${todo.length}...`,
+        );
+        setMenuThumbsStatus(`Working: product ${i + 1} of ${todo.length}...`);
+        try {
+          const response = await fetch(toSafeString(item.image), { cache: "no-store" });
+          if (!response.ok) throw new Error(`Photo download failed (${response.status})`);
+          const sourceBlob = await response.blob();
+          const storagePath = extractStoragePath(toSafeString(item.image), bucket);
+          const { thumbUrl } = await uploadMenuThumb(bucket, storagePath, sourceBlob);
+          if (!thumbUrl) throw new Error("Small copy failed");
+          await secureRequest(
+            `${API_ENDPOINTS.MENU}?id=eq.${encodeURIComponent(item.id)}`,
+            "PATCH",
+            { image_thumb: thumbUrl },
+            { authRequired: true, retries: 1, timeout: 15000 },
+          );
+          made += 1;
+        } catch (error) {
+          failed += 1;
+          debugWarn(`Small copy failed for ${toSafeString(item.title)}:`, error);
+        }
+      }
+
+      if (made > 0) {
+        const contentVersion = await ensureContentVersionAfterWrite(
+          baselineVersion,
+          "menu",
+        );
+        invalidateEndpointCache(API_ENDPOINTS.MENU);
+        markPublicContentCacheDirty();
+        await withPreservedScroll(() => renderMenuItems(true));
+        dataSync.notifyDataChanged("update", "menu", { contentVersion });
+      }
+      progress.complete(failed ? "Done, with some failures" : "Small copies made");
+      return { made, failed, total: todo.length };
+    },
+  });
+
+  if (actionResult.ok) {
+    const { made, failed, total } = actionResult.value || {};
+    let text;
+    if (!total) {
+      text = "Every product photo already has a small copy.";
+    } else if (!failed) {
+      text = `Made ${made} small ${made === 1 ? "copy" : "copies"}. The shop picks them up within a minute.`;
+    } else {
+      text = `Made ${made} of ${total}. ${failed} failed: press the button again to retry them.`;
+    }
+    setMenuThumbsStatus(text);
+    showNotification(text, failed ? "warning" : "success");
+  } else if (!actionResult.skipped) {
+    const message = actionResult.error?.message || "Could not make the small copies";
+    setMenuThumbsStatus(message);
     showNotification(message, "error");
   }
 }
@@ -3269,8 +3377,13 @@ async function deleteItemByType(id, itemType) {
         });
 
         const storagePath = extractStoragePath(itemDetails.image, bucket);
+        const thumbStoragePath =
+          itemType === "menu"
+            ? extractStoragePath(toSafeString(cached?.image_thumb), bucket)
+            : null;
         try {
           await deleteFromStorage(bucket, storagePath);
+          if (thumbStoragePath) await deleteFromStorage(bucket, thumbStoragePath);
         } catch (storageError) {
           console.error(
             "Storage cleanup failed after DB delete:",
@@ -4232,7 +4345,73 @@ async function prefillNextDisplayOrder(itemType, fieldId) {
   }
 }
 
-async function processImageUpload(itemType, imageFile, existingUrl) {
+// R-1: product cards load a 480px copy of the photo. Made in the browser
+// from the already-compressed upload, stored under thumbs/ in the same bucket.
+const MENU_THUMB_WIDTH = 480;
+
+async function makeImageThumbBlob(blob, maxWidth = MENU_THUMB_WIDTH) {
+  let source = null;
+  let objectUrl = "";
+  try {
+    if (typeof createImageBitmap === "function") {
+      source = await createImageBitmap(blob);
+    } else {
+      objectUrl = URL.createObjectURL(blob);
+      source = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("Could not read the photo"));
+        img.src = objectUrl;
+      });
+    }
+    const srcWidth = source.width || source.naturalWidth;
+    const srcHeight = source.height || source.naturalHeight;
+    if (!srcWidth || !srcHeight) throw new Error("Could not read the photo");
+    const width = Math.min(maxWidth, srcWidth);
+    const height = Math.max(1, Math.round((srcHeight * width) / srcWidth));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, 0, 0, width, height);
+    const toBlob = (type, quality) =>
+      new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+    let out = await toBlob("image/webp", 0.8);
+    if (!out || out.type !== "image/webp") out = await toBlob("image/jpeg", 0.82);
+    if (!out) throw new Error("Could not make the small copy");
+    return out;
+  } finally {
+    if (source && typeof source.close === "function") source.close();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function buildMenuThumbPath(storagePath, blob) {
+  const base = toSafeString(storagePath)
+    .split("?")[0]
+    .split("#")[0]
+    .replace(/^thumbs\//, "")
+    .replace(/\.[a-z0-9]+$/i, "");
+  const ext = blob && blob.type === "image/jpeg" ? "jpg" : "webp";
+  return `thumbs/${base}.${ext}`;
+}
+
+// Best effort: a failed small copy never blocks saving the product.
+async function uploadMenuThumb(bucket, storagePath, sourceBlob) {
+  try {
+    const thumbBlob = await makeImageThumbBlob(sourceBlob);
+    const thumbPath = buildMenuThumbPath(storagePath, thumbBlob);
+    const thumbUrl = await uploadToStorage(bucket, thumbPath, thumbBlob);
+    return { thumbUrl, thumbPath };
+  } catch (error) {
+    debugWarn("Small product photo failed:", error);
+    return { thumbUrl: null, thumbPath: null };
+  }
+}
+
+async function processImageUpload(itemType, imageFile, existingUrl, existingThumbUrl = "") {
   const bucket = STORAGE_BUCKETS[itemType];
   if (!bucket) {
     throw new Error("Invalid storage bucket");
@@ -4256,12 +4435,19 @@ async function processImageUpload(itemType, imageFile, existingUrl) {
   const path = buildStoragePath(itemType, imageFile.name, prepared.format);
   const url = await uploadToStorage(bucket, path, prepared.blob);
   const previousPath = extractStoragePath(existingUrl, bucket);
+  const thumb =
+    itemType === "menu" && adminMenuThumbColumn === true
+      ? await uploadMenuThumb(bucket, path, prepared.blob)
+      : { thumbUrl: null, thumbPath: null };
 
   return {
     url,
     bucket,
     uploadedPath: path,
     previousPath: previousPath || null,
+    thumbUrl: thumb.thumbUrl,
+    thumbPath: thumb.thumbPath,
+    previousThumbPath: extractStoragePath(existingThumbUrl, bucket) || null,
     meta: {
       width: prepared.width,
       height: prepared.height,
@@ -4277,12 +4463,29 @@ async function rollbackUploadedImage(uploadResult) {
 
   try {
     await deleteFromStorage(uploadResult.bucket, uploadResult.uploadedPath);
+    if (uploadResult.thumbPath) {
+      await deleteFromStorage(uploadResult.bucket, uploadResult.thumbPath);
+    }
   } catch (error) {
     console.error("Failed to rollback uploaded image:", error);
   }
 }
 
 async function finalizeImageReplacement(uploadResult) {
+  // The old small copy goes with the old photo (R-1).
+  if (
+    uploadResult &&
+    uploadResult.bucket &&
+    uploadResult.uploadedPath &&
+    uploadResult.previousThumbPath &&
+    uploadResult.previousThumbPath !== uploadResult.thumbPath
+  ) {
+    try {
+      await deleteFromStorage(uploadResult.bucket, uploadResult.previousThumbPath);
+    } catch (error) {
+      console.error("Failed to delete previous small photo:", error);
+    }
+  }
   if (
     !uploadResult ||
     !uploadResult.bucket ||
@@ -5498,8 +5701,11 @@ async function saveMenuItem(e) {
         throw new Error("Display order must be 0 or higher");
       }
 
+      const existingThumbUrl = isUpdate
+        ? toSafeString(getCachedItemForType("menu", itemId)?.image_thumb)
+        : "";
       const upload = imageFile
-        ? await processImageUpload("menu", imageFile, existingUrl)
+        ? await processImageUpload("menu", imageFile, existingUrl, existingThumbUrl)
         : null;
 
       const formData = {
@@ -5527,6 +5733,11 @@ async function saveMenuItem(e) {
         formData.image = upload.url;
       } else if (!isUpdate) {
         formData.image = "";
+      }
+      // Sent only once the column exists (R-1). A new photo without a small
+      // copy clears the old one, so a card never shows the previous photo.
+      if (upload && adminMenuThumbColumn === true) {
+        formData.image_thumb = upload.thumbUrl || null;
       }
 
       const result = await saveItem("menu", formData, { itemId });
@@ -7362,6 +7573,11 @@ function setupEventListeners() {
       closeMenuOptionsManager();
     });
   });
+
+  const menuThumbsBackfill = document.getElementById("menu-thumbs-backfill");
+  if (menuThumbsBackfill) {
+    menuThumbsBackfill.addEventListener("click", backfillMenuThumbs);
+  }
 
   const homeSectionsSave = document.getElementById("home-sections-save");
   if (homeSectionsSave) {

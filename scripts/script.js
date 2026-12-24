@@ -1043,6 +1043,9 @@ function normalizeMenuItem(rawItem = {}, index = 0) {
       rawItem.image || rawItem.image_url || rawItem.src,
       PUBLIC_IMAGE_PLACEHOLDERS.menu,
     ),
+    // 480px copy for cards (R-1, supabase-menu-image-thumb.sql). Empty until
+    // the admin makes one; cards then fall back to the full image.
+    image_thumb: resolveImageForDisplay(rawItem.image_thumb, ""),
     is_available: parseBoolean(
       rawItem.is_available ?? rawItem.available ?? rawItem.is_active,
       true,
@@ -2504,7 +2507,14 @@ function renderProductCard(
   media.className = "product-card-media";
 
   const image = document.createElement("img");
-  image.src = item?.image || placeholder;
+  const fullSrc = item?.image || placeholder;
+  const thumbSrc = toSafeString(item?.image_thumb).trim();
+  image.src = thumbSrc || fullSrc;
+  if (thumbSrc && fullSrc !== placeholder) {
+    // The 480px copy for normal screens; sharp screens can still take the
+    // full photo (uploads are at most 1000px wide).
+    image.srcset = `${thumbSrc} 480w, ${fullSrc} 1000w`;
+  }
   image.alt = titleText;
   image.loading = imageHints.loading;
   image.decoding = "async";
@@ -2513,7 +2523,13 @@ function renderProductCard(
   image.height = height;
   image.sizes = "(max-width: 768px) 46vw, (max-width: 1280px) 25vw, 300px";
   image.addEventListener("error", () => {
-    image.src = placeholder;
+    if (image.hasAttribute("srcset")) {
+      // A missing thumbnail falls back to the full photo, then the placeholder.
+      image.removeAttribute("srcset");
+      image.src = fullSrc;
+      return;
+    }
+    if (image.getAttribute("src") !== placeholder) image.src = placeholder;
   });
   media.appendChild(image);
   prepareManagedImageElement(image, { parent: media, timeoutMs: 2200 });

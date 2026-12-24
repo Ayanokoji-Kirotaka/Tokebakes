@@ -2410,3 +2410,22 @@ html[data-overlay-ready="0"] .confirmation-dialog {
     justify-self: end;
   }
 }
+
+/* ================== Small product photos (R-1) ==================
+   Products tab: the "Make small copies" button and its status line. */
+.menu-thumbs-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1rem 0;
+  padding: 0.875rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.menu-thumbs-panel .form-help {
+  flex: 1 1 18rem;
+  margin: 0;
+}

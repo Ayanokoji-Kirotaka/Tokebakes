@@ -831,6 +831,19 @@
               </form>
             </div>
 
+            <!-- R-1: 480px copies of product photos for the shop's cards
+                 (needs supabase/supabase-menu-image-thumb.sql). New uploads
+                 get one automatically; this makes them for older products. -->
+            <div class="menu-thumbs-panel" id="menu-thumbs-panel">
+              <button type="button" class="btn btn-secondary" id="menu-thumbs-backfill">
+                <i class="fas fa-compress"></i> Make small copies for existing products
+              </button>
+              <p class="form-help" id="menu-thumbs-status" aria-live="polite">
+                Product cards load a small copy of each photo, so the shop opens
+                faster. The product page keeps the full photo.
+              </p>
+            </div>
+
             <div class="items-list" id="menu-items-list">
               <!-- Products will be loaded here -->
               <div class="empty-state">
