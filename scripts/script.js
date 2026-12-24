@@ -7768,7 +7768,7 @@ function buildConfiguratorMarkup(mode = "modal") {
 
   return `
     <div class="pc-backdrop" data-pc-close="true"></div>
-    <aside class="pc-panel" role="dialog" aria-modal="true" aria-labelledby="pc-title">
+    <div class="pc-panel" role="dialog" aria-modal="true" aria-labelledby="pc-title" aria-label="Product options">
       <div class="pc-header">
         <button type="button" class="pc-close" data-pc-close="true" aria-label="Close configurator">x</button>
       </div>
@@ -7803,7 +7803,7 @@ function buildConfiguratorMarkup(mode = "modal") {
           <button type="button" class="pc-action-btn order" id="pc-order-now" data-pc="orderNow">Order Now</button>
         </div>
       </div>
-    </aside>
+    </div>
   `;
 }
 

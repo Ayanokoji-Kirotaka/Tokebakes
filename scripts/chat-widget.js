@@ -326,7 +326,7 @@
       </button>
       <div class="tb-chat-widget-panel" role="dialog" aria-modal="false" aria-label="Chat with ${toSafeString(
         config.storeName
-      )}" aria-hidden="true">
+      )}" aria-hidden="true" inert>
         <header class="tb-chat-widget-head">
           <img src="${toSafeString(config.avatarUrl)}" class="tb-chat-widget-avatar" width="40" height="40" alt="${toSafeString(
             config.storeName
@@ -456,6 +456,8 @@
     unbindViewportTracking();
     state.root.classList.remove("is-open");
     state.panel.setAttribute("aria-hidden", "true");
+    // R-1: closed panel can't take focus either (Lighthouse aria-hidden-focus).
+    state.panel.setAttribute("inert", "");
     if (state.escapeHandler) {
       document.removeEventListener("keydown", state.escapeHandler);
       state.escapeHandler = null;
@@ -472,6 +474,7 @@
     state.isOpen = true;
     state.prevFocus = document.activeElement;
     state.root.classList.add("is-open");
+    state.panel.removeAttribute("inert");
     state.panel.setAttribute("aria-hidden", "false");
     bindViewportTracking();
     if (state.input) {
