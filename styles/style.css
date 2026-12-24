@@ -4713,6 +4713,52 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   color: var(--primary-strong);
 }
 
+/* R-1 follow-up: a bar that only arrives after the first paint (first visit)
+   floats instead of pushing the page down (set in renderFlashBar). Bottom
+   left, clear of the chat button (3.7rem + 0.75-1.5rem margins). */
+.flash-bar--float {
+  position: fixed;
+  left: 0.75rem;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  z-index: 900;
+  max-width: min(26rem, calc(100% - 1.5rem - 4.75rem));
+  padding: 0.625rem 2.75rem 0.625rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  /* --primary-soft is translucent: over the page background, so content
+     scrolling under the floating bar doesn't show through. */
+  background: linear-gradient(var(--primary-soft), var(--primary-soft)),
+    var(--background);
+  box-shadow: var(--shadow-sm);
+  text-align: left;
+  animation: tbFlashFloatIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.flash-bar--float.flash-bar--still {
+  animation: none;
+}
+
+@media (min-width: 641px) {
+  .flash-bar--float {
+    left: 1.5rem;
+    bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+    max-width: min(26rem, calc(100% - 3rem - 5.5rem));
+  }
+}
+
+@keyframes tbFlashFloatIn {
+  from {
+    opacity: 0;
+    transform: translateY(calc(100% + 1.5rem));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flash-bar--float {
+    animation: none;
+  }
+}
+
 @media print {
   .flash-bar {
     display: none;
@@ -4924,10 +4970,36 @@ html[data-shop-view="home"] .storefront-catalogue {
   overflow: hidden;
 }
 
-.home-row-skel-title {
+/* Same size as a real row (R-1 follow-up, layout shift): the title line is
+   the row title's line box (.home-row .product-row-title, line-height 1.6),
+   and each card has the real card's text block: two title lines on narrow
+   cards (one on wide, where real names fit one line), the category line,
+   and a 38px price/button foot. The card is a size container, so this
+   follows the card's width, not the window's. Selectors carry the row
+   class so they beat product-card.css's .tb-skel--line height. */
+.home-row--skeleton .home-row-skel-title {
   display: block;
   width: 9rem;
-  height: 1.6rem;
+  height: calc(1.6 * clamp(1.3rem, 2.6vw, 1.75rem));
+}
+
+.home-row--skeleton .product-card-skeleton {
+  container-type: inline-size;
+}
+
+.home-row--skeleton .home-skel-foot {
+  width: 100%;
+  height: 38px;
+}
+
+@container (min-width: 260px) {
+  .home-row--skeleton .home-skel-title2 {
+    display: none;
+  }
+
+  .home-row--skeleton .home-skel-foot {
+    height: 43px;
+  }
 }
 
 /* ---------- Header categories: PC (769px and up) ---------- */

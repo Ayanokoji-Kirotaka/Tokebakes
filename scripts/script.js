@@ -1532,6 +1532,29 @@ const FLASH_BAR_DISMISSED_KEY = "toke_bakes_flash_bar_dismissed";
 // Since R-1: a hash of text + link + the Lagos end date, so a dismissed bar
 // comes back when the owner changes its text, link or end date.
 const FLASH_BAR_DISMISSED_V2_KEY = "toke_bakes_flash_bar_dismissed_v2";
+// R-1 follow-up: what the bar showed last, for the inline script before
+// <header> on each page, which draws the bar before the first paint so it
+// doesn't push the page down when this file runs. { text, link, endsAt,
+// hash }; removed whenever the bar isn't shown.
+const FLASH_BAR_EARLY_KEY = "toke_bakes_flash_bar_early";
+
+function setFlashBarEarlySnapshot(settings, hash) {
+  try {
+    if (!settings) {
+      localStorage.removeItem(FLASH_BAR_EARLY_KEY);
+      return;
+    }
+    localStorage.setItem(
+      FLASH_BAR_EARLY_KEY,
+      JSON.stringify({
+        text: settings.flashBarText,
+        link: settings.flashBarLink || "",
+        endsAt: settings.flashBarEndsAt,
+        hash,
+      }),
+    );
+  } catch {}
+}
 // Africa/Lagos is UTC+1 all year (no DST), so a fixed offset is exact.
 const LAGOS_UTC_OFFSET_MS = 60 * 60 * 1000;
 // Same rule as the DB CHECK and the admin: https://…, /path or page.html[?#…].
@@ -1780,6 +1803,7 @@ function renderFlashBar(settings) {
   const existing = document.getElementById("tb-flash-bar");
   if (!header || !isFlashBarActive(settings)) {
     if (existing) existing.remove();
+    if (header) setFlashBarEarlySnapshot(null);
     return;
   }
 
@@ -1817,6 +1841,7 @@ function renderFlashBar(settings) {
     try {
       localStorage.setItem(FLASH_BAR_DISMISSED_V2_KEY, hash);
     } catch {}
+    setFlashBarEarlySnapshot(null);
     if (flashBarHideTimer) {
       clearTimeout(flashBarHideTimer);
       flashBarHideTimer = 0;
@@ -1829,11 +1854,27 @@ function renderFlashBar(settings) {
   });
   bar.appendChild(close);
 
+  // R-1 follow-up (layout shift): a bar that arrives after the first paint
+  // (a first visit, before any snapshot) would push the whole page down.
+  // It floats at the bottom-left instead, clear of the chat button, and
+  // slides in; the next page load draws it in place at the top from the
+  // snapshot. A replaced floating bar stays floating, without re-animating.
+  const floating = existing
+    ? existing.classList.contains("flash-bar--float")
+    : performance
+        .getEntriesByType("paint")
+        .some((entry) => entry.name === "first-contentful-paint");
+  if (floating) {
+    bar.classList.add("flash-bar--float");
+    if (existing) bar.classList.add("flash-bar--still");
+  }
+
   if (existing) {
     existing.replaceWith(bar);
   } else {
     document.body.insertBefore(bar, header);
   }
+  setFlashBarEarlySnapshot(settings, hash);
 
   // Hide on time on an already-open page (setTimeout caps at 2^31-1 ms).
   if (settings.flashBarEndsAt !== null) {
@@ -3569,7 +3610,12 @@ window.TBStorefront = (function createStorefront() {
     existing.forEach((node) => {
       if (!wantedSet.has(node)) node.remove();
     });
+    // The skeleton row (index.html) is the list's first child until the
+    // ranking wait is over: rows drawn meanwhile go after it.
     let cursor = list.firstElementChild;
+    if (cursor && cursor.hasAttribute("data-home-skeleton")) {
+      cursor = cursor.nextElementSibling;
+    }
     wanted.forEach((node) => {
       if (node === cursor) {
         cursor = cursor.nextElementSibling;
