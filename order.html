@@ -545,22 +545,59 @@
         <div class="cart-intro cart-intro--empty" data-cart-empty hidden>
           <svg class="cart-empty-art" viewBox="0 0 240 180" role="img" aria-labelledby="cart-empty-art-title" focusable="false">
             <title id="cart-empty-art-title">An open, empty cake box with a cupcake peeking in</title>
-            <ellipse class="cea-shadow" cx="120" cy="162" rx="86" ry="9" />
-            <path class="cea-lid" d="M58 70 L92 30 L196 30 L176 70 Z" />
-            <path class="cea-lid-edge" d="M58 70 L92 30" />
-            <g class="cea-cupcake">
-              <path class="cea-cup" d="M148 60 L184 60 L179 84 L153 84 Z" />
-              <path class="cea-cup-line" d="M160 62 L162 82 M172 62 L170 82" />
-              <path class="cea-frosting" d="M144 62 C144 46 154 40 166 40 C178 40 188 46 188 62 Z" />
-              <circle class="cea-cherry" cx="166" cy="36" r="5" />
+            <defs>
+              <clipPath id="cea-front-clip">
+                <path d="M62 94 H178 Q186 94 185.2 102 L179 148.5 Q178 156 170 156 H70 Q62 156 61 148.5 L54.8 102 Q54 94 62 94 Z" />
+              </clipPath>
+            </defs>
+            <ellipse class="cea-shadow" cx="120" cy="162" rx="82" ry="8" />
+            <!-- Lid, flipped open on its back edge (its inside faces us) -->
+            <g class="cea-lid-group" transform="rotate(-7 120 90)">
+              <path class="cea-lid" d="M70 34 H170 Q177 34 178 41 L184 84 Q185 90 179 90 H61 Q55 90 56 84 L62 41 Q63 34 70 34 Z" />
+              <path class="cea-lid-inner" d="M73 42 H167 Q171 42 171.5 46 L176 82 H64 L68.5 46 Q69 42 73 42 Z" />
             </g>
-            <path class="cea-box-back" d="M52 70 L188 70 L188 80 L52 80 Z" />
-            <path class="cea-box" d="M48 78 L192 78 L182 152 L58 152 Z" />
-            <path class="cea-box-ribbon" d="M112 78 L128 78 L124 152 L116 152 Z" />
-            <circle class="cea-crumb" cx="74" cy="160" r="3" />
-            <circle class="cea-crumb" cx="86" cy="164" r="2" />
-            <circle class="cea-crumb" cx="166" cy="163" r="2.5" />
-            <circle class="cea-crumb" cx="178" cy="159" r="2" />
+            <!-- Inside of the box, seen over the front -->
+            <path class="cea-inside" d="M60 86 H180 Q184 86 186 94 H54 Q56 86 60 86 Z" />
+            <!-- The cupcake, rising out of the box -->
+            <g class="cea-cupcake">
+              <path class="cea-cup" d="M95 74 H145 L139 108 H101 Z" />
+              <path class="cea-cup-line" d="M107 76 L109 106 M120 76 V106 M133 76 L131 106" />
+              <path class="cea-frost cea-frost-1" d="M90 79 Q82 70 92 64 Q99 59 107 62 H133 Q141 59 148 64 Q158 70 150 79 Z" />
+              <path class="cea-frost cea-frost-2" d="M98 64 Q93 55 102 51 Q110 47 120 50 Q130 47 138 51 Q147 55 142 64 Z" />
+              <path class="cea-frost cea-frost-3" d="M106 52 Q103 42 113 40 Q120 31 127 40 Q137 42 134 52 Z" />
+              <path class="cea-shine" d="M96 70 Q100 66 106 66 M104 56 Q108 53 113 53" />
+              <rect class="cea-sprinkle cea-s1" x="124" y="57" width="7" height="2.6" rx="1.3" transform="rotate(-28 127.5 58.3)" />
+              <rect class="cea-sprinkle cea-s2" x="109" y="70" width="7" height="2.6" rx="1.3" transform="rotate(22 112.5 71.3)" />
+              <rect class="cea-sprinkle cea-s3" x="135" y="69" width="7" height="2.6" rx="1.3" transform="rotate(-12 138.5 70.3)" />
+              <rect class="cea-sprinkle cea-s1" x="115" y="44" width="6" height="2.4" rx="1.2" transform="rotate(35 118 45.2)" />
+              <path class="cea-stem" d="M121 26 Q122.5 18 129 15.5" />
+              <circle class="cea-cherry" cx="120" cy="31" r="6.5" />
+              <circle class="cea-cherry-shine" cx="117.6" cy="28.6" r="1.8" />
+            </g>
+            <!-- Front of the box, ribbon and bow -->
+            <path class="cea-box" d="M62 94 H178 Q186 94 185.2 102 L179 148.5 Q178 156 170 156 H70 Q62 156 61 148.5 L54.8 102 Q54 94 62 94 Z" />
+            <g clip-path="url(#cea-front-clip)">
+              <rect class="cea-ribbon" x="113" y="92" width="14" height="66" />
+              <rect class="cea-ribbon" x="52" y="117" width="136" height="12" />
+            </g>
+            <path class="cea-box-outline" d="M62 94 H178 Q186 94 185.2 102 L179 148.5 Q178 156 170 156 H70 Q62 156 61 148.5 L54.8 102 Q54 94 62 94 Z" />
+            <path class="cea-line" d="M56 102 H184" />
+            <g class="cea-bow">
+              <path class="cea-bow-tail" d="M117 126 L109 143 L114.5 141 L116.5 146.5 L122 128 Z" />
+              <path class="cea-bow-tail" d="M123 126 L131 143 L125.5 141 L123.5 146.5 L118 128 Z" />
+              <path class="cea-bow-loop" d="M120 123 C106 107 90 112 95 125 C99 135 111 132 120 123 Z" />
+              <path class="cea-bow-loop" d="M120 123 C134 107 150 112 145 125 C141 135 129 132 120 123 Z" />
+              <rect class="cea-bow-knot" x="115" y="118" width="10" height="10" rx="4" />
+            </g>
+            <!-- Sprinkles, crumbs and a little sparkle around it -->
+            <rect class="cea-sprinkle cea-s2" x="66" y="161" width="7" height="2.6" rx="1.3" transform="rotate(-20 69.5 162.3)" />
+            <rect class="cea-sprinkle cea-s3" x="166" y="158" width="7" height="2.6" rx="1.3" transform="rotate(30 169.5 159.3)" />
+            <rect class="cea-sprinkle cea-s1" x="182" y="165" width="6" height="2.4" rx="1.2" transform="rotate(-8 185 166.2)" />
+            <circle class="cea-crumb" cx="82" cy="166" r="2.4" />
+            <circle class="cea-crumb" cx="154" cy="167" r="1.8" />
+            <circle class="cea-crumb" cx="50" cy="160" r="1.6" />
+            <path class="cea-sparkle" d="M44 50 Q45.5 56 51 57.5 Q45.5 59 44 65 Q42.5 59 37 57.5 Q42.5 56 44 50 Z" />
+            <path class="cea-sparkle cea-sparkle-2" d="M198 64 Q199 68 203 69 Q199 70 198 74 Q197 70 193 69 Q197 68 198 64 Z" />
           </svg>
           <h2>Your cart is feeling a little empty</h2>
           <p class="lead">

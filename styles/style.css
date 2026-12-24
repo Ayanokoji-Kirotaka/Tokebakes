@@ -5738,57 +5738,153 @@ body.tb-search-open #tb-chat-widget-root {
   overflow: visible;
 }
 
-.cart-empty-art .cea-shadow {
-  fill: var(--border);
-  opacity: 0.6;
+/* Empty-cart illustration (order.html): every colour is a theme token or
+   a mix of tokens with the opaque --background, so overlapping shapes never
+   show through and all six themes recolour it. */
+.cart-empty-art {
+  --cea-ink: var(--text-light);
+  --cea-box: color-mix(in srgb, var(--primary) 7%, var(--background));
+  --cea-lid: color-mix(in srgb, var(--primary) 13%, var(--background));
+  --cea-inside: color-mix(in srgb, var(--text-light) 32%, var(--background));
+  --cea-cup: color-mix(in srgb, var(--primary) 42%, var(--background));
 }
 
-.cart-empty-art .cea-box,
-.cart-empty-art .cea-lid {
-  fill: var(--surface-2);
-  stroke: var(--text-light);
-  stroke-width: 2.5;
+.cart-empty-art .cea-shadow {
+  fill: color-mix(in srgb, var(--text-light) 16%, var(--background));
+}
+
+.cart-empty-art .cea-lid,
+.cart-empty-art .cea-box-outline,
+.cart-empty-art .cea-inside,
+.cart-empty-art .cea-cup,
+.cart-empty-art .cea-frost,
+.cart-empty-art .cea-bow-loop,
+.cart-empty-art .cea-bow-tail {
+  stroke: var(--cea-ink);
+  stroke-width: 2.4;
   stroke-linejoin: round;
 }
 
-.cart-empty-art .cea-box-back {
-  fill: var(--border);
+.cart-empty-art .cea-lid {
+  fill: var(--cea-lid);
 }
 
-.cart-empty-art .cea-lid-edge,
+.cart-empty-art .cea-lid-inner {
+  fill: color-mix(in srgb, var(--text-light) 14%, var(--background));
+}
+
+.cart-empty-art .cea-inside {
+  fill: var(--cea-inside);
+}
+
+.cart-empty-art .cea-box {
+  fill: var(--cea-box);
+}
+
+.cart-empty-art .cea-box-outline {
+  fill: none;
+}
+
+.cart-empty-art .cea-ribbon {
+  fill: var(--primary);
+}
+
+.cart-empty-art .cea-line {
+  fill: none;
+  stroke: var(--cea-ink);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.35;
+}
+
+.cart-empty-art .cea-cup {
+  fill: var(--cea-cup);
+}
+
 .cart-empty-art .cea-cup-line {
   fill: none;
-  stroke: var(--text-light);
+  stroke: var(--cea-ink);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.45;
+}
+
+.cart-empty-art .cea-frost-1 {
+  fill: color-mix(in srgb, var(--primary) 24%, var(--background));
+}
+
+.cart-empty-art .cea-frost-2 {
+  fill: color-mix(in srgb, var(--primary) 15%, var(--background));
+}
+
+.cart-empty-art .cea-frost-3 {
+  fill: color-mix(in srgb, var(--primary) 7%, var(--background));
+}
+
+.cart-empty-art .cea-shine {
+  fill: none;
+  stroke: var(--background);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  opacity: 0.9;
+}
+
+.cart-empty-art .cea-sprinkle.cea-s1 {
+  fill: var(--primary);
+}
+
+/* --secondary mixed with --text: the theme's second colour, but never so
+   light it vanishes (Independence Day's --secondary is pure white). */
+.cart-empty-art .cea-sprinkle.cea-s2 {
+  fill: color-mix(in srgb, var(--secondary) 55%, var(--text));
+}
+
+.cart-empty-art .cea-sprinkle.cea-s3 {
+  fill: var(--primary-strong);
+}
+
+.cart-empty-art .cea-stem {
+  fill: none;
+  stroke: var(--cea-ink);
   stroke-width: 2;
   stroke-linecap: round;
 }
 
-.cart-empty-art .cea-box-ribbon {
+.cart-empty-art .cea-cherry {
   fill: var(--primary);
+  stroke: var(--primary-strong);
+  stroke-width: 1.4;
+}
+
+.cart-empty-art .cea-cherry-shine {
+  fill: var(--background);
   opacity: 0.85;
 }
 
-.cart-empty-art .cea-cup {
-  fill: var(--primary-soft);
-  stroke: var(--text-light);
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-
-.cart-empty-art .cea-frosting {
-  fill: var(--background);
-  stroke: var(--text-light);
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-
-.cart-empty-art .cea-cherry {
+.cart-empty-art .cea-bow-loop,
+.cart-empty-art .cea-bow-tail {
   fill: var(--primary);
+  stroke-width: 2;
+}
+
+.cart-empty-art .cea-bow-knot {
+  fill: var(--primary-strong);
+  stroke: var(--cea-ink);
+  stroke-width: 2;
 }
 
 .cart-empty-art .cea-crumb {
-  fill: var(--text-light);
-  opacity: 0.7;
+  fill: var(--cea-cup);
+}
+
+.cart-empty-art .cea-sparkle {
+  fill: var(--primary);
+  opacity: 0.55;
+}
+
+.cart-empty-art .cea-sparkle-2 {
+  fill: color-mix(in srgb, var(--secondary) 55%, var(--text));
+  opacity: 0.5;
 }
 
 .cart-empty-actions {
