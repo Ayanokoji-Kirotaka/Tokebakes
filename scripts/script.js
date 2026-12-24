@@ -2769,6 +2769,35 @@ function renderMenuItems(container, items) {
   warmImagesFromItems(safeItems, 14);
 }
 
+// Up to `limit` "Most loved" products from a list of available items: the
+// visit's ranking (TBPopular), then products on sale, then the list's own
+// (display) order. No duplicates. The home row and the cart page share it.
+function pickMostLovedItems(items, limit = 8) {
+  const list = toArray(items).filter(Boolean);
+  const byId = new Map();
+  list.forEach((item) => {
+    const id = normalizeItemId(item.id);
+    if (id && !byId.has(id)) byId.set(id, item);
+  });
+  const picked = [];
+  const seen = new Set();
+  const add = (item) => {
+    if (!item || picked.length >= limit) return;
+    const key = normalizeItemId(item.id) || item;
+    if (seen.has(key)) return;
+    seen.add(key);
+    picked.push(item);
+  };
+  (window.TBPopular ? window.TBPopular.getIds() : []).forEach((id) =>
+    add(byId.get(id)),
+  );
+  list
+    .filter((item) => getComputedDiscount(item.original_price, item.price))
+    .forEach(add);
+  list.forEach(add);
+  return picked;
+}
+
 // ================== MOST LOVED RANKING (home layout round) ==================
 // public.get_popular_items() (supabase-popular-items.sql) ranks available
 // products by order_now x3 + add_to_cart x1 over 30 days and returns ids and
@@ -3398,24 +3427,11 @@ window.TBStorefront = (function createStorefront() {
   // then the owner's display order. No duplicates, available products only
   // (the entries are the available menu).
   function getMostLovedEntries(limit = HOME_ROW_LIMIT) {
-    const byId = new Map();
-    state.entries.forEach((entry) => {
-      const id = normalizeItemId(entry.item.id);
-      if (id && !byId.has(id)) byId.set(id, entry);
-    });
-    const picked = [];
-    const seen = new Set();
-    const add = (entry) => {
-      if (!entry || picked.length >= limit) return;
-      const key = normalizeItemId(entry.item.id) || entry;
-      if (seen.has(key)) return;
-      seen.add(key);
-      picked.push(entry);
-    };
-    window.TBPopular.getIds().forEach((id) => add(byId.get(id)));
-    state.entries.filter(isDealEntry).forEach(add);
-    state.entries.forEach(add);
-    return picked;
+    const entryByItem = new Map(state.entries.map((entry) => [entry.item, entry]));
+    return pickMostLovedItems(
+      state.entries.map((entry) => entry.item),
+      limit,
+    ).map((item) => entryByItem.get(item));
   }
 
   // Home: "Most loved", one row per category (biggest first, as the header
@@ -8539,8 +8555,7 @@ function initOrderFunctionality() {
         if (!existingMessage) {
           const message = document.createElement("div");
           message.className = "empty-cart-message";
-          message.style.cssText =
-            "background: #fff3cd; color: #856404; padding: 12px; border-radius: 8px; margin: 15px 0; text-align: center; border: 1px solid #ffeaa7;";
+          message.setAttribute("role", "status");
           message.textContent =
             "Your cart is empty. Visit the menu to add items.";
           cartContainer.appendChild(message);
@@ -8958,12 +8973,14 @@ async function renderCartOnOrderPage(shouldValidate = true) {
     // Clear container first
     cartContainer.innerHTML = "";
 
+    syncCartPageState(currentCart.length === 0);
+
     if (currentCart.length === 0) {
       latestOrderSheetPayload = null;
       orderSummaryState.key = "";
       orderSummaryState.payload = null;
-      cartContainer.innerHTML =
-        '<p class="empty-cart">Your cart is empty. Visit the <a href="index.html">shop</a> to add items.</p>';
+      // The empty intro above the container (order.html [data-cart-empty])
+      // says it now; the "Most loved" row follows the section.
 
       // Hide clear cart button if cart is empty
       if (clearCartBtn) {
@@ -9012,20 +9029,20 @@ async function renderCartOnOrderPage(shouldValidate = true) {
           : "";
 
       row.innerHTML = `
-        <img src="${
+        <img src="${escapeHtml(
           item.image ||
-          "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iODAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0iI2ZmZTVjYyIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTIiIGZpbGw9IiMzMzMiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj5DYXJ0PC90ZXh0Pjwvc3ZnPg=="
-        }"
+          "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iODAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0iI2ZmZTVjYyIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTIiIGZpbGw9IiMzMzMiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj5DYXJ0PC90ZXh0Pjwvc3ZnPg==",
+        )}"
              alt="${escapeHtml(item.name)}" width="76" height="76" loading="lazy" decoding="async" />
         <div class="item-info">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong>${escapeHtml(item.name)}</strong>
+          <div class="cart-row-head">
+            <strong class="cart-row-name">${escapeHtml(item.name)}</strong>
             <button class="remove-item">Remove</button>
           </div>
           ${
             isUnavailable
               ? `
-            <div style="color:#dc3545;font-size:0.9rem;margin-top:4px;margin-bottom:8px;">
+            <div class="cart-row-unavailable">
               ${tbIconMarkup("alert")} This item is no longer available
             </div>
           `
@@ -9040,7 +9057,7 @@ async function renderCartOnOrderPage(shouldValidate = true) {
             <button class="qty-btn increase" ${
               isUnavailable ? "disabled" : ""
             }>+</button>
-            <div style="margin-left:auto;font-weight:700;">₦${formatPrice(
+            <div class="cart-row-total">₦${formatPrice(
               multiplyMoney(unitPrice, quantity),
             )}</div>
           </div>
@@ -9066,6 +9083,89 @@ async function renderCartOnOrderPage(shouldValidate = true) {
     }
   }
 }
+
+// Cart page (R-1): which intro shows (order.html [data-cart-empty] /
+// [data-cart-filled]) and, while empty, the "Most loved" row under it.
+// data-cart-state on the section drives the CSS (actions hidden when empty).
+function syncCartPageState(isEmpty) {
+  const section = document.querySelector(".cart-page");
+  if (!section) return;
+  const state = isEmpty ? "empty" : "filled";
+  const changed = section.dataset.cartState !== state;
+  section.dataset.cartState = state;
+  const emptyIntro = section.querySelector("[data-cart-empty]");
+  const filledIntro = section.querySelector("[data-cart-filled]");
+  if (emptyIntro) emptyIntro.hidden = !isEmpty;
+  if (filledIntro) filledIntro.hidden = isEmpty;
+  const popular = document.getElementById("cart-most-loved");
+  if (popular) {
+    if (isEmpty) {
+      renderCartPopularRow(changed).catch(() => {});
+    } else {
+      popular.hidden = true;
+    }
+  }
+}
+
+let cartPopularRenderToken = 0;
+async function renderCartPopularRow(force = false) {
+  const holder = document.getElementById("cart-most-loved");
+  if (!holder) return;
+  const token = ++cartPopularRenderToken;
+  let items = [];
+  try {
+    const [menu] = await Promise.all([
+      getMenuItems(false),
+      window.TBPopular ? window.TBPopular.load().catch(() => []) : null,
+    ]);
+    items = toArray(menu).filter(isMenuItemAvailable);
+  } catch {
+    items = [];
+  }
+  if (token !== cartPopularRenderToken || !holder.isConnected) return;
+  const cartEmpty = readCart().length === 0;
+  const picked = cartEmpty ? pickMostLovedItems(items, 8) : [];
+  if (picked.length === 0) {
+    holder.hidden = true;
+    return;
+  }
+  let section = holder.querySelector(".product-row");
+  if (!section || force) {
+    section = createProductRow({
+      title: "Most loved",
+      className: "cart-popular-row",
+      seeAll: { href: "index.html?view=all", label: "products" },
+    });
+    section.querySelector(".product-row-title").id = "cart-most-loved-title";
+    section.querySelector(".product-row-title").tabIndex = -1;
+    holder.replaceChildren(section);
+  }
+  fillProductRow(section, picked, "menu");
+  holder.hidden = false;
+  enhanceProductRow(section);
+  if (typeof syncQuickAddButtons === "function") syncQuickAddButtons(holder);
+}
+
+// "See what's popular" on the empty cart: scroll to the row, focus its title.
+document.addEventListener("click", (event) => {
+  const trigger = event.target?.closest?.("[data-cart-show-popular]");
+  if (!trigger) return;
+  event.preventDefault();
+  const holder = document.getElementById("cart-most-loved");
+  const go = () => {
+    const title = document.getElementById("cart-most-loved-title");
+    if (!holder || holder.hidden || !title) return false;
+    const reduceMotion =
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    holder.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+    title.focus({ preventScroll: true });
+    return true;
+  };
+  if (!go()) {
+    renderCartPopularRow(false).then(go).catch(() => {});
+  }
+});
 
 /* ================== HOME UX ENHANCEMENTS (HOME ONLY) ================== */
 // Layout helpers for cards (height, intrinsic size, wrapping, mobile line

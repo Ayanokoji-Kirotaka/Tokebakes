@@ -409,19 +409,56 @@
     </header>
 
     <main id="main-content">
-      <section class="order-section">
-        <h2>Your Cart</h2>
-        <p class="lead">
-          Review the items you have added. Adjust quantities or remove items.
-          When ready, click <strong>Proceed to Order</strong> to open
-          WhatsApp with your order pre-filled.
-        </p>
+      <section class="order-section cart-page" data-cart-state="loading">
+        <!-- Cart page (R-1). script.js renderCartOnOrderPage sets
+             data-cart-state="empty" | "filled" and toggles the two intros.
+             Copy is the owner's to tweak. -->
+        <div class="cart-intro cart-intro--empty" data-cart-empty hidden>
+          <svg class="cart-empty-art" viewBox="0 0 240 180" role="img" aria-labelledby="cart-empty-art-title" focusable="false">
+            <title id="cart-empty-art-title">An open, empty cake box with a cupcake peeking in</title>
+            <ellipse class="cea-shadow" cx="120" cy="162" rx="86" ry="9" />
+            <path class="cea-lid" d="M58 70 L92 30 L196 30 L176 70 Z" />
+            <path class="cea-lid-edge" d="M58 70 L92 30" />
+            <g class="cea-cupcake">
+              <path class="cea-cup" d="M148 60 L184 60 L179 84 L153 84 Z" />
+              <path class="cea-cup-line" d="M160 62 L162 82 M172 62 L170 82" />
+              <path class="cea-frosting" d="M144 62 C144 46 154 40 166 40 C178 40 188 46 188 62 Z" />
+              <circle class="cea-cherry" cx="166" cy="36" r="5" />
+            </g>
+            <path class="cea-box-back" d="M52 70 L188 70 L188 80 L52 80 Z" />
+            <path class="cea-box" d="M48 78 L192 78 L182 152 L58 152 Z" />
+            <path class="cea-box-ribbon" d="M112 78 L128 78 L124 152 L116 152 Z" />
+            <circle class="cea-crumb" cx="74" cy="160" r="3" />
+            <circle class="cea-crumb" cx="86" cy="164" r="2" />
+            <circle class="cea-crumb" cx="166" cy="163" r="2.5" />
+            <circle class="cea-crumb" cx="178" cy="159" r="2" />
+          </svg>
+          <h2>Your cart is feeling a little empty</h2>
+          <p class="lead">
+            There's room for something sweet. A slice? A dozen cupcakes? We
+            won't judge.
+          </p>
+          <div class="cart-empty-actions">
+            <a class="btn" href="index.html?category=cakes">Browse cakes</a>
+            <button type="button" class="btn btn-secondary" data-cart-show-popular>
+              See what's popular
+            </button>
+          </div>
+        </div>
+        <div class="cart-intro cart-intro--filled" data-cart-filled hidden>
+          <h2>Your treats</h2>
+          <p class="lead">
+            Almost there. Check your order, then send it to us on WhatsApp.
+          </p>
+        </div>
         <div id="cart-container"><!-- Cart items inserted here by JS --></div>
-        <div class="order-actions">
+        <div class="order-actions" data-cart-actions>
           <button id="clear-cart" class="btn-secondary">Clear Cart</button>
-          <button id="proceed-order" class="btn">Proceed to Order</button>
+          <button id="proceed-order" class="btn">Send order on WhatsApp</button>
         </div>
       </section>
+      <!-- "Most loved" under an empty cart (script.js renderCartPopularRow). -->
+      <section class="cart-popular" id="cart-most-loved" aria-label="Most loved" hidden></section>
     </main>
 
     <footer id="site-footer" class="bakes-footer">
