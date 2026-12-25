@@ -184,56 +184,51 @@ class WebsiteAutoUpdater {
   // Throws when any part could not be fetched, so update-sync keeps the version
   // unapplied and retries. The loaders report failures only on this silent
   // forced path (force + silent); normal page loads still show their fallback.
+  // payload.changeTypes (a coalesced realtime burst, e.g. ["menu","carousel"])
+  // refreshes each listed part once instead of everything.
   async refreshAffectedContent(changeType = "all", payload = {}) {
-    const normalizedChangeType = this.normalizeChangeType(changeType);
-    const forceReloadVersion = this.shouldForceHardReload(
-      normalizedChangeType,
-      payload,
-    );
+    let types = [this.normalizeChangeType(changeType)];
+    if (Array.isArray(payload?.changeTypes) && payload.changeTypes.length > 1) {
+      types = Array.from(
+        new Set(payload.changeTypes.map((t) => this.normalizeChangeType(t))),
+      );
+    }
+    if (types.includes("all")) types = ["all"];
+    const has = (type) => types.includes("all") || types.includes(type);
+    const isAll = types[0] === "all";
+    const normalizedChangeType = isAll ? "all" : types.length === 1 ? types[0] : "all";
+
+    const forceReloadVersion = isAll
+      ? this.shouldForceHardReload("all", payload)
+      : 0;
     if (forceReloadVersion > 0) {
       this.triggerHardReload(forceReloadVersion);
     }
-    const shouldRefreshCarousel =
-      normalizedChangeType === "carousel" || normalizedChangeType === "all";
 
-    const runContentRefresh = async (target) => {
-      if (target === "featured") {
-        // Nothing public reads featured_items any more (the featured row
-        // went in the home layout round). The change type stays so the
-        // sync contract doesn't change.
-        return;
-      }
-      if (target === "menu" && typeof loadMenuItems === "function") {
-        await loadMenuItems(true, true);
-        if (window.TBProductPage) await window.TBProductPage.refresh("menu");
-        return;
-      }
-      if (target === "specials") {
-        // Phase 8b: nothing public reads the specials table any more (a
-        // discount is a menu item's original_price). The change type stays
-        // valid so the admin's signal is accepted; it just refreshes nothing.
-        return;
-      }
+    if (isAll) {
+      clearContentCaches();
+      requestDynamicCacheClearFromServiceWorker();
       if (typeof loadDynamicContent === "function") {
         await loadDynamicContent(true, true);
       }
-    };
-
-    if (normalizedChangeType === "all") {
-      clearContentCaches();
-      requestDynamicCacheClearFromServiceWorker();
-      await runContentRefresh("all");
       // site_settings changes arrive as 'all' (8c-2): the flash bar lives
       // outside the page loaders, so refresh it here.
       await refreshSiteSettings(true);
     } else {
-      clearContentCachesForChange(normalizedChangeType);
+      types.forEach((type) => clearContentCachesForChange(type));
       requestDynamicCacheClearFromServiceWorker();
-      await runContentRefresh(normalizedChangeType);
+      // featured / specials: nothing public reads those tables any more
+      // (home layout round, Phase 8b); the types stay valid for the signal.
+      // carousel / theme: refreshed below by their own code, so the page's
+      // products are not downloaded again for them.
+      if (types.includes("menu") && typeof loadMenuItems === "function") {
+        await loadMenuItems(true, true);
+        if (window.TBProductPage) await window.TBProductPage.refresh("menu");
+      }
     }
 
     if (
-      (normalizedChangeType === "theme" || normalizedChangeType === "all") &&
+      has("theme") &&
       window.ThemeManager &&
       typeof window.ThemeManager.checkForThemeUpdates === "function"
     ) {
@@ -242,7 +237,7 @@ class WebsiteAutoUpdater {
       });
     }
 
-    if (shouldRefreshCarousel) {
+    if (has("carousel")) {
       if (window.heroCarousel) {
         if (typeof window.heroCarousel.refresh === "function") {
           const result = await window.heroCarousel.refresh(true, {
@@ -263,14 +258,12 @@ class WebsiteAutoUpdater {
     if (
       window.location.pathname.includes("order") &&
       typeof renderCartOnOrderPage === "function" &&
-      (normalizedChangeType === "menu" ||
-        normalizedChangeType === "all" ||
-        normalizedChangeType === "theme")
+      (has("menu") || has("theme"))
     ) {
       // Cart validation swallows a failed menu fetch, so fetch it here first.
       if (readCart().length > 0) await getMenuItems(true);
       await renderCartOnOrderPage(true);
-      debugLog("Cart refreshed after content sync");
+      debugLog("Cart refreshed after content sync", normalizedChangeType);
     }
 
     // Once per 10s per tab (R-1): two quick admin publishes (v+1, v+2) can
@@ -912,8 +905,111 @@ function multiplyMoney(amount, quantity = 1) {
 const SITE_EVENT_LOG_ENDPOINT = "/rest/v1/rpc/log_site_event";
 const SITE_EVENT_NAME_PATTERN = /^[a-z0-9_:-]{2,64}$/;
 const SITE_EVENT_SESSION_KEY = "toke_bakes_stats_session_id";
+// New keys (nothing renamed). Opt-out: "1" = never log this device (set by
+// an admin sign-in, the Stats tab or ?stats=off); "0" = counted on purpose.
+const SITE_EVENT_OPT_OUT_KEY = "toke_bakes_stats_opt_out";
+// sessionStorage: set once the first page of this visit has been logged.
+const SITE_EVENT_VISIT_KEY = "toke_bakes_stats_visit_logged";
 let siteEventSessionId = null;
 let lastTrackedPagePath = "";
+
+// ?stats=off / ?stats=on: leave out (or count again) a device the owner uses
+// without signing in to the admin. The parameter is removed from the address.
+function applyStatsUrlFlag() {
+  try {
+    const url = new URL(window.location.href);
+    const flag = toSafeString(url.searchParams.get("stats")).toLowerCase();
+    if (flag !== "off" && flag !== "on") return;
+    localStorage.setItem(SITE_EVENT_OPT_OUT_KEY, flag === "off" ? "1" : "0");
+    url.searchParams.delete("stats");
+    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    if (typeof showNotification === "function") {
+      setTimeout(() => {
+        showNotification(
+          flag === "off"
+            ? "This device is no longer counted in the stats."
+            : "This device is counted in the stats again.",
+          "info",
+        );
+      }, 600);
+    }
+  } catch {}
+}
+applyStatsUrlFlag();
+
+// Test browsers and crawlers are not shoppers (Lighthouse runs once had to
+// be cleaned out of site_events).
+function isAutomatedBrowser() {
+  try {
+    if (navigator.webdriver) return true;
+    return /HeadlessChrome|Lighthouse|PageSpeed|Chrome-Lighthouse|bot\b|crawler|spider|slurp|facebookexternalhit|WhatsApp\/|Instagram.*Preview/i.test(
+      toSafeString(navigator.userAgent),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isSiteEventLoggingOff() {
+  try {
+    if (localStorage.getItem(SITE_EVENT_OPT_OUT_KEY) === "1") return true;
+  } catch {}
+  return isAutomatedBrowser();
+}
+
+function getSiteEventDevice() {
+  try {
+    const coarse = window.matchMedia?.("(pointer: coarse)").matches;
+    const narrow = Math.min(window.screen?.width || 9999, window.innerWidth || 9999) < 900;
+    return coarse || narrow ? "mobile" : "desktop";
+  } catch {
+    return "desktop";
+  }
+}
+
+// First page of a visit: where the visitor came from and on what device.
+// Only the referrer's host is kept (never the full address), and only when
+// it is another website.
+function buildLandingMetadata() {
+  try {
+    if (sessionStorage.getItem(SITE_EVENT_VISIT_KEY)) return null;
+    sessionStorage.setItem(SITE_EVENT_VISIT_KEY, "1");
+  } catch {
+    return null;
+  }
+  let ref = "";
+  try {
+    if (document.referrer) {
+      const host = new URL(document.referrer).hostname.toLowerCase();
+      if (host && host !== window.location.hostname.toLowerCase()) ref = host;
+    }
+  } catch {}
+  let utm = "";
+  try {
+    utm = toSafeString(new URL(window.location.href).searchParams.get("utm_source"))
+      .toLowerCase()
+      .slice(0, 40);
+  } catch {}
+  return {
+    landing: true,
+    ref: ref.slice(0, 100),
+    utm,
+    device: getSiteEventDevice(),
+  };
+}
+
+// 8 hex characters identifying an order's content (FNV-1a over the WhatsApp
+// message, which holds the items, options, notes and total), so the same
+// order sent twice is counted once.
+function computeStatsOrderKey(text) {
+  const value = toSafeString(text);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
 
 function createSiteEventSessionId() {
   if (window.crypto?.randomUUID) {
@@ -943,6 +1039,7 @@ function getSiteEventSessionId() {
 
 function trackSiteEvent(eventName, options = {}) {
   if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) return;
+  if (isSiteEventLoggingOff()) return;
 
   const normalizedName = toSafeString(eventName).trim().toLowerCase();
   if (!SITE_EVENT_NAME_PATTERN.test(normalizedName)) return;
@@ -983,9 +1080,10 @@ function trackCurrentPageView(force = false) {
   if (!force && lastTrackedPagePath === path) return;
   lastTrackedPagePath = path;
 
+  const landing = isSiteEventLoggingOff() ? null : buildLandingMetadata();
   trackSiteEvent("page_view", {
     pagePath: path,
-    metadata: { page: path },
+    metadata: landing ? { page: path, ...landing } : { page: path },
   });
   // menu_view is logged by TBStorefront when the catalogue first renders
   // (menu.html is now a redirect to the storefront).
@@ -10182,6 +10280,9 @@ function initBottomSheet() {
           channel: "whatsapp",
           order_type: prepared.type || "unknown",
           item_count: prepared.itemCount || 0,
+          order_key: computeStatsOrderKey(
+            prepared.waUrl || `${prepared.orderTotal}|${prepared.itemCount}`,
+          ),
         },
       });
 

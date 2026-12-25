@@ -1784,6 +1784,12 @@ function refreshCarouselFromSync(payload = {}) {
 
   if (payload.type !== "DATA_UPDATED") return;
   if (payload.itemType !== "carousel" && payload.itemType !== "all") return;
+  // A versioned change is applied by script.js's WebsiteAutoUpdater (with
+  // retries), which refreshes the slides itself: refreshing here too loaded
+  // them twice per change.
+  const versioned = Number.isFinite(Number(payload.contentVersion)) && payload.contentVersion !== undefined;
+  const updaterHandles = Boolean(window.websiteUpdater?.unsubscribeSync);
+  if (versioned && updaterHandles) return;
   const ts = Number(payload.timestamp) || 0;
   if (ts && ts <= Number(window.__carouselLastSyncTs || 0)) {
     return;

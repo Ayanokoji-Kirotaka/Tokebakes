@@ -15,9 +15,27 @@
   const LAST_CHANGE_TYPE_KEY = "toke_bakes_last_change_type";
   const SERVER_LOCK_KEY = "toke_bakes_sync_server_lock";
 
-  const DEFAULT_SERVER_POLL_INTERVAL_MS = 35000;
-  const MIN_SERVER_POLL_INTERVAL_MS = 30000;
-  const MAX_SERVER_POLL_INTERVAL_MS = 45000;
+  // Realtime (a websocket on the content_version row) brings changes within
+  // about a second; polling is only the fallback, every 4 minutes, plus a
+  // check on focus / visible / online.
+  const DEFAULT_SERVER_POLL_INTERVAL_MS = 4 * 60 * 1000;
+  const MIN_SERVER_POLL_INTERVAL_MS = 3 * 60 * 1000;
+  const MAX_SERVER_POLL_INTERVAL_MS = 5 * 60 * 1000;
+  // A tab hidden this long stops its socket and polling; becoming visible
+  // reconnects and checks at once.
+  const HIDDEN_PAUSE_MS = 5 * 60 * 1000;
+  const REALTIME_TOPIC = "realtime:tb-content-version";
+  const REALTIME_HEARTBEAT_MS = 25000;
+  const REALTIME_JOIN_TIMEOUT_MS = 10000;
+  const REALTIME_BACKOFF_MS = [1000, 2000, 5000, 15000, 60000];
+  const REALTIME_MAX_FAILURES = 5; // then wait REALTIME_PARK_MS
+  const REALTIME_PARK_MS = 5 * 60 * 1000;
+  // Changes arriving this close together are applied as one refresh.
+  const REALTIME_COALESCE_MS = 700;
+  const REALTIME_COALESCE_MAX_MS = 2000;
+  // A same-browser message that skipped versions waits this long for the
+  // realtime burst, which knows every change type.
+  const REALTIME_DEFER_MS = 1500;
   const DEFAULT_SERVER_MIN_GAP_MS = 9000;
   const DEFAULT_SERVER_LOCK_LEASE_MS = 25000;
   const DEFAULT_SEEN_EVENT_TTL_MS = 2 * 60 * 1000;
@@ -201,8 +219,22 @@
       this.boundFocusHandler = null;
       this.boundOnlineHandler = null;
 
-      this.realtimeClient = null;
-      this.realtimeChannel = null;
+      // Realtime: only the leader tab holds the socket.
+      this.rtSocket = null;
+      this.rtState = "off"; // off | connecting | joining | live | waiting | parked | paused | unavailable
+      this.rtHealthy = false;
+      this.rtFailures = 0;
+      this.rtRef = 0;
+      this.rtJoinRef = null;
+      this.rtHeartbeatTimer = null;
+      this.rtHeartbeatPending = null;
+      this.rtJoinTimer = null;
+      this.rtReconnectTimer = null;
+      this.rtLastEventAt = 0;
+      this.rtBuffer = null; // { versions: Map(version -> type), timer, firstAt }
+      this.rtCheckAfterFlush = false;
+      this.hiddenPauseTimer = null;
+      this.pausedForHidden = false;
       this.realtimeEnabled = false;
 
       this.isAdminPage =
@@ -235,16 +267,33 @@
         }
 
         if (event.key === this.lastUpdateKey && event.newValue) {
-          this.handleIncoming(
-            {
-              type: "DATA_UPDATED",
-              operation: "sync",
-              itemType: "all",
-              timestamp: Number(event.newValue) || Date.now(),
-              sourceId: "legacy-storage",
-            },
-            "storage"
-          );
+          // persistPayload writes this key next to lastPayloadKey; when that
+          // full payload carries the same timestamp it has been (or will be)
+          // handled already, so a versionless "all" here would only force an
+          // extra server check. Chromium hands the two keys to other tabs one
+          // at a time, so look a moment later.
+          const legacyStamp = String(event.newValue);
+          setTimeout(() => {
+            let fullPayload = null;
+            try {
+              fullPayload = safeJsonParse(
+                localStorage.getItem(this.lastPayloadKey) || ""
+              );
+            } catch {}
+            if (fullPayload && String(fullPayload.timestamp) === legacyStamp) {
+              return;
+            }
+            this.handleIncoming(
+              {
+                type: "DATA_UPDATED",
+                operation: "sync",
+                itemType: "all",
+                timestamp: Number(legacyStamp) || Date.now(),
+                sourceId: "legacy-storage",
+              },
+              "storage"
+            );
+          }, 150);
           return;
         }
 
@@ -267,13 +316,11 @@
       };
       window.addEventListener(this.eventName, this.boundCustomHandler);
 
-      this.boundVisibilityHandler = () => {
-        if (document.hidden) return;
-        this.requestServerCheck("visible", true);
-      };
+      this.boundVisibilityHandler = () => this.handleVisibilityChange();
       document.addEventListener("visibilitychange", this.boundVisibilityHandler);
 
       this.boundFocusHandler = () => {
+        this.resumeFromHidden();
         this.requestServerCheck("focus", true);
       };
       window.addEventListener("focus", this.boundFocusHandler);
@@ -284,8 +331,39 @@
       window.addEventListener("online", this.boundOnlineHandler);
 
       this.startServerSync();
-      this.setupRealtimeSubscription();
       this.requestServerCheck("init", true);
+    }
+
+    handleVisibilityChange() {
+      if (document.hidden) {
+        if (this.isServerLeader) this.renewServerLock();
+        clearTimeout(this.hiddenPauseTimer);
+        this.hiddenPauseTimer = setTimeout(() => {
+          this.hiddenPauseTimer = null;
+          if (!document.hidden) return;
+          this.pausedForHidden = true;
+          this.stopServerPolling();
+          this.closeRealtime("paused");
+        }, HIDDEN_PAUSE_MS);
+        return;
+      }
+      this.resumeFromHidden();
+      this.requestServerCheck("visible", true);
+    }
+
+    // Visible again: take over from a hidden leader, restart what paused.
+    resumeFromHidden() {
+      clearTimeout(this.hiddenPauseTimer);
+      this.hiddenPauseTimer = null;
+      const wasPaused = this.pausedForHidden;
+      this.pausedForHidden = false;
+      if (!this.serverSyncEnabled || !this.serverLockTimer) return;
+      this.acquireServerLock();
+      if (this.isServerLeader) {
+        this.renewServerLock();
+        if (wasPaused || !this.serverPollTimer) this.startServerPolling();
+        this.ensureRealtime(true);
+      }
     }
 
     openChannel() {
@@ -312,6 +390,7 @@
     // handlers and listeners stay; resume() picks up where it was.
     suspend() {
       this.stopServerSync();
+      this.closeRealtime("off");
       this.closeChannel();
     }
 
@@ -469,6 +548,11 @@
         status: this.syncStatus,
         isLeader: this.isServerLeader,
         realtimeEnabled: this.realtimeEnabled,
+        realtimeState: this.rtState,
+        realtimeHealthy: this.rtHealthy,
+        realtimeLastEventAt: this.rtLastEventAt || 0,
+        realtimeInBrowser: this.isRealtimeLiveInBrowser(),
+        pausedForHidden: this.pausedForHidden,
         pollIntervalMs: this.serverPollIntervalMs,
         minGapMs: this.serverMinGapMs,
         lastServerCheckAt: this.lastServerCheckAt || 0,
@@ -653,12 +737,18 @@
       indicator.title = "";
     }
 
-    shouldRunHandlerForChangeType(handlerEntry, changeType) {
+    shouldRunHandlerForChangeType(handlerEntry, changeType, changeTypes = null) {
       if (!handlerEntry?.changeTypes || handlerEntry.changeTypes.size === 0) {
         return true;
       }
-      const normalized = normalizeChangeType(changeType);
       if (handlerEntry.changeTypes.has("all")) return true;
+      // A coalesced burst: run if the handler cares about any of its types.
+      if (Array.isArray(changeTypes) && changeTypes.length) {
+        return changeTypes.some(
+          (type) => type === "all" || handlerEntry.changeTypes.has(type)
+        );
+      }
+      const normalized = normalizeChangeType(changeType);
       if (normalized === "all") return true;
       return handlerEntry.changeTypes.has(normalized);
     }
@@ -678,11 +768,13 @@
       const sortedHandlers = Array.from(this.refreshHandlers.values()).sort(
         (a, b) => b.priority - a.priority
       );
-      const doneKey = `${payload.contentVersion}:${payload.changeType}`;
+      const doneKey = `${payload.contentVersion}:${payload.changeType}:${
+        Array.isArray(payload.changeTypes) ? payload.changeTypes.join(",") : ""
+      }`;
       let firstError = null;
 
       for (const entry of sortedHandlers) {
-        if (!this.shouldRunHandlerForChangeType(entry, payload.changeType)) {
+        if (!this.shouldRunHandlerForChangeType(entry, payload.changeType, payload.changeTypes)) {
           continue;
         }
         if (entry.doneKey === doneKey) continue;
@@ -789,22 +881,68 @@
         return false;
       }
 
-      // The signal names only the LAST change. If versions were skipped, or an
-      // earlier one failed with another type, refresh everything.
+      // The polled signal names only the LAST change. A realtime burst lists
+      // every change type from coveredFrom on: when that reaches back to what
+      // this tab has applied, refresh just those types. Otherwise, if
+      // versions were skipped or an earlier one failed with another type,
+      // refresh everything.
       let normalizedChangeType = normalizeChangeType(changeType || "all");
+      let changeTypes = null;
+      const burstTypes = Array.isArray(payload?.changeTypes)
+        ? Array.from(new Set(payload.changeTypes.map((t) => normalizeChangeType(t))))
+        : null;
+      const coveredFrom = extractContentVersion(payload?.coveredFrom);
+      const burstCoversGap =
+        burstTypes &&
+        burstTypes.length > 0 &&
+        !burstTypes.includes("all") &&
+        Number.isFinite(coveredFrom) &&
+        coveredFrom <= (this.appliedVersion || 0) + 1;
       const skippedVersions =
         !this.isAdminPage &&
         this.appliedVersion > 0 &&
         normalizedVersion - this.appliedVersion > 1;
+
+      // A skipped-version message from this browser (an admin tab's own save)
+      // arrives before the realtime burst: wait briefly for the burst, which
+      // knows each change type, instead of refreshing everything.
+      if (
+        skippedVersions &&
+        !burstCoversGap &&
+        !payload?._deferredForRealtime &&
+        !payload?.serverDriven &&
+        this.isRealtimeLiveInBrowser()
+      ) {
+        setTimeout(() => {
+          this.applyVersionedPayload(
+            { ...payload, _deferredForRealtime: true },
+            normalizedVersion,
+            changeType
+          );
+        }, REALTIME_DEFER_MS);
+        return false;
+      }
+
+      if (burstCoversGap) {
+        changeTypes = burstTypes;
+        normalizedChangeType = burstTypes.length === 1 ? burstTypes[0] : "all";
+      } else if (skippedVersions) {
+        normalizedChangeType = "all";
+      }
       const failedOtherType =
         this.failedApply && this.failedApply.changeType !== normalizedChangeType;
-      if (skippedVersions || failedOtherType) normalizedChangeType = "all";
+      if (failedOtherType) {
+        normalizedChangeType = "all";
+        changeTypes = null;
+      }
+      if (changeTypes && changeTypes.length < 2) changeTypes = null;
 
       const applyPayload = {
         ...payload,
         contentVersion: normalizedVersion,
         previousVersion: this.appliedVersion || 0,
         changeType: normalizedChangeType,
+        changeTypes,
       };
       this.applyingVersion = normalizedVersion;
 
@@ -927,9 +1065,14 @@
     }
 
     writeServerLock(expiresAt) {
+      // hidden / rt are new fields in the same key (older code ignores them):
+      // a visible tab takes over from a hidden leader, and other tabs can see
+      // whether this browser has a live realtime socket.
       const lock = {
         sourceId: this.sourceId,
         expiresAt: Number(expiresAt) || Date.now() + this.serverLockLeaseMs,
+        hidden: typeof document !== "undefined" && Boolean(document.hidden),
+        rt: this.rtHealthy,
       };
       try {
         localStorage.setItem(this.serverLockKey, JSON.stringify(lock));
@@ -942,9 +1085,13 @@
       this.isServerLeader = isLeader;
       this.syncStatus = isLeader ? "active" : "standby";
       if (isLeader) {
-        this.startServerPolling();
+        if (!this.pausedForHidden) {
+          this.startServerPolling();
+          this.ensureRealtime(false);
+        }
       } else {
         this.stopServerPolling();
+        this.closeRealtime("off");
       }
     }
 
@@ -962,7 +1109,9 @@
         Number(lock.expiresAt) <= now;
       const isMine = lock && lock.sourceId === this.sourceId;
 
-      if (force || isMine || isExpired) {
+      const holderHidden =
+        lock && !isMine && lock.hidden === true && !document.hidden;
+      if (force || isMine || isExpired || holderHidden) {
         lock = this.writeServerLock(now + this.serverLockLeaseMs);
       }
 
@@ -1006,10 +1155,19 @@
     startServerSync() {
       if (!this.serverSyncEnabled) return;
 
-      this.syncMode = this.realtimeEnabled ? "realtime+polling" : "polling";
+      this.syncMode = this.rtHealthy ? "realtime+polling" : "polling";
       this.syncStatus = "starting";
 
-      this.acquireServerLock(true);
+      // A hidden tab (opened in the background) doesn't take the lead from a
+      // visible one.
+      const lock = this.readServerLock();
+      const otherVisibleLeader =
+        document.hidden &&
+        lock &&
+        lock.sourceId !== this.sourceId &&
+        lock.hidden !== true &&
+        Number(lock.expiresAt) > Date.now();
+      this.acquireServerLock(!otherVisibleLeader);
 
       if (this.serverLockTimer) {
         clearInterval(this.serverLockTimer);
@@ -1033,91 +1191,303 @@
       this.syncStatus = "disabled";
     }
 
-    setupRealtimeSubscription() {
-      if (this.realtimeEnabled) return true;
+    // ---------- Realtime (Supabase Realtime, Phoenix protocol, no library) ----------
+    // One socket per browser: only the leader tab opens it and relays changes
+    // to the other tabs (BroadcastChannel + storage event, via publish()).
 
-      const supabaseGlobal =
-        global.supabase ||
-        global.Supabase ||
-        global.supabaseJs ||
-        null;
-      const createClient = supabaseGlobal?.createClient;
-      if (typeof createClient !== "function") {
-        return false;
+    isRealtimeLiveInBrowser() {
+      if (this.rtHealthy) return true;
+      const lock = this.readServerLock();
+      return Boolean(
+        lock && lock.rt === true && Number(lock.expiresAt) > Date.now()
+      );
+    }
+
+    realtimeUrl() {
+      const cfg = global.SUPABASE_CONFIG;
+      if (!cfg?.URL || !cfg?.ANON_KEY) return "";
+      const base = String(cfg.URL).replace(/^http/i, "ws").replace(/\/+$/, "");
+      return `${base}/realtime/v1/websocket?apikey=${encodeURIComponent(cfg.ANON_KEY)}&vsn=1.0.0`;
+    }
+
+    setRealtimeHealthy(healthy) {
+      const next = Boolean(healthy);
+      if (this.rtHealthy === next) return;
+      this.rtHealthy = next;
+      this.realtimeEnabled = next;
+      this.syncMode = next ? "realtime+polling" : "polling";
+      if (this.isServerLeader) this.renewServerLock();
+    }
+
+    // force: reconnect now even if waiting for a backoff or parked.
+    ensureRealtime(force = false) {
+      if (!this.isServerLeader || this.pausedForHidden || !this.serverSyncEnabled) return;
+      if (typeof WebSocket === "undefined" || !this.realtimeUrl()) {
+        this.rtState = "unavailable";
+        return;
       }
-
-      if (!global.SUPABASE_CONFIG?.URL || !global.SUPABASE_CONFIG?.ANON_KEY) {
-        return false;
+      if (this.rtSocket) return;
+      if (this.rtReconnectTimer) {
+        if (!force) return;
+        clearTimeout(this.rtReconnectTimer);
+        this.rtReconnectTimer = null;
       }
+      if (force && this.rtState === "parked") this.rtFailures = 0;
+      this.openRealtime();
+    }
 
+    openRealtime() {
+      let socket;
       try {
-        this.realtimeClient = createClient(
-          global.SUPABASE_CONFIG.URL,
-          global.SUPABASE_CONFIG.ANON_KEY,
-          {
-            auth: { persistSession: false, autoRefreshToken: false },
-          }
-        );
-
-        const channel = this.realtimeClient
-          .channel("tb-content-version")
-          .on(
-            "postgres_changes",
-            {
-              event: "*",
-              schema: "public",
-              table: "site_metadata",
-              filter: "key=eq.content_version",
-            },
-            (payload) => {
-              try {
-                const next = payload?.new || payload?.record || null;
-                const version = extractContentVersion(
-                  next?.version ?? next?.value ?? null
-                );
-                if (!Number.isFinite(version)) return;
-                const changeType = normalizeChangeType(
-                  next?.last_change_type ?? next?.change_type ?? "all"
-                );
-                const updatedAtRaw = next?.updated_at || null;
-                const parsedUpdatedAt = updatedAtRaw ? Date.parse(updatedAtRaw) : NaN;
-
-                this.publishDataUpdate("sync", changeType, {
-                  source: "realtime",
-                  serverDriven: true,
-                  contentVersion: version,
-                  lastChangeType: changeType,
-                  timestamp: Number.isNaN(parsedUpdatedAt)
-                    ? Date.now()
-                    : Math.trunc(parsedUpdatedAt),
-                });
-              } catch {}
-            }
-          )
-          .subscribe();
-
-        this.realtimeChannel = channel;
-        this.realtimeEnabled = true;
-        this.syncMode = "realtime+polling";
-        return true;
+        socket = new WebSocket(this.realtimeUrl());
       } catch {
-        this.realtimeClient = null;
-        this.realtimeChannel = null;
-        this.realtimeEnabled = false;
-        return false;
+        this.handleRealtimeFailure();
+        return;
       }
+      this.rtSocket = socket;
+      this.rtState = "connecting";
+      this.rtHeartbeatPending = null;
+
+      socket.onopen = () => {
+        if (this.rtSocket !== socket) return;
+        this.rtState = "joining";
+        this.rtJoinRef = String(++this.rtRef);
+        this.sendRealtime({
+          topic: REALTIME_TOPIC,
+          event: "phx_join",
+          payload: {
+            config: {
+              broadcast: { ack: false, self: false },
+              presence: { key: "" },
+              postgres_changes: [
+                {
+                  event: "UPDATE",
+                  schema: "public",
+                  table: "site_metadata",
+                  filter: "key=eq.content_version",
+                },
+              ],
+              private: false,
+            },
+            access_token: global.SUPABASE_CONFIG.ANON_KEY,
+          },
+          ref: this.rtJoinRef,
+          join_ref: this.rtJoinRef,
+        });
+        clearTimeout(this.rtJoinTimer);
+        this.rtJoinTimer = setTimeout(() => {
+          // No "subscribed" within the timeout (e.g. the table is not in the
+          // supabase_realtime publication): treat as a failure.
+          if (this.rtSocket === socket && !this.rtHealthy) this.dropRealtime(socket, true);
+        }, REALTIME_JOIN_TIMEOUT_MS);
+        this.startRealtimeHeartbeat(socket);
+      };
+
+      socket.onmessage = (event) => {
+        if (this.rtSocket !== socket) return;
+        let msg = null;
+        try {
+          msg = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        this.handleRealtimeMessage(socket, msg);
+      };
+
+      socket.onerror = () => {};
+      socket.onclose = () => {
+        if (this.rtSocket !== socket) return;
+        this.dropRealtime(socket, !this.rtHealthy || this.rtState !== "live");
+      };
+    }
+
+    sendRealtime(message) {
+      try {
+        if (this.rtSocket && this.rtSocket.readyState === 1) {
+          this.rtSocket.send(JSON.stringify(message));
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    startRealtimeHeartbeat(socket) {
+      clearInterval(this.rtHeartbeatTimer);
+      this.rtHeartbeatTimer = setInterval(() => {
+        if (this.rtSocket !== socket) return;
+        if (this.rtHeartbeatPending) {
+          // The last heartbeat got no reply: the connection is dead.
+          this.dropRealtime(socket, false);
+          return;
+        }
+        this.rtHeartbeatPending = String(++this.rtRef);
+        this.sendRealtime({
+          topic: "phoenix",
+          event: "heartbeat",
+          payload: {},
+          ref: this.rtHeartbeatPending,
+        });
+      }, REALTIME_HEARTBEAT_MS);
+    }
+
+    handleRealtimeMessage(socket, msg) {
+      if (!msg || typeof msg !== "object") return;
+      const { topic, event, payload, ref } = msg;
+
+      if (topic === "phoenix" && event === "phx_reply") {
+        if (ref && ref === this.rtHeartbeatPending) this.rtHeartbeatPending = null;
+        return;
+      }
+      if (topic !== REALTIME_TOPIC) return;
+
+      if (event === "phx_reply" && ref === this.rtJoinRef) {
+        if (payload?.status !== "ok") this.dropRealtime(socket, true);
+        return;
+      }
+
+      if (event === "system") {
+        if (payload?.status === "ok" && (!payload.extension || payload.extension === "postgres_changes")) {
+          clearTimeout(this.rtJoinTimer);
+          this.rtJoinTimer = null;
+          const wasLive = this.rtState === "live";
+          this.rtState = "live";
+          this.rtFailures = 0;
+          this.setRealtimeHealthy(true);
+          // Catch anything that changed while the socket was down.
+          if (!wasLive) this.requestServerCheck("realtime-live", true);
+        } else if (payload?.status === "error") {
+          this.dropRealtime(socket, true);
+        }
+        return;
+      }
+
+      if (event === "postgres_changes") {
+        const record = payload?.data?.record || payload?.record || null;
+        const version = extractContentVersion(record?.version ?? record?.value ?? null);
+        if (!Number.isFinite(version)) return;
+        this.rtLastEventAt = Date.now();
+        this.bufferRealtimeChange(
+          version,
+          normalizeChangeType(record?.last_change_type ?? "all")
+        );
+        return;
+      }
+
+      if (event === "phx_error" || event === "phx_close") {
+        this.dropRealtime(socket, event === "phx_error");
+      }
+    }
+
+    // Collect the versions of one burst (a product save bumps the version
+    // several times) and publish them as one change with every type.
+    bufferRealtimeChange(version, changeType) {
+      const now = Date.now();
+      if (!this.rtBuffer) {
+        this.rtBuffer = { versions: new Map(), timer: null, firstAt: now };
+      }
+      this.rtBuffer.versions.set(version, changeType);
+      clearTimeout(this.rtBuffer.timer);
+      const wait = Math.max(
+        0,
+        Math.min(REALTIME_COALESCE_MS, this.rtBuffer.firstAt + REALTIME_COALESCE_MAX_MS - now)
+      );
+      this.rtBuffer.timer = setTimeout(() => this.flushRealtimeBuffer(), wait);
+    }
+
+    flushRealtimeBuffer() {
+      const buffer = this.rtBuffer;
+      this.rtBuffer = null;
+      if (!buffer || !buffer.versions.size) return;
+      const versions = Array.from(buffer.versions.keys()).sort((a, b) => a - b);
+      const newest = versions[versions.length - 1];
+      const types = Array.from(new Set(versions.map((v) => buffer.versions.get(v))));
+      const lastType = buffer.versions.get(newest) || "all";
+      // Versions listed here must be consecutive to vouch for the gap.
+      let coveredFrom = newest;
+      for (let i = versions.length - 1; i > 0 && versions[i - 1] === versions[i] - 1; i--) {
+        coveredFrom = versions[i - 1];
+      }
+      if (newest > this.appliedVersion) {
+        this.publishDataUpdate("sync", types.length === 1 ? types[0] : "all", {
+          source: "realtime",
+          serverDriven: true,
+          contentVersion: newest,
+          lastChangeType: lastType,
+          changeTypes: types,
+          coveredFrom,
+          timestamp: Date.now(),
+        });
+      }
+      if (this.rtCheckAfterFlush) {
+        this.rtCheckAfterFlush = false;
+        this.requestServerCheck("after-realtime", true);
+      }
+    }
+
+    // failed: count towards the backoff (a drop after being live doesn't).
+    dropRealtime(socket, failed) {
+      if (socket && this.rtSocket !== socket) return;
+      this.teardownRealtimeSocket();
+      this.setRealtimeHealthy(false);
+      if (failed) this.rtFailures += 1;
+      this.handleRealtimeFailure();
+    }
+
+    handleRealtimeFailure() {
+      this.rtSocket = null;
+      if (!this.isServerLeader || this.pausedForHidden) {
+        this.rtState = this.pausedForHidden ? "paused" : "off";
+        return;
+      }
+      clearTimeout(this.rtReconnectTimer);
+      let delay;
+      if (this.rtFailures >= REALTIME_MAX_FAILURES) {
+        this.rtState = "parked";
+        delay = REALTIME_PARK_MS;
+        this.rtFailures = REALTIME_MAX_FAILURES - 1; // one more try after parking
+      } else {
+        this.rtState = "waiting";
+        delay = REALTIME_BACKOFF_MS[Math.min(this.rtFailures, REALTIME_BACKOFF_MS.length - 1)];
+      }
+      this.rtReconnectTimer = setTimeout(() => {
+        this.rtReconnectTimer = null;
+        this.ensureRealtime(false);
+      }, delay);
+    }
+
+    teardownRealtimeSocket() {
+      clearInterval(this.rtHeartbeatTimer);
+      this.rtHeartbeatTimer = null;
+      clearTimeout(this.rtJoinTimer);
+      this.rtJoinTimer = null;
+      this.rtHeartbeatPending = null;
+      const socket = this.rtSocket;
+      this.rtSocket = null;
+      if (socket) {
+        socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+        try {
+          socket.close(1000);
+        } catch {}
+      }
+    }
+
+    // Deliberate close (not leader any more, hidden, page leaving).
+    closeRealtime(state = "off") {
+      clearTimeout(this.rtReconnectTimer);
+      this.rtReconnectTimer = null;
+      if (this.rtBuffer) {
+        clearTimeout(this.rtBuffer.timer);
+        this.flushRealtimeBuffer();
+      }
+      this.teardownRealtimeSocket();
+      this.setRealtimeHealthy(false);
+      this.rtState = state;
     }
 
     teardownRealtimeSubscription() {
-      if (this.realtimeClient && this.realtimeChannel) {
-        try {
-          this.realtimeClient.removeChannel(this.realtimeChannel);
-        } catch {}
-      }
-      this.realtimeChannel = null;
-      this.realtimeClient = null;
-      this.realtimeEnabled = false;
+      this.closeRealtime("off");
     }
+
     async fetchServerUpdateSignal() {
       if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) {
         return null;
@@ -1211,6 +1581,13 @@
         return false;
       }
 
+      // A realtime burst is being collected: let it publish first (it knows
+      // every change type), then check.
+      if (this.rtBuffer) {
+        this.rtCheckAfterFlush = true;
+        return false;
+      }
+
       const checkStartedAt = Date.now();
       this.lastServerCheckAt = checkStartedAt;
       this.lastServerCheckReason = String(reason || "");
@@ -1263,6 +1640,8 @@
     close() {
       this.stopServerSync();
       this.teardownRealtimeSubscription();
+      clearTimeout(this.hiddenPauseTimer);
+      this.hiddenPauseTimer = null;
 
       if (this.boundStorageHandler) {
         window.removeEventListener("storage", this.boundStorageHandler);

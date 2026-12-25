@@ -294,9 +294,12 @@ const STORAGE_LIMITS_KB = {
   carousel: 5000,
 };
 
-const STORAGE_CAPACITY_MB = 500;
+// Supabase free plan: 1 GB. The real limit comes from get_storage_usage()
+// (site_metadata storage_plan_limit_mb, editable in the Stats tab).
+const STORAGE_DEFAULT_LIMIT_MB = 1024;
 const BYTES_PER_MB = 1024 * 1024;
-const STORAGE_CAPACITY_BYTES = STORAGE_CAPACITY_MB * BYTES_PER_MB;
+let storagePlanLimitMb = STORAGE_DEFAULT_LIMIT_MB;
+let lastStorageUsage = null;
 const STORAGE_LIST_PAGE_SIZE = 100;
 
 const ITEM_TYPES = ["featured", "menu", "carousel"];
@@ -311,8 +314,10 @@ const itemStateCache = ITEM_TYPES.reduce((acc, type) => {
 }, {});
 const loadedAdminTabs = new Set();
 const STATS_ENDPOINTS = {
-  counts: "/rest/v1/rpc/get_site_stats_counts",
-  daily: "/rest/v1/rpc/get_site_stats_daily",
+  counts: "/rest/v1/rpc/get_site_stats_counts", // old raw counters (Developer section)
+  store: "/rest/v1/rpc/get_store_stats", // supabase-stats-v2.sql
+  storage: "/rest/v1/rpc/get_storage_usage", // supabase-storage-usage.sql
+  setStorageLimit: "/rest/v1/rpc/set_storage_plan_limit",
 };
 const statsPanelState = {
   refreshing: false,
@@ -3471,8 +3476,9 @@ function preloadAdminTabsInBackground() {
 function getSelectedStatsDays() {
   const daysInput = document.getElementById("stats-days");
   const parsed = Number(daysInput?.value || 30);
-  if (!Number.isFinite(parsed)) return 30;
-  return Math.max(1, Math.min(Math.floor(parsed), 3650));
+  if (parsed <= 7) return 7;
+  if (parsed <= 30) return 30;
+  return 90;
 }
 
 function formatStatsCount(value) {
@@ -3489,7 +3495,7 @@ function setStatsStatus(message, isError = false) {
   const statusEl = document.getElementById("stats-status");
   if (!statusEl) return;
   statusEl.textContent = message || "";
-  statusEl.style.color = isError ? "#c62828" : "var(--text-light)";
+  statusEl.classList.toggle("is-error", Boolean(isError));
 }
 
 function setStatsLastUpdated(dateLike = Date.now()) {
@@ -3503,6 +3509,8 @@ function setStatsLastUpdated(dateLike = Date.now()) {
   label.textContent = `Last updated: ${value.toLocaleString()}`;
 }
 
+// Developer section: the old raw counters (get_site_stats_counts). They
+// include excluded devices and count taps, not people.
 function renderStatsCountsRow(row = {}) {
   const mapping = {
     "stat-menu-items-total": "menu_items_total",
@@ -3513,7 +3521,6 @@ function renderStatsCountsRow(row = {}) {
     "stat-option-values-total": "option_values_total",
     "stat-unread-messages": "unread_messages",
     "stat-total-events": "total_events",
-    "stat-page-views": "page_views",
     "stat-menu-views": "menu_views",
     "stat-add-to-cart": "add_to_cart",
     "stat-order-now-clicks": "order_now_clicks",
@@ -3533,37 +3540,485 @@ function renderStatsCountsRow(row = {}) {
   }
 }
 
-function renderStatsDailyRows(rows) {
-  const body = document.getElementById("stats-daily-body");
-  if (!body) return;
+/* ---------- Stats v2 (get_store_stats, supabase-stats-v2.sql) ---------- */
 
-  const safeRows = Array.isArray(rows) ? rows : [];
-  if (safeRows.length === 0) {
-    body.innerHTML = '<tr><td colspan="6">No activity recorded yet.</td></tr>';
+const STATS_SOURCE_LABELS = {
+  instagram: "Instagram",
+  whatsapp: "WhatsApp",
+  google: "Google",
+  direct: "Typed the address or a saved link",
+  other: "Other websites",
+  not_recorded: "Not recorded",
+};
+const STATS_DEVICE_LABELS = {
+  mobile: "Phone or tablet",
+  desktop: "Computer",
+  not_recorded: "Not recorded",
+};
+
+function clearChildren(el) {
+  if (!el) return;
+  while (el.firstChild) el.removeChild(el.firstChild);
+}
+
+// createElement + textContent only: database values never go through innerHTML.
+function statsEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined && text !== null) el.textContent = String(text);
+  return el;
+}
+
+function formatStatsDay(day, options = { day: "numeric", month: "short" }) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(toSafeString(day));
+  if (!match) return "-";
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return date.toLocaleDateString("en-GB", options);
+}
+
+function statsPercent(part, whole) {
+  const p = Number(part) || 0;
+  const w = Number(whole) || 0;
+  if (w <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((p / w) * 100)));
+}
+
+function setStatText(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text;
+}
+
+function renderStatsEmpty(list, text = "Nothing yet in this period.") {
+  clearChildren(list);
+  if (list) list.appendChild(statsEl("li", "stats-empty", text));
+}
+
+// Horizontal bars: rows = [{ label, value, valueText, note }].
+function renderStatsBars(list, rows, maxValue) {
+  if (!list) return;
+  clearChildren(list);
+  const max = Math.max(1, Number(maxValue) || 0, ...rows.map((r) => Number(r.value) || 0));
+  rows.forEach((row) => {
+    const li = statsEl("li", "stats-bar-row");
+    const head = statsEl("div", "stats-bar-head");
+    head.appendChild(statsEl("span", "stats-bar-label", row.label));
+    head.appendChild(statsEl("span", "stats-bar-value", row.valueText));
+    li.appendChild(head);
+    const track = statsEl("div", "stats-bar-track");
+    const fill = statsEl("div", "stats-bar-fill");
+    fill.style.width = `${Math.max(0, Math.min(100, ((Number(row.value) || 0) / max) * 100))}%`;
+    track.appendChild(fill);
+    li.appendChild(track);
+    if (row.note) li.appendChild(statsEl("p", "stats-bar-note", row.note));
+    list.appendChild(li);
+  });
+}
+
+function renderStatsDailyChart(daily) {
+  const host = document.getElementById("stats-daily-chart");
+  const body = document.getElementById("stats-daily-body");
+  if (!host) return;
+  clearChildren(host);
+  clearChildren(body);
+  const rows = Array.isArray(daily) ? daily : [];
+  const max = Math.max(0, ...rows.map((r) => Number(r.visitors) || 0));
+
+  const plot = statsEl("div", "stats-chart-plot");
+  plot.classList.toggle("is-dense", rows.length > 30);
+  const scale = statsEl("div", "stats-chart-scale");
+  scale.appendChild(statsEl("span", "", formatStatsCount(max)));
+  scale.appendChild(statsEl("span", "", "0"));
+  const bars = statsEl("div", "stats-chart-bars");
+  const tip = statsEl("div", "stats-chart-tip");
+  tip.hidden = true;
+  tip.setAttribute("role", "status");
+
+  const describe = (r) =>
+    `${formatStatsDay(r.day, { weekday: "short", day: "numeric", month: "short" })}: ` +
+    `${formatStatsCount(r.visitors)} visitors, ${formatStatsCount(r.page_views)} page views, ` +
+    `${formatStatsCount(r.orders)} orders sent`;
+
+  const showTip = (bar, r) => {
+    tip.textContent = describe(r);
+    tip.hidden = false;
+    const plotBox = bars.getBoundingClientRect();
+    const barBox = bar.getBoundingClientRect();
+    const center = barBox.left + barBox.width / 2 - plotBox.left;
+    const tipWidth = tip.offsetWidth;
+    const left = Math.max(0, Math.min(plotBox.width - tipWidth, center - tipWidth / 2));
+    tip.style.left = `${left}px`;
+  };
+  const hideTip = () => {
+    tip.hidden = true;
+  };
+
+  rows.forEach((r) => {
+    const value = Number(r.visitors) || 0;
+    const bar = statsEl("button", "stats-chart-bar");
+    bar.type = "button";
+    bar.setAttribute("aria-label", describe(r));
+    const fill = statsEl("span", "stats-chart-fill");
+    fill.style.height = max > 0 ? `${(value / max) * 100}%` : "0%";
+    if (value > 0) fill.classList.add("has-value");
+    bar.appendChild(fill);
+    bar.addEventListener("pointerenter", () => showTip(bar, r));
+    bar.addEventListener("focus", () => showTip(bar, r));
+    bar.addEventListener("click", () => showTip(bar, r));
+    bar.addEventListener("pointerleave", hideTip);
+    bar.addEventListener("blur", hideTip);
+    bars.appendChild(bar);
+
+    if (body) {
+      const tr = document.createElement("tr");
+      tr.appendChild(statsEl("td", "", formatStatsDay(r.day, { weekday: "short", day: "numeric", month: "short" })));
+      tr.appendChild(statsEl("td", "", formatStatsCount(r.visitors)));
+      tr.appendChild(statsEl("td", "", formatStatsCount(r.page_views)));
+      tr.appendChild(statsEl("td", "", formatStatsCount(r.orders)));
+      body.insertBefore(tr, body.firstChild); // newest first in the table
+    }
+  });
+
+  plot.appendChild(scale);
+  plot.appendChild(bars);
+  plot.appendChild(tip);
+  host.appendChild(plot);
+
+  if (rows.length) {
+    const axis = statsEl("div", "stats-chart-axis");
+    axis.appendChild(statsEl("span", "", formatStatsDay(rows[0].day)));
+    if (rows.length > 2) axis.appendChild(statsEl("span", "", formatStatsDay(rows[Math.floor((rows.length - 1) / 2)].day)));
+    axis.appendChild(statsEl("span", "", formatStatsDay(rows[rows.length - 1].day)));
+    host.appendChild(axis);
+  }
+  if (max === 0) host.appendChild(statsEl("p", "stats-block-note", "No visitors in this period yet."));
+}
+
+function renderStatsFunnel(funnel = {}) {
+  const list = document.getElementById("stats-funnel");
+  const steps = [
+    ["Visited the website", funnel.visited],
+    ["Looked at a product", funnel.viewed_product],
+    ["Added to cart or tapped \"Order now\"", funnel.chose_product],
+    ["Sent an order on WhatsApp", funnel.sent_order],
+  ].map(([label, value]) => ({ label, value: Number(value) || 0 }));
+  const visited = steps[0].value;
+  if (!visited) {
+    renderStatsEmpty(list, "No visitors in this period yet.");
     return;
   }
+  renderStatsBars(
+    list,
+    steps.map((step, i) => {
+      const prev = i > 0 ? steps[i - 1].value : 0;
+      const lost = i > 0 && prev > 0 ? Math.max(0, 100 - statsPercent(step.value, prev)) : null;
+      return {
+        label: step.label,
+        value: step.value,
+        valueText: i === 0
+          ? `${formatStatsCount(step.value)} people`
+          : `${formatStatsCount(step.value)} (${statsPercent(step.value, visited)}% of visitors)`,
+        note: lost === null ? "" : `Lost since the step before: ${lost}%`,
+      };
+    }),
+    visited,
+  );
+}
 
-  body.innerHTML = safeRows
-    .slice(0, 45)
-    .map((row) => {
-      const dayValue = row?.day ? new Date(`${row.day}T00:00:00`) : null;
-      const dayLabel =
-        dayValue && !Number.isNaN(dayValue.getTime())
-          ? dayValue.toLocaleDateString()
-          : "-";
+function renderStatsRankList(id, rows, describe) {
+  const list = document.getElementById(id);
+  if (!list) return;
+  const safe = Array.isArray(rows) ? rows : [];
+  if (!safe.length) {
+    renderStatsEmpty(list);
+    return;
+  }
+  clearChildren(list);
+  safe.forEach((row) => {
+    const li = statsEl("li", "stats-rank-row");
+    li.appendChild(statsEl("span", "stats-rank-name", toSafeString(row.name, "Unknown product")));
+    li.appendChild(statsEl("span", "stats-rank-value", describe(row)));
+    list.appendChild(li);
+  });
+}
 
-      return `
-        <tr>
-          <td>${escapeHtml(dayLabel)}</td>
-          <td>${escapeHtml(formatStatsCount(row?.total_events || 0))}</td>
-          <td>${escapeHtml(formatStatsCount(row?.page_views || 0))}</td>
-          <td>${escapeHtml(formatStatsCount(row?.add_to_cart || 0))}</td>
-          <td>${escapeHtml(formatStatsCount(row?.orders_submitted || 0))}</td>
-          <td>${escapeHtml(formatStatsMoney(row?.submitted_revenue || 0))}</td>
-        </tr>
-      `;
-    })
-    .join("");
+function renderStatsSearches(rows) {
+  const body = document.getElementById("stats-searches-body");
+  if (!body) return;
+  clearChildren(body);
+  const safe = Array.isArray(rows) ? rows : [];
+  if (!safe.length) {
+    const tr = document.createElement("tr");
+    const td = statsEl("td", "stats-empty", "No searches without results in this period.");
+    td.colSpan = 4;
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  safe.forEach((row) => {
+    const tr = document.createElement("tr");
+    tr.appendChild(statsEl("td", "stats-search-term", toSafeString(row.term)));
+    tr.appendChild(statsEl("td", "", formatStatsCount(row.times)));
+    tr.appendChild(statsEl("td", "", formatStatsCount(row.people)));
+    const seen = new Date(row.last_seen);
+    tr.appendChild(statsEl("td", "", Number.isNaN(seen.getTime()) ? "-" : seen.toLocaleDateString("en-GB", { day: "numeric", month: "short" })));
+    body.appendChild(tr);
+  });
+}
+
+function renderStatsShares(id, counts, labels) {
+  const list = document.getElementById(id);
+  const entries = Object.entries(counts && typeof counts === "object" ? counts : {})
+    .map(([key, value]) => ({ key, value: Number(value) || 0 }))
+    .filter((e) => e.value > 0);
+  const total = entries.reduce((sum, e) => sum + e.value, 0);
+  if (!total) {
+    renderStatsEmpty(list, "No visitors in this period yet.");
+    return;
+  }
+  // Fixed order (labels' order), "not recorded" last, so rows don't jump around.
+  const order = Object.keys(labels);
+  entries.sort((a, b) => {
+    const ai = order.indexOf(a.key) === -1 ? 99 : order.indexOf(a.key);
+    const bi = order.indexOf(b.key) === -1 ? 99 : order.indexOf(b.key);
+    return ai - bi;
+  });
+  renderStatsBars(
+    list,
+    entries.map((e) => ({
+      label: labels[e.key] || e.key,
+      value: e.value,
+      valueText: `${formatStatsCount(e.value)} (${statsPercent(e.value, total)}%)`,
+    })),
+    total,
+  );
+}
+
+function renderStoreStats(stats = {}) {
+  const totals = stats.totals || {};
+  setStatText("stat-visitors", formatStatsCount(totals.visitors));
+  setStatText("stat-page-views", formatStatsCount(totals.page_views));
+  setStatText("stat-orders-sent", formatStatsCount(totals.orders_sent));
+  setStatText("stat-order-value", formatStatsMoney(totals.order_value || 0));
+  setStatText("stat-avg-order", formatStatsMoney(totals.avg_order_value || 0));
+  renderStatsDailyChart(stats.daily);
+  renderStatsFunnel(stats.funnel);
+  renderStatsRankList("stats-top-viewed", stats.top_viewed, (r) =>
+    `${formatStatsCount(r.people)} ${Number(r.people) === 1 ? "person" : "people"} · ${formatStatsCount(r.views)} views`);
+  renderStatsRankList("stats-top-added", stats.top_added, (r) =>
+    `${formatStatsCount(r.people)} ${Number(r.people) === 1 ? "person" : "people"} · ${formatStatsCount(r.quantity)} added`);
+  renderStatsSearches(stats.no_result_searches);
+  renderStatsShares("stats-sources", stats.sources, STATS_SOURCE_LABELS);
+  renderStatsShares("stats-devices", stats.devices, STATS_DEVICE_LABELS);
+}
+
+/* ---------- This device / excluded devices ---------- */
+
+// localStorage keys shared with the storefront (script.js trackSiteEvent).
+// toke_bakes_stats_session_id already existed; toke_bakes_stats_opt_out is new:
+// "1" = don't log this device, "0" = the owner chose to count it.
+const STATS_OPT_OUT_KEY = "toke_bakes_stats_opt_out";
+const STATS_SESSION_ID_KEY = "toke_bakes_stats_session_id";
+const STATS_EXCLUDED_ENDPOINT = "/rest/v1/stats_excluded_sessions";
+
+function readStatsOptOut() {
+  try {
+    return localStorage.getItem(STATS_OPT_OUT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStatsOptOut(value) {
+  try {
+    localStorage.setItem(STATS_OPT_OUT_KEY, value);
+  } catch {}
+}
+
+function readStatsSessionId() {
+  try {
+    const id = toSafeString(localStorage.getItem(STATS_SESSION_ID_KEY));
+    return /^[A-Za-z0-9-]{8,64}$/.test(id) ? id : "";
+  } catch {
+    return "";
+  }
+}
+
+function describeThisDevice() {
+  const ua = toSafeString(navigator.userAgent);
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox"
+    : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad|iPod/.test(ua) ? "iPhone/iPad"
+    : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "device";
+  const day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return `${browser} on ${os}, admin since ${day}`.slice(0, 60);
+}
+
+// Signing in stops this device being counted (unless the owner chose to
+// count it) and hides its past visits. Quiet: the table may not exist yet.
+async function excludeThisDeviceFromStats({ auto = false } = {}) {
+  if (auto && readStatsOptOut() === "0") return false;
+  writeStatsOptOut("1");
+  const sessionId = readStatsSessionId();
+  if (!sessionId) return true;
+  try {
+    await secureRequest(
+      `${STATS_EXCLUDED_ENDPOINT}?on_conflict=session_id`,
+      "POST",
+      { session_id: sessionId, label: describeThisDevice() },
+      {
+        authRequired: true,
+        suppressNotifications: true,
+        retries: 1,
+        headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      },
+    );
+    return true;
+  } catch (error) {
+    debugWarn("Could not exclude this device from stats:", error);
+    return false;
+  }
+}
+
+async function countThisDeviceInStats() {
+  writeStatsOptOut("0");
+  const sessionId = readStatsSessionId();
+  if (!sessionId) return true;
+  await secureRequest(
+    `${STATS_EXCLUDED_ENDPOINT}?session_id=eq.${encodeURIComponent(sessionId)}`,
+    "DELETE",
+    null,
+    { authRequired: true, suppressNotifications: true, headers: { Prefer: "return=minimal" } },
+  );
+  return true;
+}
+
+function renderThisDeviceControls() {
+  const box = document.getElementById("stats-count-this-device");
+  const status = document.getElementById("stats-this-device-status");
+  const optOut = readStatsOptOut();
+  if (box) box.checked = optOut === "0";
+  if (status) {
+    status.textContent = optOut === "0"
+      ? "This device is counted like a customer."
+      : "This device is not counted.";
+  }
+}
+
+async function loadExcludedDevices() {
+  const list = document.getElementById("stats-excluded-list");
+  if (!list) return;
+  try {
+    const rows = await secureRequest(
+      `${STATS_EXCLUDED_ENDPOINT}?select=session_id,label,created_at&order=created_at.desc`,
+      "GET",
+      null,
+      { authRequired: true, suppressNotifications: true, retries: 1 },
+    );
+    renderExcludedDevices(Array.isArray(rows) ? rows : []);
+  } catch (error) {
+    renderStatsEmpty(
+      list,
+      Number(error?.status) === 404
+        ? "Available once supabase-stats-v2.sql has been run."
+        : "Couldn't load the list. Try Refresh Stats.",
+    );
+  }
+}
+
+function renderExcludedDevices(rows) {
+  const list = document.getElementById("stats-excluded-list");
+  if (!list) return;
+  if (!rows.length) {
+    renderStatsEmpty(list, "None yet.");
+    return;
+  }
+  clearChildren(list);
+  const mine = readStatsSessionId();
+  rows.forEach((row) => {
+    const li = statsEl("li", "stats-excluded-row");
+    const text = statsEl("span", "stats-excluded-label", toSafeString(row.label, "Unnamed device"));
+    if (row.session_id === mine) text.appendChild(statsEl("strong", "stats-excluded-mine", " (this device)"));
+    li.appendChild(text);
+    const remove = statsEl("button", "btn btn-secondary", "Count again");
+    remove.type = "button";
+    remove.addEventListener("click", async () => {
+      remove.disabled = true;
+      try {
+        if (row.session_id === mine) {
+          await countThisDeviceInStats();
+        } else {
+          await secureRequest(
+            `${STATS_EXCLUDED_ENDPOINT}?session_id=eq.${encodeURIComponent(row.session_id)}`,
+            "DELETE",
+            null,
+            { authRequired: true, suppressNotifications: true, headers: { Prefer: "return=minimal" } },
+          );
+        }
+        renderThisDeviceControls();
+        await loadStatsPanel(true);
+      } catch (error) {
+        remove.disabled = false;
+        showNotification("Couldn't change that device. Please try again.", "error");
+      }
+    });
+    li.appendChild(remove);
+    list.appendChild(li);
+  });
+}
+
+function initStatsDeviceControls() {
+  const box = document.getElementById("stats-count-this-device");
+  if (box && !box.dataset.bound) {
+    box.dataset.bound = "true";
+    box.addEventListener("change", async () => {
+      box.disabled = true;
+      try {
+        if (box.checked) await countThisDeviceInStats();
+        else await excludeThisDeviceFromStats();
+        showNotification(
+          box.checked ? "This device is counted again." : "This device is no longer counted.",
+          "success",
+        );
+        await loadStatsPanel(true);
+      } catch (error) {
+        showNotification("Couldn't change this setting. Please try again.", "error");
+      } finally {
+        box.disabled = false;
+        renderThisDeviceControls();
+      }
+    });
+  }
+
+  const form = document.getElementById("storage-limit-form");
+  if (form && !form.dataset.bound) {
+    form.dataset.bound = "true";
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const input = document.getElementById("storage-limit-input");
+      const mb = Math.floor(Number(input?.value));
+      if (!Number.isFinite(mb) || mb < 50 || mb > 1000000) {
+        showNotification("Enter a plan limit between 50 and 1000000 MB.", "warning");
+        return;
+      }
+      try {
+        await secureRequest(STATS_ENDPOINTS.setStorageLimit, "POST", { p_mb: mb }, {
+          authRequired: true,
+          suppressNotifications: true,
+        });
+        storagePlanLimitMb = mb;
+        await updateStorageUsage();
+        showNotification("Plan limit saved.", "success");
+      } catch (error) {
+        showNotification(
+          Number(error?.status) === 404
+            ? "Run supabase-storage-usage.sql first."
+            : "Couldn't save the plan limit.",
+          "error",
+        );
+      }
+    });
+  }
+  renderThisDeviceControls();
 }
 
 function queueStatsPanelRefresh(delayMs = 900) {
@@ -3599,7 +4054,8 @@ async function loadStatsPanel(force = false) {
 
   if (statsPanelState.refreshing) return;
   statsPanelState.refreshing = true;
-  recordAdminLog("stats", force ? "Refreshing diagnostics panel" : "Loading diagnostics panel");
+  recordAdminLog("stats", force ? "Refreshing stats panel" : "Loading stats panel");
+  initStatsDeviceControls();
 
   const refreshBtn = document.getElementById("refresh-stats-btn");
   if (refreshBtn) {
@@ -3607,56 +4063,64 @@ async function loadStatsPanel(force = false) {
     refreshBtn.setAttribute("aria-busy", "true");
   }
 
-  setStatsStatus("Loading analytics...");
+  setStatsStatus("Loading stats...");
+  const requestOptions = {
+    authRequired: true,
+    suppressNotifications: true,
+    timeout: 22000,
+  };
 
   try {
-    const [countsResult, dailyResult] = await Promise.all([
-      secureRequest(
-        STATS_ENDPOINTS.counts,
-        "POST",
-        { p_days: days },
-        {
-          authRequired: true,
-          suppressNotifications: true,
-          timeout: 22000,
-        },
-      ),
-      secureRequest(
-        STATS_ENDPOINTS.daily,
-        "POST",
-        { p_days: days },
-        {
-          authRequired: true,
-          suppressNotifications: true,
-          timeout: 22000,
-        },
-      ),
+    const [storeResult, countsResult] = await Promise.allSettled([
+      secureRequest(STATS_ENDPOINTS.store, "POST", { p_days: days }, requestOptions),
+      secureRequest(STATS_ENDPOINTS.counts, "POST", { p_days: days }, requestOptions),
     ]);
 
-    const countsRows = Array.isArray(countsResult)
-      ? countsResult
-      : countsResult
-        ? [countsResult]
+    const countsRows =
+      countsResult.status === "fulfilled"
+        ? Array.isArray(countsResult.value)
+          ? countsResult.value
+          : countsResult.value
+            ? [countsResult.value]
+            : []
         : [];
     const countsRow = countsRows[0] || {};
-
     renderStatsCountsRow(countsRow);
-    renderStatsDailyRows(Array.isArray(dailyResult) ? dailyResult : []);
-    await loadDebugStatePanel(countsRow);
 
     statsPanelState.lastLoadedDays = days;
     statsPanelState.lastRefreshAt = Date.now();
     loadedAdminTabs.add("stats");
-
     setStatsLastUpdated(statsPanelState.lastRefreshAt);
-    setStatsStatus(`Showing stats for last ${days} day(s).`);
-    recordAdminLog("stats", "Diagnostics refreshed", { days });
+
+    if (storeResult.status === "fulfilled" && storeResult.value) {
+      const stats = Array.isArray(storeResult.value) ? storeResult.value[0] : storeResult.value;
+      renderStoreStats(stats || {});
+      const range = stats?.range || {};
+      setStatsStatus(
+        range.from && range.to
+          ? `Showing ${formatStatsDay(range.from, { day: "numeric", month: "short", year: "numeric" })} to ${formatStatsDay(range.to, { day: "numeric", month: "short", year: "numeric" })} (Lagos time).`
+          : `Showing the last ${days} days.`,
+      );
+      recordAdminLog("stats", "Stats refreshed", { days });
+    } else {
+      const error = storeResult.reason;
+      renderStoreStats({});
+      setStatsStatus(
+        Number(error?.status) === 404
+          ? "These stats need a one-time database update: run supabase/supabase-stats-v2.sql in Supabase."
+          : "Couldn't load the stats. Check the connection and press Refresh Stats.",
+        true,
+      );
+    }
+
+    await Promise.allSettled([
+      loadExcludedDevices(),
+      renderStorageBreakdown(lastStorageUsage),
+      loadDebugStatePanel(countsRow),
+    ]);
   } catch (error) {
     console.error("Failed to load stats panel:", error);
-    setStatsStatus(
-      "Unable to load stats. Confirm supabase-stats.sql has been applied.",
-      true,
-    );
+    setStatsStatus("Couldn't load the stats. Press Refresh Stats to try again.", true);
   } finally {
     statsPanelState.refreshing = false;
     if (refreshBtn) {
@@ -4100,7 +4564,11 @@ async function loadDebugStatePanel(countsRow = {}) {
     setDebugValue("debug-last-change-type", signal?.lastChangeType || "all");
     setDebugValue(
       "debug-sync-mode",
-      syncStatus ? `${syncStatus.mode} (${syncStatus.status})` : "fallback",
+      syncStatus
+        ? `${syncStatus.mode} (${syncStatus.status}${
+            syncStatus.isLeader ? `, realtime ${syncStatus.realtimeState || "off"}` : ", follower tab"
+          })`
+        : "fallback",
     );
     setDebugValue(
       "debug-poll-interval",
@@ -8344,9 +8812,32 @@ function formatStorageMb(bytes) {
   return value.toFixed(2);
 }
 
+function getStorageCapacityBytes() {
+  const mb = Number(storagePlanLimitMb);
+  return (Number.isFinite(mb) && mb > 0 ? mb : STORAGE_DEFAULT_LIMIT_MB) * BYTES_PER_MB;
+}
+
+// "1 GB", "1.5 GB", "750 MB".
+function formatStorageLimit(mb = storagePlanLimitMb) {
+  const value = Number(mb) || STORAGE_DEFAULT_LIMIT_MB;
+  if (value >= 1024) {
+    const gb = value / 1024;
+    return `${Number.isInteger(gb) ? gb : gb.toFixed(1)} GB`;
+  }
+  return `${Math.round(value)} MB`;
+}
+
+// Plain size for people: KB under 1 MB, MB under 1 GB, then GB.
+function formatStorageSize(bytes) {
+  const value = Math.max(0, Number(bytes) || 0);
+  if (value < BYTES_PER_MB) return `${Math.round(value / 1024)} KB`;
+  if (value < 1024 * BYTES_PER_MB) return `${(value / BYTES_PER_MB).toFixed(1)} MB`;
+  return `${(value / (1024 * BYTES_PER_MB)).toFixed(2)} GB`;
+}
+
 function getStoragePercent(usedBytes) {
   if (!Number.isFinite(usedBytes) || usedBytes <= 0) return 0;
-  return Math.min((usedBytes / STORAGE_CAPACITY_BYTES) * 100, 100);
+  return Math.min((usedBytes / getStorageCapacityBytes()) * 100, 100);
 }
 
 function getStorageState(percentage) {
@@ -8407,7 +8898,11 @@ async function fetchStorageJson(url, options = {}, timeoutMs = 12000) {
   }
 }
 
-async function getBucketUsage(bucket) {
+// Fallback when get_storage_usage() isn't installed yet: walk the bucket with
+// the Storage list API. A folder comes back as an entry without an id; the old
+// code skipped those, so menu-items/thumbs/ was never counted. Now it
+// descends into them (up to 4 levels) and counts only real files.
+async function getBucketUsage(bucket, prefix = "", depth = 0) {
   const session = await ensureValidSession();
   if (!session?.access_token) {
     throw new Error("Authentication required to inspect storage");
@@ -8417,6 +8912,7 @@ async function getBucketUsage(bucket) {
   let totalBytes = 0;
   let objectCount = 0;
   let unknownCount = 0;
+  const folders = [];
 
   while (true) {
     const objects = await fetchStorageJson(
@@ -8429,8 +8925,7 @@ async function getBucketUsage(bucket) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          // The Storage list endpoint requires `prefix`; "" lists the bucket root.
-          prefix: "",
+          prefix,
           limit: STORAGE_LIST_PAGE_SIZE,
           offset,
           sortBy: { column: "name", order: "asc" },
@@ -8443,11 +8938,16 @@ async function getBucketUsage(bucket) {
     }
 
     objects.forEach((item) => {
+      const isFolder = !item?.id && !item?.metadata && toSafeString(item?.name);
+      if (isFolder) {
+        folders.push(`${prefix}${item.name}/`);
+        return;
+      }
       objectCount += 1;
       const size = parseStorageObjectSize(item);
       if (Number.isFinite(size)) {
         totalBytes += size;
-      } else if (item?.id || item?.metadata) {
+      } else {
         unknownCount += 1;
       }
     });
@@ -8456,10 +8956,53 @@ async function getBucketUsage(bucket) {
     offset += STORAGE_LIST_PAGE_SIZE;
   }
 
+  if (depth < 4) {
+    for (const folder of folders) {
+      const sub = await getBucketUsage(bucket, folder, depth + 1);
+      totalBytes += sub.totalBytes;
+      objectCount += sub.objectCount;
+      unknownCount += sub.unknownCount;
+    }
+  }
+
   return { bucket, totalBytes, objectCount, unknownCount };
 }
 
+// get_storage_usage() (supabase-storage-usage.sql): exact sizes of every
+// bucket from storage.objects, plus the plan limit. null when not installed.
+async function fetchStorageUsageFromDatabase() {
+  try {
+    const result = await secureRequest(STATS_ENDPOINTS.storage, "POST", {}, {
+      authRequired: true,
+      suppressNotifications: true,
+      retries: 1,
+      timeout: 15000,
+    });
+    const data = Array.isArray(result) ? result[0] : result;
+    if (!data || !Array.isArray(data.buckets)) return null;
+    const limit = Number(data.plan_limit_mb);
+    if (Number.isFinite(limit) && limit > 0) storagePlanLimitMb = limit;
+    return {
+      source: "database",
+      usedBytes: Number(data.total_bytes) || 0,
+      objectCount: Number(data.total_objects) || 0,
+      unknownCount: data.buckets.reduce((sum, b) => sum + (Number(b.unmeasured) || 0), 0),
+      buckets: data.buckets.map((b) => ({
+        bucket: toSafeString(b.bucket),
+        objectCount: Number(b.objects) || 0,
+        totalBytes: Number(b.bytes) || 0,
+      })),
+    };
+  } catch (error) {
+    if (Number(error?.status) !== 404) throw error;
+    return null;
+  }
+}
+
 async function getActualStorageUsage() {
+  const fromDatabase = await fetchStorageUsageFromDatabase();
+  if (fromDatabase) return fromDatabase;
+
   const buckets = Array.from(new Set(Object.values(STORAGE_BUCKETS)));
   const results = await Promise.all(buckets.map((bucket) => getBucketUsage(bucket)));
 
@@ -8468,6 +9011,11 @@ async function getActualStorageUsage() {
       acc.usedBytes += result.totalBytes;
       acc.objectCount += result.objectCount;
       acc.unknownCount += result.unknownCount;
+      acc.buckets.push({
+        bucket: result.bucket,
+        objectCount: result.objectCount,
+        totalBytes: result.totalBytes,
+      });
       return acc;
     },
     {
@@ -8475,6 +9023,7 @@ async function getActualStorageUsage() {
       usedBytes: 0,
       objectCount: 0,
       unknownCount: 0,
+      buckets: [],
     },
   );
 }
@@ -8549,24 +9098,28 @@ async function loadStorageItemsForEstimate() {
 
 function renderStorageUsage(usage) {
   const usedBytes = Math.max(0, Number(usage?.usedBytes) || 0);
-  const remainingBytes = Math.max(STORAGE_CAPACITY_BYTES - usedBytes, 0);
+  const capacityBytes = getStorageCapacityBytes();
+  const remainingBytes = Math.max(capacityBytes - usedBytes, 0);
   const percentage = getStoragePercent(usedBytes);
   const percentageText = percentage.toFixed(1);
   const state = getStorageState(percentage);
   const mbUsed = formatStorageMb(usedBytes);
   const mbLeft = formatStorageMb(remainingBytes);
+  const usedText = formatStorageSize(usedBytes);
+  const leftText = formatStorageSize(remainingBytes);
+  const limitText = formatStorageLimit();
   const unknownCount = Number(usage?.unknownCount) || 0;
 
   const storageUsedEl = document.getElementById("storage-used");
-  const storageLeftEl = document.getElementById("storage-left");
+  const storageLimitEl = document.getElementById("storage-limit");
   const storagePercentEl = document.getElementById("storage-percent");
   const storageSourceEl = document.getElementById("storage-source");
   const storageFillEl = document.getElementById("storage-fill");
   const storageBarEl = document.querySelector(".storage-bar");
   const storageInfoEl = document.getElementById("storage-info");
 
-  if (storageUsedEl) storageUsedEl.textContent = `${mbUsed} MB`;
-  if (storageLeftEl) storageLeftEl.textContent = `${mbLeft} MB`;
+  if (storageUsedEl) storageUsedEl.textContent = usedText;
+  if (storageLimitEl) storageLimitEl.textContent = limitText;
   if (storagePercentEl) storagePercentEl.textContent = `${percentageText}%`;
 
   if (storageFillEl) {
@@ -8578,23 +9131,29 @@ function renderStorageUsage(usage) {
     storageBarEl.setAttribute("aria-valuenow", percentageText);
     storageBarEl.setAttribute(
       "aria-valuetext",
-      `${mbUsed} MB used, ${mbLeft} MB left`,
+      `${usedText} of ${limitText} used, ${leftText} left`,
     );
-    storageBarEl.title = `${mbUsed} MB used of ${STORAGE_CAPACITY_MB} MB`;
+    storageBarEl.title = `${usedText} of ${limitText} used`;
   }
 
   const unmeasuredNote =
-    unknownCount > 0 ? ` ${unknownCount} file(s) could not be measured.` : "";
-  const sourceText =
-    usage?.source === "bucket"
-      ? `Actual Supabase Storage usage across ${usage.objectCount || 0} file(s).${unmeasuredNote}`
-      : `Estimated from saved media records across ${usage?.objectCount || 0} image(s).${unmeasuredNote}`;
+    unknownCount > 0 ? ` ${unknownCount} file(s) have no size recorded.` : "";
+  const files = `${formatStatsCount(usage?.objectCount || 0)} file(s)`;
+  let sourceText;
+  if (usage?.source === "database") {
+    sourceText = `${files}, measured in Supabase Storage. ${leftText} left.${unmeasuredNote}`;
+  } else if (usage?.source === "bucket") {
+    sourceText = `${files}, counted by listing the folders. ${leftText} left.${unmeasuredNote}`;
+  } else if (usage?.source === "estimate") {
+    sourceText = `Estimate from ${files} the shop uses (old files not included).${unmeasuredNote}`;
+  } else {
+    sourceText = "Couldn't check storage usage.";
+  }
 
   if (storageSourceEl) storageSourceEl.textContent = sourceText;
   if (storageInfoEl) {
     storageInfoEl.textContent =
-      `${mbUsed} MB used / ${STORAGE_CAPACITY_MB} MB total ` +
-      `(${mbLeft} MB left, ${percentageText}%)${unmeasuredNote}`;
+      `${usedText} used of ${limitText} (${leftText} left, ${percentageText}%)${unmeasuredNote}`;
   }
 
   return {
@@ -8604,6 +9163,60 @@ function renderStorageUsage(usage) {
     state,
     unknownCount,
   };
+}
+
+const STORAGE_BUCKET_LABELS = {
+  "menu-items": "Product photos",
+  "hero-carousel": "Home page slides",
+  "featured-items": "Featured photos (no longer used)",
+  specials: "Specials photos (no longer used)",
+};
+
+// Stats tab: per-folder breakdown and the plan limit input.
+function renderStorageBreakdown(usage) {
+  const summary = document.getElementById("stats-storage-summary");
+  const body = document.getElementById("stats-storage-body");
+  const input = document.getElementById("storage-limit-input");
+  if (input && document.activeElement !== input) {
+    input.value = String(Math.round(Number(storagePlanLimitMb) || STORAGE_DEFAULT_LIMIT_MB));
+  }
+  if (!summary || !body) return;
+  clearChildren(body);
+  if (!usage) {
+    summary.textContent = "Checking storage usage...";
+    return;
+  }
+
+  const used = Math.max(0, Number(usage.usedBytes) || 0);
+  const percent = getStoragePercent(used).toFixed(1);
+  let how = "";
+  if (usage.source === "database") how = "Exact sizes from Supabase Storage.";
+  else if (usage.source === "bucket")
+    how = "Counted by listing the folders. Run supabase-storage-usage.sql for exact sizes.";
+  else how = "Only an estimate: run supabase-storage-usage.sql for exact sizes.";
+  summary.textContent =
+    `${formatStorageSize(used)} of ${formatStorageLimit()} used (${percent}%). ${how}`;
+
+  const buckets = Array.isArray(usage.buckets) ? usage.buckets : [];
+  if (!buckets.length) {
+    const tr = document.createElement("tr");
+    const td = statsEl("td", "stats-empty", "No folder breakdown available.");
+    td.colSpan = 3;
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  buckets
+    .slice()
+    .sort((a, b) => (Number(b.totalBytes) || 0) - (Number(a.totalBytes) || 0))
+    .forEach((b) => {
+      const tr = document.createElement("tr");
+      const name = statsEl("td", "", STORAGE_BUCKET_LABELS[b.bucket] || b.bucket);
+      tr.appendChild(name);
+      tr.appendChild(statsEl("td", "", formatStatsCount(b.objectCount)));
+      tr.appendChild(statsEl("td", "", formatStorageSize(b.totalBytes)));
+      body.appendChild(tr);
+    });
 }
 
 async function updateStorageUsage(preloadedItemsByType = null) {
@@ -8622,14 +9235,16 @@ async function updateStorageUsage(preloadedItemsByType = null) {
       usage = await getEstimatedStorageUsage(itemsByType);
     }
 
+    lastStorageUsage = usage;
     const rendered = renderStorageUsage(usage);
+    renderStorageBreakdown(usage);
     const usedPercentage = Number(rendered.percentage);
 
     if (usedPercentage >= 90) {
       showNotification("CRITICAL: Media storage usage is at 90%+!", "error");
     } else if (usedPercentage >= 80) {
       showNotification(
-        `Warning: media storage usage is high (${rendered.mbUsed} MB).`,
+        `Warning: media storage is ${rendered.percentage}% full (${formatStorageSize(usage.usedBytes)} of ${formatStorageLimit()}).`,
         "warning",
       );
     }
@@ -8645,7 +9260,7 @@ async function updateStorageUsage(preloadedItemsByType = null) {
   } catch (error) {
     console.error("Error updating storage usage:", error);
     const fallback = renderStorageUsage({
-      source: "estimate",
+      source: "error",
       usedBytes: 0,
       objectCount: 0,
       unknownCount: 0,
@@ -9056,6 +9671,8 @@ async function handleAdminLogin(event) {
 
   currentAdmin = loginResult.email || email;
   clearLoginFeedback();
+  // The owner's own browsing is not customer traffic (Stats tab).
+  excludeThisDeviceFromStats({ auto: true }).catch(() => {});
 
   const loginScreen = document.getElementById("login-screen");
   const adminDashboard = document.getElementById("admin-dashboard");
@@ -9158,6 +9775,7 @@ async function initAdminPanel() {
         const isAdmin = await checkIsAdmin({ suppressNotifications: true });
         if (isAdmin) {
           currentAdmin = session.email || session.user?.email;
+          excludeThisDeviceFromStats({ auto: true }).catch(() => {});
           const loginScreen = document.getElementById("login-screen");
           const adminDashboard = document.getElementById("admin-dashboard");
           if (loginScreen) loginScreen.style.display = "none";

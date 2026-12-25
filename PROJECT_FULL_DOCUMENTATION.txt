@@ -147,8 +147,9 @@ Supabase (hosted)            Project ref pxegqpnugoygqccpvdqf. Provides:
                                supabase-js.
   - Supabase Storage           Public buckets for product images.
                                /storage/v1/object/...
-  - Supabase Realtime          Code exists in scripts/update-sync.js but is
-                               never active. See 5.2.
+  - Supabase Realtime          scripts/update-sync.js opens one small
+                               websocket per browser (no supabase-js) on the
+                               content_version row. See 5.2.
 SQL (PL/pgSQL)               archive/DANGER-DO-NOT-RUN-reset-reborn.sql.txt: the full schema,
                              functions, triggers, RLS policies, storage
                              buckets and grants.
@@ -298,10 +299,15 @@ exist.
    the version did not move, it calls the bump RPC itself. It then
    broadcasts a local update (BroadcastChannel / storage event) so other tabs
    in the same browser refresh at once.
-4. Other devices: each open tab's TokeUpdateSync "leader" (one tab per
-   browser, elected through a localStorage lock) calls
-   POST /rest/v1/rpc/get_update_signal every 35 s (clamped to 30-45 s), and
-   also on focus, on visibilitychange and when coming back online.
+4. Other devices: each browser's TokeUpdateSync "leader" tab (elected
+   through a localStorage lock; a visible tab takes over from a hidden one)
+   holds a Supabase Realtime websocket on the site_metadata content_version
+   row and hears a change within about a second. Changes arriving within
+   0.7 s are coalesced into one message that lists every change type. The
+   fallback poll, POST /rest/v1/rpc/get_update_signal, runs every 4 min
+   (clamped to 3-5 min), and also on focus, on visibilitychange and when
+   coming back online. A tab hidden for 5 min closes its socket and stops
+   polling until it is visible again.
 5. If the server version is higher than the locally applied version, the bus
    runs the registered refresh handlers in priority order:
      ThemeManager (50, theme/all), admin (65), WebsiteAutoUpdater (20).
@@ -327,7 +333,9 @@ count only).
   image-warming cache, and service worker caches. Freshness is governed by
   content_version. Many "flash prevention" hacks exist (loading masks,
   render signatures, skip-if-already-rendered checks).
-- Polling instead of realtime, because supabase-js is not loaded.
+- Realtime through a hand-written Phoenix-protocol websocket (no
+  supabase-js), with polling as the fallback. Needs site_metadata in the
+  supabase_realtime publication (supabase/supabase-realtime-content-version.sql).
 - Separate HTML pages that are progressively enhanced into a SPA by
   spa-manager.js. Every page must still work as a standalone full page load.
 
@@ -461,8 +469,9 @@ project means editing only this file, plus the preconnect and dns-prefetch
 Purpose: decide WHEN content must be refreshed, and tell the consumers.
 Key constants (update-sync.js:6-18):
   channel "toke_bakes_data_updates", event "toke:data-updated",
-  poll every 35 s (clamped to 30-45 s), minimum gap 9 s, leader lock lease
-  25 s.
+  fallback poll every 4 min (clamped to 3-5 min), minimum gap 9 s, leader
+  lock lease 25 s, hidden pause after 5 min, realtime coalescing 0.7 s
+  (at most 2 s).
 Mechanisms:
   - BroadcastChannel and the localStorage "storage" event: same-browser,
     cross-tab notifications.
@@ -471,10 +480,14 @@ Mechanisms:
     Any tab forces a check on focus, visibilitychange and online.
   - fetchServerUpdateSignal (around line 982): POST rpc/get_update_signal.
     If that fails, it falls back to rpc/get_content_version.
-  - setupRealtimeSubscription (around line 896): needs window.supabase
-    .createClient. NO page loads supabase-js, so this always returns false
-    and realtime is never active. [VERIFIED by grep: no supabase-js script
-    tag anywhere.]
+  - Realtime (ensureRealtime / openRealtime / handleRealtimeMessage): the
+    leader joins "realtime:tb-content-version" with postgres_changes UPDATE
+    on public.site_metadata (key=eq.content_version), anon key, heartbeat
+    25 s. Live only after the server's "system" ok. Backoff 1/2/5/15/60 s;
+    after 5 failures it waits 5 min. The lock JSON carries hidden and rt
+    flags. A burst is published with changeTypes + coveredFrom, so a tab
+    refreshes just those types when the burst covers its gap (otherwise
+    "all", as before). CSP connect-src allows the wss:// origin.
   - Version gating: a version counts as applied only after the page's
     content handler (website or admin) has refreshed without error. The
     storefront keeps it in "toke_bakes_storefront_applied_version" (the
@@ -770,9 +783,11 @@ can keep old copies (stale-while-revalidate).
   802-1062 SW messaging, cache clearing, fetchServerUpdateSignal,
            bumpServerUpdateSignal, ensureContentVersionAfterWrite (guarantees
            the version moved after a write).
-  1147-1550 Lazy tab loading and the Stats panel: rpc get_site_stats_counts
-           and get_site_stats_daily (7/30/90 days etc. from #stats-days).
-           "Global refresh" button.
+  Stats panel (stats v2): rpc get_store_stats (supabase-stats-v2.sql) for
+           the owner-facing numbers; get_site_stats_counts only for the raw
+           counters in the Developer section. Excluded devices
+           (stats_excluded_sessions), the "count this device" toggle,
+           storage breakdown, "Global refresh" button.
   1555-1965 Debug panel: SW status, cache health, content version, active
            theme, mismatch flags, force check / refetch / soft reload.
   1969     ModernConfirmationDialog. 3037 showPopup (a queued modal system,
@@ -822,8 +837,9 @@ can keep old copies (stale-while-revalidate).
            metadata.
   6111-6375 Carousel: alt, title, subtitle, CTA text/link, active, display
            order, image (+ metadata).
-  6376-6717 Storage usage meter: lists bucket objects through the Storage
-           API, or estimates from image URLs.
+  Storage usage meter: rpc get_storage_usage (supabase-storage-usage.sql,
+           exact bytes per bucket from storage.objects + plan limit, default
+           1 GB). Without it: a recursive walk of the Storage list API.
   6720-6904 Export / Import (see 9.3 for limitations).
   6987-7210 handleAdminLogin, initAdminPanel (restores the session ->
            is_admin -> shows the dashboard).
@@ -974,7 +990,16 @@ get_site_stats(days)           JSONB summary: core counts, event totals,
                                otherwise).
 get_site_stats_daily(days)     per-day rows. Admin only.
 get_site_stats_counts(days)    the flattened row version of get_site_stats.
-                               Admin only. Used by the Stats tab.
+                               Admin only. Developer section only.
+get_store_stats(days)          stats v2: visitors, funnel, top products,
+                               orders sent (deduplicated by order_key),
+                               no-result searches, sources, devices; Lagos
+                               days; 7/30/90; excluded devices left out.
+                               Admin only.
+stats_excluded_sessions        table of stats session ids left out of the
+                               stats and not logged. Admin only (RLS).
+get_storage_usage()            files/bytes per bucket + plan limit. Admin only.
+set_storage_plan_limit(mb)     admin only; site_metadata storage_plan_limit_mb.
 purge_site_events(keep_days)   deletes old events. Admin only. [UNVERIFIED
                                whether the admin UI calls it; no call was
                                found in the parts reviewed.]
@@ -1243,8 +1268,6 @@ the code path exists and looks coherent when read.
   (orphan).
 - contact_messages table plus the "unread messages" stat: there is no
   contact form.
-- Supabase Realtime: the code is present, but it can never activate
-  (supabase-js is not loaded).
 - purge_site_events: the RPC exists, no UI wiring found [UNVERIFIED].
 - images/new-banner.webp: no reference found [UNVERIFIED].
 
@@ -1286,8 +1309,9 @@ the code path exists and looks coherent when read.
   (script.js, carousel.js, admin.js), escapeHtml and toMoney (script.js and
   admin.js).
 - Every page's <head> is copy-pasted, with small drifts.
-- Two polling loops per page (update-sync every 35 s and ThemeManager every
-  45 s), plus SW update checks every 5 minutes.
+- Sync: one websocket per browser plus a 4-minute fallback poll
+  (update-sync). [The ThemeManager loop and SW checks noted here earlier
+  were removed in later rounds.]
 - style.css contains admin styles, so the public site downloads them.
 - Classic global scripts: there is a risk of name collisions (3.2).
 - Many localStorage keys, including legacy duplicates (Appendix A).
