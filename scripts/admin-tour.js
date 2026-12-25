@@ -629,6 +629,12 @@
         showMe: (session, target) => typeInto(target, copyFor("home", "flashtext").sample),
       },
       {
+        key: "prefooter",
+        kind: "read",
+        prepare: () => openTab("content"),
+        target: () => $("#prefooter-card h3") || $("#prefooter-card"),
+      },
+      {
         key: "save",
         kind: "do",
         prepare: () => openTab("content"),

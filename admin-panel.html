@@ -1525,6 +1525,136 @@
                     >
                   </div>
                 </div>
+
+                <div class="settings-card" id="prefooter-card">
+                  <h3><i class="fas fa-list-ol"></i> Pre-footer</h3>
+                  <p class="form-help prefooter-admin-note" id="prefooter-status" hidden></p>
+                  <fieldset id="prefooter-fields" class="prefooter-admin-fields" aria-label="Pre-footer">
+                    <div class="form-group">
+                      <label for="prefooter-enabled"
+                        ><i class="fas fa-toggle-on"></i> Status</label
+                      >
+                      <select id="prefooter-enabled">
+                        <option value="true">Shown</option>
+                        <option value="false">Hidden</option>
+                      </select>
+                      <small class="form-help"
+                        >The &ldquo;How ordering works&rdquo; box above the
+                        footer on your home page and product lists.</small
+                      >
+                    </div>
+                    <fieldset class="prefooter-admin-group">
+                      <legend>The 3 steps</legend>
+                    <div class="form-group">
+                      <label for="prefooter-step-1-title"
+                        ><i class="fas fa-heading"></i> Step 1 title</label
+                      >
+                      <input type="text" id="prefooter-step-1-title" maxlength="40" placeholder="Pick your treats" />
+                    </div>
+                    <div class="form-group">
+                      <label for="prefooter-step-1-text"
+                        ><i class="fas fa-align-left"></i> Step 1 line</label
+                      >
+                      <input type="text" id="prefooter-step-1-text" maxlength="140" placeholder="Choose a flavour and size, then add it to your cart." />
+                    </div>
+                    <div class="form-group">
+                      <label for="prefooter-step-2-title"
+                        ><i class="fas fa-heading"></i> Step 2 title</label
+                      >
+                      <input type="text" id="prefooter-step-2-title" maxlength="40" placeholder="Send it on WhatsApp" />
+                    </div>
+                    <div class="form-group">
+                      <label for="prefooter-step-2-text"
+                        ><i class="fas fa-align-left"></i> Step 2 line</label
+                      >
+                      <input type="text" id="prefooter-step-2-text" maxlength="140" placeholder="Your order arrives ready-written. We reply to confirm the date and total." />
+                    </div>
+                    <div class="form-group">
+                      <label for="prefooter-step-3-title"
+                        ><i class="fas fa-heading"></i> Step 3 title</label
+                      >
+                      <input type="text" id="prefooter-step-3-title" maxlength="40" placeholder="Pay, then enjoy" />
+                    </div>
+                    <div class="form-group">
+                      <label for="prefooter-step-3-text"
+                        ><i class="fas fa-align-left"></i> Step 3 line</label
+                      >
+                      <input type="text" id="prefooter-step-3-text" maxlength="140" placeholder="We&#39;ll confirm your order and share how to pay. Pick it up or have it delivered." />
+                    </div>
+                    </fieldset>
+                    <fieldset class="prefooter-admin-group">
+                      <legend>Trust points</legend>
+                      <p class="form-help">Leave one empty to hide it.</p>
+                    <div class="form-group">
+                      <label for="prefooter-baked"
+                        ><i class="fas fa-birthday-cake"></i> Fresh-baked line</label
+                      >
+                      <input type="text" id="prefooter-baked" maxlength="60" placeholder="Baked fresh for every order" />
+                    </div>
+                    <div class="form-group">
+                      <label for="prefooter-notice-days"
+                        ><i class="fas fa-clock"></i> Days of notice</label
+                      >
+                      <input type="number" id="prefooter-notice-days" min="1" max="60" step="1" inputmode="numeric" placeholder="e.g. 2" />
+                      <small class="form-help">Shows &ldquo;Order 2 days ahead&rdquo;. Empty hides it.</small>
+                    </div>
+                    <div class="form-group">
+                      <label for="prefooter-delivery-area"
+                        ><i class="fas fa-truck"></i> Delivery area</label
+                      >
+                      <input type="text" id="prefooter-delivery-area" maxlength="60" placeholder="e.g. Lekki and Ajah" />
+                      <small class="form-help">Shows &ldquo;Delivery around &hellip;&rdquo;. Empty hides it.</small>
+                    </div>
+                    </fieldset>
+                    <fieldset class="prefooter-admin-group">
+                      <legend>Questions panel</legend>
+                    <div class="form-group">
+                      <label for="prefooter-panel-title"
+                        ><i class="fas fa-heading"></i> Heading</label
+                      >
+                      <input type="text" id="prefooter-panel-title" maxlength="60" placeholder="Questions before you order?" />
+                    </div>
+                    <div class="form-group">
+                      <label for="prefooter-panel-text"
+                        ><i class="fas fa-align-left"></i> Line</label
+                      >
+                      <input type="text" id="prefooter-panel-text" maxlength="120" placeholder="Custom cakes, dates or allergies: just ask us." />
+                    </div>
+                    <div class="form-group">
+                      <label for="prefooter-wa-label"
+                        ><i class="fas fa-comment"></i> WhatsApp button</label
+                      >
+                      <input type="text" id="prefooter-wa-label" maxlength="30" placeholder="Chat on WhatsApp" />
+                      <small class="form-help">Opens WhatsApp with your shop number.</small>
+                    </div>
+                    <div class="form-group">
+                      <label for="prefooter-ig-label"
+                        ><i class="fas fa-camera"></i> Instagram button</label
+                      >
+                      <input type="text" id="prefooter-ig-label" maxlength="30" placeholder="See our cakes on Instagram" />
+                      <small class="form-help">Shown when the Instagram link below is set.</small>
+                    </div>
+                    </fieldset>
+                    <fieldset class="prefooter-admin-group">
+                      <legend>Social links</legend>
+                      <p class="form-help">Also used by the footer icons. Empty hides that icon.</p>
+                    <div class="form-group">
+                      <label for="site-instagram-url"
+                        ><i class="fas fa-link"></i> Instagram link</label
+                      >
+                      <input type="url" id="site-instagram-url" maxlength="300" placeholder="https://instagram.com/yourshop" />
+                      <small class="form-help">Must start with https://instagram.com/</small>
+                    </div>
+                    <div class="form-group">
+                      <label for="site-tiktok-url"
+                        ><i class="fas fa-link"></i> TikTok link</label
+                      >
+                      <input type="url" id="site-tiktok-url" maxlength="300" placeholder="https://tiktok.com/@yourshop" />
+                      <small class="form-help">Must start with https://tiktok.com/</small>
+                    </div>
+                    </fieldset>
+                  </fieldset>
+                </div>
               </div>
 
               <div class="form-actions">

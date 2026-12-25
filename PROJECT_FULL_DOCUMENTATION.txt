@@ -1160,6 +1160,12 @@ Themes tab: 6 theme cards -> "Activate" -> global activation (5.3).
 Stats tab: KPI tiles and a daily table for the selected window; "Refresh";
 "Global refresh"; debug panel (SW, cache, versions, force sync, clear logs,
 soft reload).
+Content tab: announcement bar, plus the "Pre-footer" box (PF-1,
+site_settings.prefooter jsonb + instagram_url / tiktok_url, from
+supabase/supabase-prefooter-socials.sql): the "How ordering works" band
+above the footer on index.html (3 steps, up to 3 trust points, the
+questions panel), and the Instagram/TikTok links also used by the footer
+icons. Disabled until that SQL has run.
 Settings tab: change password; Export (JSON download); Import (replace
 everything); Reset to Defaults (delete everything, requires typing
 "DELETE ALL"); Admin Access Helper; system info (storage meter, counts).
@@ -1254,7 +1260,9 @@ the code path exists and looks coherent when read.
 --------------------------------------
 - Instagram ordering: the button exists, but instagramUrl is "" in
   buildPreparedOrderPayload (script.js:4930). [BUG] Clicking it opens a
-  blank tab. The footer Instagram/TikTok links are href="#". Either
+  blank tab. (Footer Instagram/TikTok links: fixed 2026-12-25, PF-1. They
+  come from site_settings.instagram_url / tiktok_url and are hidden
+  without a URL.) Either
   implement them (for example https://ig.me/m/<handle> plus copying the
   order text to the clipboard) or remove the button. The owner's Instagram
   handle is not in the code [UNVERIFIED: ask the owner].
@@ -1503,7 +1511,8 @@ Deploy checklist:
 1. Fix the specials badge_right_text constraint bug (admin.js:5970). Then
    test saving a special with and without a discount.
 2. Decide on Instagram ordering with the owner: implement it or remove the
-   button. Fill in or remove the footer social links.
+   button. (Footer social links: done, PF-1; the owner fills the URLs in
+   Content > Pre-footer.)
 3. Either add data-sync-hero-content="true" to .hero-carousel (and verify
    that .hero-content h2, .lead and .btn are the intended targets; note
    index.html currently has no .lead element in .hero-content), or hide the

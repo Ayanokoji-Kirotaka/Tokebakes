@@ -269,6 +269,10 @@ window.TB_TOUR_COPY = {
           hint: "Tap the box and type.",
           sample: "Free delivery this weekend!",
         },
+        prefooter: {
+          title: "The bottom of your shop",
+          text: "The Pre-footer box sets the How ordering works part above your footer: the steps, your notice days, delivery area and Instagram link.",
+        },
         save: {
           title: "Save it",
           text: "Tap Save. Practice only, so your shop stays as it is.",

@@ -6059,3 +6059,252 @@ body.tb-search-open #tb-chat-widget-root {
     transform: translateY(0);
   }
 }
+
+/* ================== PRE-FOOTER: HOW ORDERING WORKS ==================
+   index.html only (home + catalogue views), below the last product
+   section. Text and hidden flags come from site_settings.prefooter
+   (script.js renderPrefooter); the static markup carries the default copy,
+   so it never changes size after the first paint. Theme tokens only. */
+#main-content > .prefooter {
+  padding-block: clamp(1.5rem, 4vw, 3rem);
+}
+
+.prefooter[hidden],
+.prefooter [hidden] {
+  display: none !important;
+}
+
+.prefooter-card {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 28px;
+  padding: 48px 56px;
+  color: var(--text);
+}
+
+.prefooter-head {
+  text-align: center;
+  margin-bottom: 2.25rem;
+}
+
+.prefooter-eyebrow {
+  margin: 0 0 0.5rem;
+  color: var(--accent-text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+main .prefooter-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(30px, 3.2vw, 40px);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text);
+}
+
+.prefooter-steps,
+.prefooter-trust {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.prefooter-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.prefooter-badge {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.prefooter-step-body {
+  min-width: 0;
+}
+
+.prefooter-step-title {
+  margin: 0.2rem 0 0.3rem;
+  font-family: var(--font-body);
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--text);
+}
+
+.prefooter-step-text {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--text-light);
+}
+
+/* Thin divider above the trust points; it goes with the list when every
+   point is hidden (data-empty, set by script.js). */
+.prefooter-trust {
+  margin-top: 2rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--border-subtle);
+  gap: 1rem;
+}
+
+.prefooter-trust[data-empty] {
+  display: none;
+}
+
+.prefooter-trust-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--text);
+}
+
+.prefooter-trust-icon {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  color: var(--accent-text);
+}
+
+.prefooter-panel {
+  margin-top: 2rem;
+  padding: 28px 32px;
+  border-radius: 20px;
+  background: var(--brand-deep);
+  color: var(--on-brand-deep);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1.25rem 2rem;
+}
+
+.prefooter-panel-copy {
+  min-width: 0;
+}
+
+.prefooter-panel-title {
+  margin: 0 0 0.3rem;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--on-brand-deep);
+}
+
+.prefooter-panel-text {
+  margin: 0;
+  color: color-mix(in srgb, var(--on-brand-deep) 82%, transparent);
+}
+
+.prefooter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
+.prefooter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0.7rem 1.5rem;
+  border-radius: 999px;
+  border: 2px solid var(--on-brand-deep);
+  font-weight: 700;
+  font-size: 0.95rem;
+  text-align: center;
+  text-decoration: none;
+}
+
+.prefooter-btn--solid {
+  background: var(--on-brand-deep);
+  color: var(--brand-deep);
+}
+
+.prefooter-btn--outline {
+  background: transparent;
+  color: var(--on-brand-deep);
+}
+
+.prefooter-btn:hover {
+  opacity: 0.9;
+}
+
+.prefooter-btn:focus-visible {
+  outline: 3px solid var(--on-brand-deep);
+  outline-offset: 3px;
+}
+
+@media (min-width: 768px) {
+  .prefooter-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2rem;
+  }
+
+  /* 1, 2 or 3 visible points share the row evenly; hidden ones are
+     display:none, so they take no column. */
+  .prefooter-trust {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: none;
+    gap: 2rem;
+  }
+}
+
+@media (max-width: 767px) {
+  .prefooter-card {
+    border-radius: 22px;
+    padding: 32px 20px;
+  }
+
+  .prefooter-head {
+    margin-bottom: 1.75rem;
+  }
+
+  .prefooter-panel {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 24px 20px;
+  }
+
+  .prefooter-actions {
+    flex-direction: column;
+  }
+
+  .prefooter-btn {
+    width: 100%;
+    box-sizing: border-box;
+    padding-inline: 0.75rem;
+    font-size: 0.9rem;
+  }
+}
+
+/* Footer social icons: shown by script.js only when the owner set a URL
+   (site_settings.instagram_url / tiktok_url). */
+.social-links[hidden],
+.social-icon[hidden] {
+  display: none;
+}

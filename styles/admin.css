@@ -3949,3 +3949,39 @@ html[data-overlay-ready="0"] .confirmation-dialog {
 .tour-badge.is-bottom { top: auto; bottom: 8px; }
 .tour-card__actions .btn { padding: 0.45rem 0.95rem; font-size: 0.88rem; }
 .tour-card.is-waiting .tour-card__actions { opacity: 0.55; }
+
+/* Content tab > Pre-footer box (site_settings.prefooter + social links).
+   The outer fieldset only exists to disable the box before its SQL runs. */
+.prefooter-admin-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.prefooter-admin-fields:disabled {
+  opacity: 0.6;
+}
+
+.prefooter-admin-group {
+  margin: 0 0 1rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.prefooter-admin-group legend {
+  padding: 0 0.4rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.prefooter-admin-group > .form-help {
+  margin: 0 0 0.75rem;
+}
+
+.prefooter-admin-note {
+  margin: 0 0 1rem;
+  font-weight: 600;
+}

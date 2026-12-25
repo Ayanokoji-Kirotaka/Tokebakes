@@ -70,6 +70,7 @@ than pages.
 | SEC-4 | **URGENT** is_admin() fix: it returned true for anonymous visitors (confirmed on production) | SQL written and tested, **committed locally, not pushed**. Owner runs `supabase/supabase-fix-is-admin.sql` **now**, before hardening-2. See "SEC-4" below |
 | SEC-3 | Hardening 2: stats functions and purge admin-only, bump functions guarded inside (trigger path kept), TRUNCATE/TRIGGER/REFERENCES revoked on public tables | SQL written and tested locally, **committed locally, not pushed**. Owner runs `supabase/supabase-security-hardening-2.sql` (any time). See "SEC-3" below |
 | OPT-1 | Product options: Flavour / Size / Colour / other on the product form, saved option sets in a new Options tab, tap-to-select chips (no preselection), "Other colour (tell us)", one line per option in cart and WhatsApp, option prices re-checked in the cart | Built, **committed locally, awaiting owner review/push**. **Run `supabase/supabase-option-sets.sql` before pushing** (the storefront falls back, but the admin can't edit options until it has run). See "OPT-1" below |
+| PF-1 | Pre-footer "How ordering works" band (home + catalogue views) editable in admin Content, footer Instagram/TikTok from real URLs, tour step | Committed locally, not pushed. SQL `supabase/supabase-prefooter-socials.sql` written, owner runs it (site works before it). See "PF-1" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -168,6 +169,47 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### PF-1 Pre-footer "How ordering works" + social links (2026-12-25)
+From the owner's approved mockup. Committed locally, not pushed.
+- **Storefront** (index.html only, so home + every list view: all,
+  category, search, deals; not product/cart/legal): `section.prefooter`
+  after `#catalogue`. It has an eyebrow + h2, an `<ol>` of 3 steps (44px
+  Fraunces badges), a divider, a `<ul>` of 3 trust points (new stroke
+  sprite icons `tb-i-cloche`, `tb-i-clock-line`, `tb-i-van`) and a
+  `--brand-deep` panel with WhatsApp + Instagram pills. The markup ships
+  with the default copy, so there's no layout shift and no new request.
+  Mock CLS is identical to HEAD.
+- Eyebrow and icons use `--accent-text`, not raw `--primary-strong` (the
+  bright themes' `--primary-strong` fails 4.5:1 on the card). Trust grid
+  at ≥768px: `grid-auto-flow: column; grid-auto-columns: minmax(0,1fr)`,
+  so 1, 2 or 3 visible points share the row (`repeat(auto-fit,
+  minmax(0,1fr))` gives one column). Hidden points are `display:none`,
+  and the list + divider go with `[data-empty]`.
+- **Data**: `supabase/supabase-prefooter-socials.sql` (additive, owner
+  runs it) adds `site_settings.prefooter` jsonb (NULL = defaults, shown),
+  `instagram_url` and `tiktok_url` (CHECK: https, instagram.com /
+  tiktok.com, optional www.). Same rules in admin.js and script.js.
+  Existing `'all'` trigger; no policy change.
+- **script.js**: `normalizePrefooter`, `renderPrefooter` and
+  `renderFooterSocials` are called from `renderSiteSettingsSurfaces`, so
+  the live update uses the existing `'all'` → `refreshSiteSettings(true)`
+  path. They are re-applied on `spa:swapped`, because the swap restores
+  the static main + footer.
+- **Footer** (5 storefront pages): the social icons no longer use
+  `href="#"`. They ship `hidden` with `data-social`, and get the URL or
+  stay hidden. "Follow Us" hides when neither is set.
+- **Admin**: a "Pre-footer" card in the Content tab, inside
+  `#site-settings-form`, uses the same Save button. If the row lacks the
+  new columns (SQL not run), the card's fieldset is disabled with a note
+  and the payload leaves the keys out, so the announcement still saves.
+- **Tour**: chapter 5 has a new read step `prefooter` after `flashtext`
+  (zero writes, checked).
+- Verified on a local mock (scratchpad `pf/check.js`, Playwright) at 360
+  and 1366: layout, no horizontal scroll, contrast in all 6 themes
+  (min 4.58, Independence Day), 3/2/1/0 trust points, switched off,
+  placement, footer icons, SPA, admin validation + save, live update
+  without reload, SQL-not-run mode, and tour chapter 5 with zero writes.
 
 ### SEC-4 is_admin() returned true for everyone (2026-12-25)
 Found in the owner's audit output, confirmed with one read-only call:

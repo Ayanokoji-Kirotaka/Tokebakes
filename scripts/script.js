@@ -2080,6 +2080,91 @@ function normalizeNavMenu(raw) {
   return { items };
 }
 
+// ---- Pre-footer + social links (supabase-prefooter-socials.sql) ----
+// site_settings.prefooter (jsonb, admin Content tab > Pre-footer): the
+// "How ordering works" band above the footer on index.html. null (or the
+// column missing before its SQL runs) = these defaults, shown. Same shape,
+// caps and defaults as admin.js PREFOOTER_DEFAULTS (keep them in step).
+const PREFOOTER_DEFAULTS = Object.freeze({
+  enabled: true,
+  steps: [
+    {
+      title: "Pick your treats",
+      text: "Choose a flavour and size, then add it to your cart.",
+    },
+    {
+      title: "Send it on WhatsApp",
+      text: "Your order arrives ready-written. We reply to confirm the date and total.",
+    },
+    {
+      title: "Pay, then enjoy",
+      text: "We'll confirm your order and share how to pay. Pick it up or have it delivered.",
+    },
+  ],
+  baked: "Baked fresh for every order",
+  noticeDays: null,
+  deliveryArea: "",
+  panelTitle: "Questions before you order?",
+  panelText: "Custom cakes, dates or allergies: just ask us.",
+  waLabel: "Chat on WhatsApp",
+  igLabel: "See our cakes on Instagram",
+});
+const PREFOOTER_WA_MESSAGE = "Hi Toke Bakes, I have a question";
+// Same rules as the site_settings CHECKs and the admin.
+const SOCIAL_URL_PATTERNS = {
+  instagram: /^https:\/\/(www\.)?instagram\.com\/\S*$/,
+  tiktok: /^https:\/\/(www\.)?tiktok\.com\/\S*$/,
+};
+
+function normalizeSocialUrl(raw, network) {
+  const url = toSafeString(raw).trim();
+  return url && url.length <= 300 && SOCIAL_URL_PATTERNS[network].test(url)
+    ? url
+    : "";
+}
+
+function normalizePrefooter(raw) {
+  const d = PREFOOTER_DEFAULTS;
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  // A missing key keeps its default; an empty string is kept where empty
+  // means "hidden" (the trust points), else it falls back to the default.
+  const textOr = (value, fallback, max) => {
+    const text = toSafeString(value).trim().slice(0, max);
+    return text || fallback;
+  };
+  const optional = (value, fallback, max) =>
+    value === undefined || value === null
+      ? fallback
+      : toSafeString(value).trim().slice(0, max);
+  const rawSteps = Array.isArray(src.steps) ? src.steps : [];
+  const days = Math.round(Number(src.notice_days));
+  return {
+    enabled: src.enabled !== false,
+    steps: d.steps.map((step, i) => {
+      const item = rawSteps[i] && typeof rawSteps[i] === "object" ? rawSteps[i] : {};
+      return {
+        title: textOr(item.title, step.title, 40),
+        text: textOr(item.text, step.text, 140),
+      };
+    }),
+    baked: optional(src.baked, d.baked, 60),
+    noticeDays:
+      src.notice_days !== null &&
+      src.notice_days !== undefined &&
+      src.notice_days !== "" &&
+      Number.isFinite(days) &&
+      days >= 1 &&
+      days <= 60
+        ? days
+        : null,
+    deliveryArea: optional(src.delivery_area, d.deliveryArea, 60),
+    panelTitle: textOr(src.panel_title, d.panelTitle, 60),
+    panelText: textOr(src.panel_text, d.panelText, 120),
+    waLabel: textOr(src.wa_label, d.waLabel, 30),
+    igLabel: textOr(src.ig_label, d.igLabel, 30),
+  };
+}
+
 function normalizeSiteSettings(raw) {
   if (!raw || typeof raw !== "object") return null;
   const text = toSafeString(raw.flash_bar_text).trim().slice(0, 160);
@@ -2099,6 +2184,9 @@ function normalizeSiteSettings(raw) {
     dealsRowEnabled: raw.deals_row_enabled === true,
     homeSections: normalizeHomeSections(raw.home_sections),
     navMenu: normalizeNavMenu(raw.nav_menu),
+    prefooter: normalizePrefooter(raw.prefooter),
+    instagramUrl: normalizeSocialUrl(raw.instagram_url, "instagram"),
+    tiktokUrl: normalizeSocialUrl(raw.tiktok_url, "tiktok"),
     factDelivery: toSafeString(raw.fact_delivery).trim().slice(0, 80),
     factNotice: toSafeString(raw.fact_notice).trim().slice(0, 80),
     factHowToOrder: toSafeString(raw.fact_how_to_order).trim().slice(0, 80),
@@ -2316,7 +2404,87 @@ function renderFlashBar(settings) {
 // but unused on the storefront: the deals row was never built (8c-3) and the
 // fact row under the hero was removed (2026-12-23). The admin Content tab
 // still edits them; the data is left alone.
+// Fills index.html's static pre-footer (textContent only) and sets its
+// hidden flags. No section on the page (product, cart, legal): nothing to do.
+function renderPrefooter(settings) {
+  const section = document.querySelector("[data-prefooter]");
+  if (!section) return;
+  const pf = settings ? settings.prefooter : normalizePrefooter(null);
+  const setText = (el, value) => {
+    if (el && el.textContent !== value) el.textContent = value;
+  };
+  section.hidden = !pf.enabled;
+  pf.steps.forEach((step, i) => {
+    setText(section.querySelector(`[data-prefooter-step-title="${i}"]`), step.title);
+    setText(section.querySelector(`[data-prefooter-step-text="${i}"]`), step.text);
+  });
+
+  const trustTexts = {
+    baked: pf.baked,
+    notice:
+      pf.noticeDays === null
+        ? ""
+        : `Order ${pf.noticeDays} ${pf.noticeDays === 1 ? "day" : "days"} ahead`,
+    delivery: pf.deliveryArea ? `Delivery around ${pf.deliveryArea}` : "",
+  };
+  let shown = 0;
+  section.querySelectorAll("[data-prefooter-trust-item]").forEach((item) => {
+    const value = trustTexts[item.getAttribute("data-prefooter-trust-item")] || "";
+    setText(item.querySelector("[data-prefooter-trust-text]"), value);
+    item.hidden = !value;
+    if (value) shown += 1;
+  });
+  section
+    .querySelector("[data-prefooter-trust]")
+    ?.toggleAttribute("data-empty", shown === 0);
+
+  setText(section.querySelector("[data-prefooter-panel-title]"), pf.panelTitle);
+  setText(section.querySelector("[data-prefooter-panel-text]"), pf.panelText);
+  const wa = section.querySelector("[data-prefooter-wa]");
+  if (wa) {
+    setText(wa, pf.waLabel);
+    wa.href = `https://wa.me/${BUSINESS_PHONE_WAME}?text=${encodeURIComponent(
+      PREFOOTER_WA_MESSAGE,
+    )}`;
+  }
+  const ig = section.querySelector("[data-prefooter-ig]");
+  if (ig) {
+    const url = settings ? settings.instagramUrl : "";
+    setText(ig, pf.igLabel);
+    if (url) ig.href = url;
+    else ig.removeAttribute("href");
+    ig.hidden = !url;
+  }
+}
+
+// Footer Instagram / TikTok icons: shown with the owner's URL, hidden
+// without one; "Follow Us" goes too when neither is set.
+function renderFooterSocials(settings) {
+  const urls = {
+    instagram: settings ? settings.instagramUrl : "",
+    tiktok: settings ? settings.tiktokUrl : "",
+  };
+  document.querySelectorAll("[data-social-links]").forEach((wrap) => {
+    let shown = 0;
+    wrap.querySelectorAll("a[data-social]").forEach((link) => {
+      const url = urls[link.getAttribute("data-social")] || "";
+      if (url) link.href = url;
+      else link.removeAttribute("href");
+      link.hidden = !url;
+      if (url) shown += 1;
+    });
+    wrap.hidden = shown === 0;
+  });
+}
+
+// What renderSiteSettingsSurfaces drew last (undefined = nothing yet): an
+// SPA swap brings back the static main + footer, so they are drawn again.
+let lastSiteSettingsSurfaces;
+
 function renderSiteSettingsSurfaces(settings) {
+  lastSiteSettingsSurfaces = settings || null;
+  renderPrefooter(settings);
+  renderFooterSocials(settings);
   renderFlashBar(settings);
   window.TBHomeLayout.set(settings ? settings.homeSections : null);
   window.TBHeaderNav?.setNavMenu(settings ? settings.navMenu : null);
@@ -3476,6 +3644,11 @@ window.addEventListener("spa:swapped", (event) => {
   setShopViewAttributes(
     shopViewForUrl(event.detail?.url || window.location.href),
   );
+  // The swap restored the static pre-footer and footer icons.
+  if (lastSiteSettingsSurfaces !== undefined) {
+    renderPrefooter(lastSiteSettingsSurfaces);
+    renderFooterSocials(lastSiteSettingsSurfaces);
+  }
 });
 
 // Scroll the page (it scrolls inside <body>) instantly to y.

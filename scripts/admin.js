@@ -1315,6 +1315,199 @@ function updateSiteFlashTextCount() {
   count.textContent = `${input.value.length} / ${SITE_SETTINGS_FLASH_TEXT_MAX}`;
 }
 
+// ---- Pre-footer box (supabase/supabase-prefooter-socials.sql) ----
+// site_settings.prefooter (jsonb) + instagram_url / tiktok_url. Same shape,
+// caps and defaults as script.js PREFOOTER_DEFAULTS / normalizePrefooter
+// (keep them in step). Until the SQL runs the row has none of these keys:
+// the box is disabled and the save leaves them out, so the announcement
+// bar still saves.
+const ADMIN_PREFOOTER_DEFAULTS = Object.freeze({
+  steps: [
+    ["Pick your treats", "Choose a flavour and size, then add it to your cart."],
+    [
+      "Send it on WhatsApp",
+      "Your order arrives ready-written. We reply to confirm the date and total.",
+    ],
+    [
+      "Pay, then enjoy",
+      "We'll confirm your order and share how to pay. Pick it up or have it delivered.",
+    ],
+  ],
+  baked: "Baked fresh for every order",
+  panelTitle: "Questions before you order?",
+  panelText: "Custom cakes, dates or allergies: just ask us.",
+  waLabel: "Chat on WhatsApp",
+  igLabel: "See our cakes on Instagram",
+});
+const ADMIN_PREFOOTER_STEP_TITLE_MAX = 40;
+const ADMIN_PREFOOTER_STEP_TEXT_MAX = 140;
+const ADMIN_PREFOOTER_TRUST_MAX = 60;
+const ADMIN_PREFOOTER_PANEL_TITLE_MAX = 60;
+const ADMIN_PREFOOTER_PANEL_TEXT_MAX = 120;
+const ADMIN_PREFOOTER_LABEL_MAX = 30;
+const ADMIN_SOCIAL_URL_MAX = 300;
+// Same rules as the site_settings CHECKs and script.js SOCIAL_URL_PATTERNS.
+const ADMIN_SOCIAL_URL_PATTERNS = {
+  instagram: /^https:\/\/(www\.)?instagram\.com\/\S*$/,
+  tiktok: /^https:\/\/(www\.)?tiktok\.com\/\S*$/,
+};
+const PREFOOTER_MISSING_MESSAGE =
+  "The pre-footer isn't set up yet. Run supabase/supabase-prefooter-socials.sql in Supabase, then reload this page.";
+// Whether the loaded row has the pre-footer columns (SQL has run).
+let siteSettingsHasPrefooter = false;
+
+function rowHasPrefooterColumns(row) {
+  return Boolean(
+    row &&
+      typeof row === "object" &&
+      ["prefooter", "instagram_url", "tiktok_url"].every((key) =>
+        Object.prototype.hasOwnProperty.call(row, key),
+      ),
+  );
+}
+
+function fillPrefooterFields(row) {
+  const setValue = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.value = value;
+  };
+  const d = ADMIN_PREFOOTER_DEFAULTS;
+  const pf =
+    row?.prefooter && typeof row.prefooter === "object" && !Array.isArray(row.prefooter)
+      ? row.prefooter
+      : {};
+  // A key that was never saved shows its default; a saved "" stays empty
+  // (for the trust points that means hidden).
+  const orDefault = (value, fallback) =>
+    value === undefined || value === null ? fallback : toSafeString(value);
+  const steps = Array.isArray(pf.steps) ? pf.steps : [];
+  setValue("prefooter-enabled", pf.enabled === false ? "false" : "true");
+  d.steps.forEach(([title, text], i) => {
+    const step = steps[i] && typeof steps[i] === "object" ? steps[i] : {};
+    setValue(`prefooter-step-${i + 1}-title`, toSafeString(step.title).trim() || title);
+    setValue(`prefooter-step-${i + 1}-text`, toSafeString(step.text).trim() || text);
+  });
+  setValue("prefooter-baked", orDefault(pf.baked, d.baked));
+  const days = Math.round(Number(pf.notice_days));
+  setValue(
+    "prefooter-notice-days",
+    pf.notice_days !== null && pf.notice_days !== undefined && days >= 1 && days <= 60
+      ? String(days)
+      : "",
+  );
+  setValue("prefooter-delivery-area", toSafeString(pf.delivery_area));
+  setValue("prefooter-panel-title", toSafeString(pf.panel_title).trim() || d.panelTitle);
+  setValue("prefooter-panel-text", toSafeString(pf.panel_text).trim() || d.panelText);
+  setValue("prefooter-wa-label", toSafeString(pf.wa_label).trim() || d.waLabel);
+  setValue("prefooter-ig-label", toSafeString(pf.ig_label).trim() || d.igLabel);
+  setValue("site-instagram-url", toSafeString(row?.instagram_url));
+  setValue("site-tiktok-url", toSafeString(row?.tiktok_url));
+
+  siteSettingsHasPrefooter = rowHasPrefooterColumns(row);
+  const fields = document.getElementById("prefooter-fields");
+  if (fields) fields.disabled = !siteSettingsHasPrefooter;
+  const note = document.getElementById("prefooter-status");
+  if (note) {
+    note.textContent = siteSettingsHasPrefooter ? "" : PREFOOTER_MISSING_MESSAGE;
+    note.hidden = siteSettingsHasPrefooter;
+  }
+}
+
+// Returns { patch } (the columns to send) or { error }.
+function readPrefooterFields() {
+  const getValue = (id) =>
+    toSafeString(document.getElementById(id)?.value).trim();
+  const d = ADMIN_PREFOOTER_DEFAULTS;
+
+  const steps = [];
+  for (let i = 1; i <= 3; i += 1) {
+    const title = getValue(`prefooter-step-${i}-title`);
+    const text = getValue(`prefooter-step-${i}-text`);
+    if (!title || !text) {
+      return { error: `Pre-footer step ${i} needs a title and a line.` };
+    }
+    if (title.length > ADMIN_PREFOOTER_STEP_TITLE_MAX) {
+      return {
+        error: `Pre-footer step ${i} title must be ${ADMIN_PREFOOTER_STEP_TITLE_MAX} characters or fewer.`,
+      };
+    }
+    if (text.length > ADMIN_PREFOOTER_STEP_TEXT_MAX) {
+      return {
+        error: `Pre-footer step ${i} line must be ${ADMIN_PREFOOTER_STEP_TEXT_MAX} characters or fewer.`,
+      };
+    }
+    steps.push({ title, text });
+  }
+
+  const baked = getValue("prefooter-baked");
+  const area = getValue("prefooter-delivery-area");
+  if (baked.length > ADMIN_PREFOOTER_TRUST_MAX || area.length > ADMIN_PREFOOTER_TRUST_MAX) {
+    return {
+      error: `Trust points must be ${ADMIN_PREFOOTER_TRUST_MAX} characters or fewer.`,
+    };
+  }
+  const daysRaw = getValue("prefooter-notice-days");
+  let noticeDays = null;
+  if (daysRaw) {
+    if (!/^\d{1,2}$/.test(daysRaw) || Number(daysRaw) < 1 || Number(daysRaw) > 60) {
+      return { error: "Days of notice must be a whole number from 1 to 60, or empty." };
+    }
+    noticeDays = Number(daysRaw);
+  }
+
+  const capped = [
+    ["prefooter-panel-title", ADMIN_PREFOOTER_PANEL_TITLE_MAX, "The panel heading", d.panelTitle],
+    ["prefooter-panel-text", ADMIN_PREFOOTER_PANEL_TEXT_MAX, "The panel line", d.panelText],
+    ["prefooter-wa-label", ADMIN_PREFOOTER_LABEL_MAX, "The WhatsApp button", d.waLabel],
+    ["prefooter-ig-label", ADMIN_PREFOOTER_LABEL_MAX, "The Instagram button", d.igLabel],
+  ];
+  const texts = {};
+  for (const [id, max, name, fallback] of capped) {
+    const value = getValue(id);
+    if (value.length > max) {
+      return { error: `${name} must be ${max} characters or fewer.` };
+    }
+    // Empty = the default wording (these can't be hidden).
+    texts[id] = value || fallback;
+  }
+
+  const socials = {};
+  for (const [network, id, name, host] of [
+    ["instagram", "site-instagram-url", "Instagram", "instagram.com"],
+    ["tiktok", "site-tiktok-url", "TikTok", "tiktok.com"],
+  ]) {
+    const url = getValue(id);
+    if (
+      url &&
+      (url.length > ADMIN_SOCIAL_URL_MAX || !ADMIN_SOCIAL_URL_PATTERNS[network].test(url))
+    ) {
+      return {
+        error: `${name} link must start with https://${host}/ (or https://www.${host}/).`,
+      };
+    }
+    socials[network] = url || null;
+  }
+
+  return {
+    patch: {
+      prefooter: {
+        v: 1,
+        enabled: getValue("prefooter-enabled") !== "false",
+        steps,
+        baked,
+        notice_days: noticeDays,
+        delivery_area: area,
+        panel_title: texts["prefooter-panel-title"],
+        panel_text: texts["prefooter-panel-text"],
+        wa_label: texts["prefooter-wa-label"],
+        ig_label: texts["prefooter-ig-label"],
+      },
+      instagram_url: socials.instagram,
+      tiktok_url: socials.tiktok,
+    },
+  };
+}
+
 function fillSiteSettingsForm(row) {
   const setValue = (id, value) => {
     const el = document.getElementById(id);
@@ -1325,6 +1518,7 @@ function fillSiteSettingsForm(row) {
   setValue("site-flash-link", toSafeString(row?.flash_bar_link));
   setValue("site-flash-ends-at", isoToLagosDateInput(row?.flash_bar_ends_at));
   updateSiteFlashTextCount();
+  fillPrefooterFields(row);
 }
 
 async function loadSiteSettingsPanel() {
@@ -1407,8 +1601,18 @@ function readSiteSettingsForm() {
     endsAtIso = endsAt.toISOString();
   }
 
+  // Pre-footer + social links: only once their columns exist, so this
+  // save still works before supabase-prefooter-socials.sql has run.
+  let prefooterPatch = {};
+  if (siteSettingsHasPrefooter) {
+    const prefooter = readPrefooterFields();
+    if (prefooter.error) return { error: prefooter.error };
+    prefooterPatch = prefooter.patch;
+  }
+
   return {
     payload: {
+      ...prefooterPatch,
       flash_bar_enabled: flashEnabled,
       flash_bar_text: flashText || null,
       flash_bar_link: flashLink || null,
