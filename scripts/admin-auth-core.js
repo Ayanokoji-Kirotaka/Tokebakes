@@ -20,6 +20,53 @@
     return text || fallback;
   };
 
+  // ---------- Practice mode (scripts/admin-tour.js) ----------
+  // While the guided tour runs, NOTHING may write: only reads, the read-only
+  // RPCs below, the storage list call, token refresh and logout go through.
+  // secureRequest and admin.js's raw-fetch writers call assertWriteAllowed;
+  // admin-tour.js also wraps window.fetch with isPracticeAllowed as a
+  // backstop. Keep the two in step by using these functions only.
+  let practiceMode = false;
+  const PRACTICE_READ_RPCS = new Set([
+    "get_update_signal",
+    "get_content_version",
+    "get_site_state_snapshot",
+    "get_site_stats_counts",
+    "get_store_stats",
+    "get_storage_usage",
+    "is_admin",
+  ]);
+  const PRACTICE_MESSAGE = "Practice: nothing was saved";
+
+  function isPracticeAllowed(method, url) {
+    const verb = toSafeString(method, "GET").toUpperCase();
+    if (verb === "GET" || verb === "HEAD" || verb === "OPTIONS") return true;
+    if (verb !== "POST") return false;
+    let parsed;
+    try {
+      parsed = new URL(String(url), global.location.href);
+    } catch {
+      return false;
+    }
+    const path = parsed.pathname;
+    const rpc = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(path);
+    if (rpc) return PRACTICE_READ_RPCS.has(rpc[1]);
+    if (path.startsWith("/storage/v1/object/list/")) return true;
+    if (path === "/auth/v1/logout") return true;
+    if (path === "/auth/v1/token") {
+      return parsed.searchParams.get("grant_type") === "refresh_token";
+    }
+    return false;
+  }
+
+  function assertWriteAllowed(method, url) {
+    if (!practiceMode || isPracticeAllowed(method, url)) return;
+    const error = new Error(PRACTICE_MESSAGE);
+    error.name = "PracticeBlockedError";
+    error.practice = true;
+    throw error;
+  }
+
   const safeInvoke = (hookName, ...args) => {
     const hook = hooks[hookName];
     if (typeof hook !== "function") return;
@@ -198,6 +245,11 @@
     if (!safeEndpoint.startsWith("/")) {
       throw new Error("Invalid API endpoint");
     }
+    // Before any network work: practice mode refuses writes here.
+    assertWriteAllowed(
+      normalizedMethod,
+      `${global.SUPABASE_CONFIG.URL}${safeEndpoint}`,
+    );
 
     const session = await ensureValidSession();
     if (authRequired && !session?.access_token) {
@@ -468,5 +520,12 @@
     secureRequest,
     signOutAdmin,
     isSessionTokenUsable,
+    setPracticeMode(on) {
+      practiceMode = on === true;
+    },
+    isPracticeMode: () => practiceMode,
+    isPracticeAllowed,
+    assertWriteAllowed,
+    PRACTICE_MESSAGE,
   };
 })(window);

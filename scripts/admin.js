@@ -1284,6 +1284,14 @@ function todayInLagos() {
   return new Date(Date.now() + ADMIN_LAGOS_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+// The guided tour (admin-tour.js) won't start over unsaved edits: after a
+// load or a save, these areas tell it what "saved" looks like.
+function markAdminAreaClean(area) {
+  try {
+    window.TBAdminTour?.markClean(area);
+  } catch {}
+}
+
 function updateSiteFlashTextCount() {
   const input = document.getElementById("site-flash-text");
   const count = document.getElementById("site-flash-text-count");
@@ -1334,6 +1342,7 @@ async function loadSiteSettingsPanel() {
 
   fillSiteSettingsForm(row);
   setSiteSettingsStatus("");
+  markAdminAreaClean("content");
   return true;
 }
 
@@ -1434,6 +1443,7 @@ async function saveSiteSettings(event) {
       markPublicContentCacheDirty();
       fillSiteSettingsForm(saved);
       setSiteSettingsStatus("");
+      markAdminAreaClean("content");
       loadedAdminTabs.add("content");
       progress.complete("Site content saved");
       showNotification("Site content saved.", "success");
@@ -1726,6 +1736,7 @@ async function loadHomeSectionsPanel() {
     buildHomeSectionAliases(categoryState),
   );
   renderHomeSectionsEditor();
+  markAdminAreaClean("home");
   return true;
 }
 
@@ -1793,6 +1804,7 @@ async function saveHomeSections(reset = false) {
         saved.home_sections,
       );
       renderHomeSectionsEditor();
+      markAdminAreaClean("home");
       setHomeSectionsStatus(
         reset ? "Home page is back to the default layout." : "Home page saved.",
       );
@@ -2963,6 +2975,7 @@ async function loadNavMenuPanel() {
     setNavMenuStatus("Not saved yet: this is the automatic menu. Save to keep your own.");
   }
   renderNavMenuEditor();
+  markAdminAreaClean("navmenu");
   return true;
 }
 
@@ -3172,6 +3185,7 @@ async function saveNavMenu() {
       markPublicContentCacheDirty();
       navMenuRows = normalizeNavMenuRows(row.nav_menu);
       renderNavMenuEditor();
+      markAdminAreaClean("navmenu");
       setNavMenuStatus("Menu saved.");
       progress.complete("Menu saved");
       showNotification("Menu saved.", "success");
@@ -6379,6 +6393,10 @@ async function prepareImageForUpload(file, itemType) {
 }
 
 async function uploadToStorage(bucket, path, blob) {
+  assertAdminWriteAllowed(
+    "POST",
+    `${SUPABASE_CONFIG.URL}/storage/v1/object/${bucket}/${path}`,
+  );
   const session = await ensureValidSession();
   if (!session?.access_token) {
     throw new Error("Authentication required to upload");
@@ -6416,6 +6434,10 @@ function extractStoragePath(url, bucket) {
 
 async function deleteFromStorage(bucket, path) {
   if (!bucket || !path) return;
+  assertAdminWriteAllowed(
+    "DELETE",
+    `${SUPABASE_CONFIG.URL}/storage/v1/object/${bucket}/${path}`,
+  );
   const session = await ensureValidSession();
   if (!session?.access_token) return;
 
@@ -6895,6 +6917,13 @@ async function ensureValidSession() {
   return configureAdminAuthCore().ensureValidSession();
 }
 
+// Practice mode (scripts/admin-tour.js): the raw-fetch writers below
+// (storage upload/delete, password change) ask the auth core first, the same
+// guard secureRequest uses. Throws PracticeBlockedError while the tour runs.
+function assertAdminWriteAllowed(method, url) {
+  configureAdminAuthCore().assertWriteAllowed(method, url);
+}
+
 async function secureRequest(
   endpoint,
   method = "GET",
@@ -7285,6 +7314,10 @@ function startAdminIdle(options = {}) {
     idle.configure({
       isBusy: () => adminActionLocks.size > 0,
       signOut: async (reason, message) => {
+        // End the guided tour (and practice mode) before anything else.
+        try {
+          window.TBAdminTour?.close("signed-out");
+        } catch {}
         // Revoke only this browser's session, then the usual clean-up.
         await signOutAdmin({ scope: "local" });
         logoutAdmin({ revoke: false, broadcast: false });
@@ -7304,6 +7337,11 @@ async function signOutAdmin(options = {}) {
 // (auto sign-out); broadcast: false so other tabs stay signed in (an expired
 // token in this tab only).
 function logoutAdmin({ revoke = true, broadcast = true } = {}) {
+  // FIRST: end the guided tour and its practice mode (admin-tour.js), at
+  // once and synchronously, before anything signs out.
+  try {
+    window.TBAdminTour?.close("signed-out");
+  } catch {}
   debugLog("Logging out admin...");
 
   // Clear all sensitive data
@@ -7362,6 +7400,7 @@ async function changePassword(currentPass, newPass, confirmPass) {
       return { success: false, message: "Current password is incorrect" };
     }
 
+    assertAdminWriteAllowed("PUT", `${SUPABASE_CONFIG.URL}/auth/v1/user`);
     const response = await fetch(`${SUPABASE_CONFIG.URL}/auth/v1/user`, {
       method: "PUT",
       headers: {
@@ -9710,6 +9749,10 @@ async function handleAdminLogin(event) {
       "warning",
     );
   }
+  // First sign-in on this browser: offer the guided tour once (admin-tour.js).
+  try {
+    window.TBAdminTour?.offerOnce();
+  } catch {}
 
   return true;
 }
