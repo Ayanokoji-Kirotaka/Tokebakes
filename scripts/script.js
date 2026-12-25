@@ -528,6 +528,10 @@ const CACHE_DURATION_GENERAL = 60 * 1000; // 1 minute
 const MENU_CACHE_KEY = "toke_bakes_menu_cache_v2";
 const SPECIALS_CACHE_KEY = "toke_bakes_specials_cache_v1";
 const MENU_OPTIONS_CACHE_KEY = "toke_bakes_menu_options_cache_v1";
+// Option sets round: colour dot format (same CHECK as the SQL) and the
+// longest "Other colour (tell us)" answer.
+const OPTION_SWATCH_PATTERN = /^#[0-9a-fA-F]{6}$/;
+const OPTION_TEXT_MAX = 60;
 const MENU_OPTIONS_CACHE_DURATION = 60 * 1000;
 const CONTENT_CONTAINER_IDS = [
   "menu-container",
@@ -1341,19 +1345,32 @@ function normalizeProductOptionGroup(rawGroup = {}, index = 0) {
     type,
     required: parseBoolean(rawGroup.required, false),
     max_selections: maxSelections,
+    // Option sets round (supabase-option-sets.sql); defaults before it ran.
+    kind: normalizeOptionKind(rawGroup.kind),
+    sort_order: Math.floor(parseNumber(rawGroup.sort_order, 0)) || 0,
     created_at: rawGroup.created_at || rawGroup.createdAt || null,
   };
 }
+
+function normalizeOptionKind(value) {
+  const raw = toSafeString(value).toLowerCase();
+  return ["flavour", "size", "colour"].includes(raw) ? raw : "custom";
+}
+
 
 function normalizeProductOptionValue(rawValue = {}, index = 0) {
   const groupId = normalizeItemId(rawValue.group_id);
   if (!groupId) return null;
 
+  const swatch = toSafeString(rawValue.swatch).trim();
   return {
     id: normalizeItemId(rawValue.id) || `value-${index}`,
     group_id: groupId,
     name: toSafeString(rawValue.name, "Option"),
     price_adjustment: parseNumber(rawValue.price_adjustment, 0),
+    sort_order: Math.floor(parseNumber(rawValue.sort_order, 0)) || 0,
+    swatch: OPTION_SWATCH_PATTERN.test(swatch) ? swatch : "",
+    is_custom_text: parseBoolean(rawValue.is_custom_text, false),
     created_at: rawValue.created_at || rawValue.createdAt || null,
   };
 }
@@ -1387,8 +1404,11 @@ function buildMenuOptionMap(groups = [], values = []) {
 
     const productKey = normalizeItemId(normalizedGroup.product_id);
     const currentGroups = optionMap.get(productKey) || [];
+    // The owner's order (sort_order); before the option sets SQL every
+    // sort_order is 0 and the old created_at order applies.
     const groupValues = (valuesByGroup.get(normalizedGroup.id) || []).sort(
       (a, b) => {
+        if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
         const aDate = Date.parse(a.created_at || "") || 0;
         const bDate = Date.parse(b.created_at || "") || 0;
         if (aDate !== bDate) return aDate - bDate;
@@ -1405,6 +1425,7 @@ function buildMenuOptionMap(groups = [], values = []) {
 
   optionMap.forEach((groupList, productKey) => {
     const sortedGroups = [...groupList].sort((a, b) => {
+      if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
       const aDate = Date.parse(a.created_at || "") || 0;
       const bDate = Date.parse(b.created_at || "") || 0;
       if (aDate !== bDate) return aDate - bDate;
@@ -1461,9 +1482,54 @@ const MENU_OPTION_GROUP_COLUMNS =
   "id,product_id,name,type,required,max_selections,created_at,updated_at";
 const MENU_OPTION_VALUE_COLUMNS =
   "id,group_id,name,price_adjustment,created_at,updated_at";
+// Option sets round: the new columns, the product's own choices and the
+// linked saved set's choices in one request. A group linked to a set takes
+// the set's choices (their ids are the set values' ids). Refused with a 400
+// until supabase-option-sets.sql has run: then the older requests below.
+let menuOptionSetsUnsupported = false;
+const MENU_OPTION_SET_VALUE_COLUMNS =
+  "id,set_id,name,price_adjustment,sort_order,swatch,is_custom_text,created_at";
+const MENU_OPTION_GROUP_COLUMNS_V2 = `${MENU_OPTION_GROUP_COLUMNS},kind,sort_order,option_set_id`;
+const MENU_OPTION_VALUE_COLUMNS_V2 = `${MENU_OPTION_VALUE_COLUMNS},sort_order,swatch,is_custom_text`;
+
+function flattenMenuOptionRowsV2(rows) {
+  const groups = [];
+  const values = [];
+  toArray(rows).forEach((row) => {
+    if (!row || typeof row !== "object") return;
+    const {
+      product_option_values: ownValues,
+      option_sets: linkedSet,
+      ...group
+    } = row;
+    groups.push(group);
+    const fromSet =
+      group.option_set_id && linkedSet && typeof linkedSet === "object";
+    const source = fromSet ? toArray(linkedSet.option_set_values) : toArray(ownValues);
+    source.forEach((value) => {
+      if (!value || typeof value !== "object") return;
+      const { set_id: _setId, ...rest } = value;
+      values.push({ ...rest, group_id: group.id });
+    });
+  });
+  return { groups, values };
+}
 
 async function fetchMenuOptionRows(forceRefresh) {
   const groupEndpoint = getMenuOptionGroupsEndpoint();
+  if (!menuOptionSetsUnsupported) {
+    try {
+      const rows = await loadFromSupabase(
+        groupEndpoint,
+        `?select=${MENU_OPTION_GROUP_COLUMNS_V2},product_option_values(${MENU_OPTION_VALUE_COLUMNS_V2}),option_sets(id,name,option_set_values(${MENU_OPTION_SET_VALUE_COLUMNS}))&order=sort_order.asc,created_at.asc`,
+        { forceRefresh },
+      );
+      return flattenMenuOptionRowsV2(rows);
+    } catch (error) {
+      if (!/\(400\)/.test(toSafeString(error?.message))) throw error;
+      menuOptionSetsUnsupported = true;
+    }
+  }
   if (!menuOptionEmbedUnsupported) {
     try {
       const rows = toArray(
@@ -7467,11 +7533,16 @@ function normalizeSelectedOptionGroups(rawOptions) {
           const valueId = normalizeItemId(rawValue?.id);
           const valueName = toSafeString(rawValue?.name);
           if (!valueName) return null;
-          return {
+          const normalizedValue = {
             id: valueId,
             name: valueName,
             price_adjustment: parseNumber(rawValue?.price_adjustment, 0),
           };
+          // "Other colour (tell us)": what the customer typed. Only present
+          // when typed, so entries without it keep their exact shape.
+          const text = toSafeString(rawValue?.text).trim().slice(0, OPTION_TEXT_MAX);
+          if (text) normalizedValue.text = text;
+          return normalizedValue;
         })
         .filter(Boolean)
         .sort((a, b) => {
@@ -7481,12 +7552,19 @@ function normalizeSelectedOptionGroups(rawOptions) {
 
       if (values.length === 0) return null;
 
-      return {
+      const normalizedGroup = {
         group_id: groupId,
         group_name: groupName,
         type: groupType,
         values,
       };
+      // The option's place on the product (display order in the cart and
+      // the WhatsApp message). Not part of configuration_key.
+      const position = Number(rawGroup?.position);
+      if (Number.isInteger(position) && position >= 0) {
+        normalizedGroup.position = position;
+      }
+      return normalizedGroup;
     })
     .filter(Boolean)
     .sort((a, b) => {
@@ -7497,6 +7575,17 @@ function normalizeSelectedOptionGroups(rawOptions) {
     });
 
   return normalized;
+}
+
+// Cart and message order: the product's option order when every group
+// knows its place (entries added since the option sets round), else the
+// stored order (by name), as before.
+function sortOptionGroupsForDisplay(groups) {
+  const list = toArray(groups);
+  if (!list.length || !list.every((group) => Number.isInteger(group?.position))) {
+    return list;
+  }
+  return [...list].sort((a, b) => a.position - b.position);
 }
 
 function getSelectedOptionsAdjustment(selectedOptions) {
@@ -7523,11 +7612,16 @@ function buildCartConfigurationKey({
     (group) => ({
       group_id: group.group_id || "",
       group_name: group.group_name,
-      values: group.values.map((value) => ({
-        id: value.id || "",
-        name: value.name,
-        price_adjustment: toMoney(value.price_adjustment, 0).toFixed(2),
-      })),
+      values: group.values.map((value) => {
+        const token = {
+          id: value.id || "",
+          name: value.name,
+          price_adjustment: toMoney(value.price_adjustment, 0).toFixed(2),
+        };
+        // Only when typed: keys of every older entry stay byte-identical.
+        if (value.text) token.text = value.text.toLowerCase();
+        return token;
+      }),
     }),
   );
   const messageToken = toSafeString(customMessage).trim().toLowerCase();
@@ -7683,6 +7777,17 @@ async function validateCartItems() {
       };
     }
 
+    // Current choice prices (option sets round): a set's price change
+    // reaches carts too. A choice that no longer exists keeps its price.
+    let optionMap = null;
+    if (cart.some((item) => toArray(item.selected_options).length)) {
+      try {
+        optionMap = await getMenuOptionMap(false);
+      } catch {
+        optionMap = null;
+      }
+    }
+
     const validationResults = [];
     let hasChanges = false;
     let hasRemovals = false;
@@ -7733,14 +7838,21 @@ async function validateCartItems() {
 
         const currentBasePrice = toMoney(currentItem.price, 0);
         const cartBasePrice = getCartItemBasePrice(cartItem);
-        const optionAdjustment = getCartItemOptionAdjustment(cartItem);
+        const repriced = repriceCartOptions(
+          cartItem,
+          optionMap ? optionMap.get(normalizeItemId(currentItem.id)) : null,
+        );
+        const optionAdjustment = repriced
+          ? repriced.adjustment
+          : getCartItemOptionAdjustment(cartItem);
         const currentUnitPrice = addMoney(currentBasePrice, optionAdjustment);
         const cartUnitPrice = getCartItemUnitPrice(cartItem);
 
         if (
           Number.isFinite(currentBasePrice) &&
           Number.isFinite(cartBasePrice) &&
-          moneyToCents(currentBasePrice) !== moneyToCents(cartBasePrice)
+          (moneyToCents(currentBasePrice) !== moneyToCents(cartBasePrice) ||
+            (repriced && repriced.changed))
         ) {
           validationResults.push({
             index,
@@ -7752,6 +7864,7 @@ async function validateCartItems() {
             oldPrice: cartUnitPrice,
             newPrice: currentUnitPrice,
             newBasePrice: currentBasePrice,
+            newSelectedOptions: repriced && repriced.changed ? repriced.options : null,
           });
           hasChanges = true;
         } else {
@@ -7784,6 +7897,41 @@ async function validateCartItems() {
   }
 }
 
+// The cart line's choices at today's prices. null when it has none.
+function repriceCartOptions(cartItem, productGroups) {
+  const options = normalizeSelectedOptionGroups(cartItem?.selected_options);
+  if (!options.length) return null;
+  const groups = toArray(productGroups);
+  let changed = false;
+  const updated = options.map((group) => {
+    const current = groups.find(
+      (candidate) => normalizeItemId(candidate.id) === group.group_id,
+    );
+    return {
+      ...group,
+      values: group.values.map((value) => {
+        const match = current
+          ? toArray(current.values).find(
+              (candidate) => normalizeItemId(candidate.id) === value.id,
+            )
+          : null;
+        if (!match) return value;
+        const price = toMoney(match.price_adjustment, 0);
+        if (moneyToCents(price) === moneyToCents(value.price_adjustment)) {
+          return value;
+        }
+        changed = true;
+        return { ...value, price_adjustment: price };
+      }),
+    };
+  });
+  return {
+    changed,
+    options: updated,
+    adjustment: toMoney(getSelectedOptionsAdjustment(updated), 0),
+  };
+}
+
 function updateCartWithValidation(validationResults) {
   const cart = readCart();
   let updatedCart = [...cart];
@@ -7796,6 +7944,13 @@ function updateCartWithValidation(validationResults) {
     if (result.status === "price_changed" && result.newPrice !== null) {
       if (Number.isFinite(Number(result.newBasePrice))) {
         item.base_price = toMoney(result.newBasePrice, 0);
+      }
+      // New choice prices; configuration_key stays as stored.
+      if (Array.isArray(result.newSelectedOptions)) {
+        item.selected_options = result.newSelectedOptions;
+        item.option_adjustment = getSelectedOptionsAdjustment(
+          result.newSelectedOptions,
+        );
       }
       item.unit_price = toMoney(result.newPrice, getCartItemUnitPrice(item));
       item.price = item.unit_price;
@@ -7832,13 +7987,15 @@ function formatOptionPriceAdjustment(adjustment) {
 
 function getOrderItemOptionLines(item) {
   const lines = [];
-  const selectedOptions = normalizeSelectedOptionGroups(item?.selected_options);
+  const selectedOptions = sortOptionGroupsForDisplay(
+    normalizeSelectedOptionGroups(item?.selected_options),
+  );
 
   selectedOptions.forEach((group) => {
     const valueLabel = group.values
       .map(
         (value) =>
-          `${value.name}${formatOptionPriceAdjustment(value.price_adjustment)}`,
+          `${value.text ? `${value.text} (${value.name})` : value.name}${formatOptionPriceAdjustment(value.price_adjustment)}`,
       )
       .join(", ");
     lines.push(`${group.group_name}: ${valueLabel}`);
@@ -7861,9 +8018,8 @@ function getOrderItemMessageLines(item) {
   const detailsLine = `  Quantity: ${quantity} | Unit Price: ₦${formatPrice(
     unitPrice,
   )} | Total: ₦${formatPrice(itemTotal)}`;
-  const optionLines = getOrderItemOptionLines(item).map(
-    (line) => `  Preferences: ${line}`,
-  );
+  // One line per option, in the product's order: "  Size: 8 inch (+₦5,000)".
+  const optionLines = getOrderItemOptionLines(item).map((line) => `  ${line}`);
   return [baseLine, ...optionLines, detailsLine];
 }
 
@@ -8170,6 +8326,8 @@ const productConfiguratorState = {
   quantity: 1,
   selectedSingle: new Map(),
   selectedMultiple: new Map(),
+  // groupId -> what the customer typed for an "Other (tell us)" choice
+  customText: new Map(),
 };
 // The configurator renders on two surfaces: the modal (#product-configurator)
 // and the inline panel on product.html. Both share productConfiguratorState.
@@ -8316,32 +8474,111 @@ function ensureProductConfiguratorStyles() {
       color: var(--primary);
       text-transform: uppercase;
     }
-    .pc-option-list {
-      display: grid;
-      gap: 0.45rem;
+    /* Option sets round: chips. Native radios/checkboxes stay in the
+       label (keyboard + screen readers), visually replaced by the chip. */
+    .pc-group {
+      margin: 0;
+      min-width: 0;
     }
-    .pc-option {
+    .pc-group-head {
+      float: left;
+      width: 100%;
+      padding: 0;
+    }
+    .pc-group-head + * {
+      clear: both;
+    }
+    .pc-group-name {
+      color: var(--text);
+    }
+    .pc-optional-hint {
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--text-light);
+    }
+    .pc-chip-list {
       display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .pc-chip {
+      position: relative;
+      display: inline-flex;
       align-items: center;
-      gap: 0.55rem;
-      padding: 0.48rem 0.5rem;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.25);
+      gap: 0.45rem;
+      min-height: 44px;
+      padding: 0.5rem 0.9rem;
+      border: 1.5px solid var(--border-strong, var(--border));
+      border-radius: 999px;
+      background: var(--background);
+      color: var(--text);
+      font-size: 0.92rem;
+      line-height: 1.2;
+      cursor: pointer;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+    .pc-chip-input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
       cursor: pointer;
     }
-    .pc-option input {
-      accent-color: var(--primary);
+    .pc-chip:hover {
+      border-color: var(--primary);
     }
-    .pc-option-label {
-      flex: 1;
-      font-size: 0.92rem;
+    .pc-chip:has(.pc-chip-input:checked) {
+      border-color: var(--primary);
+      background: color-mix(in srgb, var(--primary) 12%, var(--background));
+      font-weight: 700;
     }
-    .pc-option-price {
+    .pc-chip:has(.pc-chip-input:focus-visible) {
+      outline: 3px solid var(--accent-text, var(--primary));
+      outline-offset: 2px;
+    }
+    .pc-chip-dot {
+      width: 1.1rem;
+      height: 1.1rem;
+      flex: none;
+      border-radius: 50%;
+      background: var(--pc-swatch);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 25%, transparent);
+    }
+    .pc-chip-price {
       font-size: 0.82rem;
       font-weight: 700;
       color: var(--text-light);
       white-space: nowrap;
+    }
+    .pc-group.is-missing {
+      border-color: var(--danger, var(--primary));
+    }
+    .pc-other-text {
+      margin-top: 0.7rem;
+      display: grid;
+      gap: 0.35rem;
+    }
+    .pc-other-text[hidden] {
+      display: none;
+    }
+    .pc-other-text label {
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
+    .pc-other-input {
+      width: 100%;
+      min-height: 44px;
+      padding: 0.55rem 0.75rem;
+      border: 1px solid var(--border-strong, var(--border));
+      border-radius: 10px;
+      background: var(--background);
+      color: var(--text);
+      font: inherit;
+    }
+    .pc-other-input[aria-invalid="true"] {
+      border-color: var(--danger, var(--primary));
     }
     .pc-custom-msg {
       margin-top: 1rem;
@@ -8423,8 +8660,9 @@ function ensureProductConfiguratorStyles() {
     }
     .pc-error-note {
       min-height: 1.05rem;
-      font-size: 0.82rem;
-      color: #d9534f;
+      font-size: 0.86rem;
+      font-weight: 600;
+      color: var(--danger, #d9534f);
     }
     body.product-configurator-open {
       overflow: hidden;
@@ -8580,7 +8818,13 @@ function bindConfiguratorSurface(root, options = {}) {
   dom.options.addEventListener(
     "pointerdown",
     (event) => {
-      const target = event.target;
+      // The chip (label) is what gets pressed; look up its radio.
+      const chip =
+        event.target instanceof Element ? event.target.closest(".pc-chip") : null;
+      const target =
+        event.target instanceof HTMLInputElement
+          ? event.target
+          : chip?.querySelector("input");
       if (!(target instanceof HTMLInputElement) || target.type !== "radio") {
         return;
       }
@@ -8618,12 +8862,27 @@ function bindConfiguratorSurface(root, options = {}) {
     requestAnimationFrame(() => {
       target.checked = false;
     });
+    syncConfiguratorOtherField(groupId);
     renderConfiguratorTotals();
+  });
+
+  // "Other (tell us)" answers.
+  dom.options.addEventListener("input", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || !target.dataset.otherFor) return;
+    productConfiguratorState.customText.set(
+      target.dataset.otherFor,
+      target.value.slice(0, OPTION_TEXT_MAX),
+    );
+    target.closest(".pc-group")?.classList.remove("is-missing");
+    target.removeAttribute("aria-invalid");
+    if (target.value.trim()) setConfiguratorError("");
   });
 
   dom.options.addEventListener("change", (event) => {
     const target = event.target;
-    if (!target || !target.name) return;
+    if (!target || !target.name || target.dataset.otherFor) return;
+    target.closest(".pc-group")?.classList.remove("is-missing");
 
     const groupId = normalizeItemId(target.dataset.groupId);
     if (!groupId) return;
@@ -8641,6 +8900,7 @@ function bindConfiguratorSurface(root, options = {}) {
       } else {
         productConfiguratorState.selectedSingle.delete(groupId);
       }
+      syncConfiguratorOtherField(groupId);
       renderConfiguratorTotals();
       return;
     }
@@ -8665,6 +8925,7 @@ function bindConfiguratorSurface(root, options = {}) {
       currentSelection.delete(valueId);
     }
     productConfiguratorState.selectedMultiple.set(groupId, currentSelection);
+    syncConfiguratorOtherField(groupId);
     renderConfiguratorTotals();
   });
 
@@ -8736,32 +8997,52 @@ function resetProductConfiguratorState() {
   productConfiguratorState.quantity = 1;
   productConfiguratorState.selectedSingle = new Map();
   productConfiguratorState.selectedMultiple = new Map();
+  productConfiguratorState.customText = new Map();
 }
 
+// Nothing is picked for the customer (option sets round, owner's choice):
+// a required option starts empty and must be tapped.
 function initializeConfiguratorSelections(groups) {
   productConfiguratorState.selectedSingle = new Map();
   productConfiguratorState.selectedMultiple = new Map();
+  productConfiguratorState.customText = new Map();
 
   toArray(groups).forEach((group) => {
-    if (group.type === "single") {
-      if (group.required && group.values[0]) {
-        productConfiguratorState.selectedSingle.set(
-          group.id,
-          group.values[0].id,
-        );
-      }
-      return;
+    if (group.type !== "single") {
+      productConfiguratorState.selectedMultiple.set(group.id, new Set());
     }
-    productConfiguratorState.selectedMultiple.set(group.id, new Set());
   });
+}
+
+// The typed answer for a group's "Other (tell us)" choice, if picked.
+function getConfiguratorCustomText(groupId) {
+  return toSafeString(productConfiguratorState.customText.get(groupId))
+    .trim()
+    .slice(0, OPTION_TEXT_MAX);
+}
+
+function toConfiguratorCartValue(group, value) {
+  const entry = {
+    id: value.id,
+    name: value.name,
+    price_adjustment: toMoney(value.price_adjustment, 0),
+  };
+  if (value.is_custom_text) {
+    const text = getConfiguratorCustomText(group.id);
+    if (text) entry.text = text;
+  }
+  return entry;
 }
 
 function getConfiguratorSelectedOptions() {
   const selectedGroups = [];
   const missingRequiredGroups = [];
+  // Groups whose "Other (tell us)" choice is picked but left blank.
+  const missingTextGroups = [];
   let adjustmentTotal = 0;
 
-  productConfiguratorState.groups.forEach((group) => {
+  productConfiguratorState.groups.forEach((group, position) => {
+    let selectedValues;
     if (group.type === "single") {
       const selectedValueId = normalizeItemId(
         productConfiguratorState.selectedSingle.get(group.id),
@@ -8769,44 +9050,26 @@ function getConfiguratorSelectedOptions() {
       const selectedValue = group.values.find(
         (value) => normalizeItemId(value.id) === selectedValueId,
       );
-
-      if (!selectedValue) {
-        if (group.required) {
-          missingRequiredGroups.push(group.name);
-        }
-        return;
-      }
-
-      adjustmentTotal = addMoney(
-        adjustmentTotal,
-        toMoney(selectedValue.price_adjustment, 0),
+      selectedValues = selectedValue ? [selectedValue] : [];
+    } else {
+      const selectedSet =
+        productConfiguratorState.selectedMultiple.get(group.id) || new Set();
+      selectedValues = group.values.filter((value) =>
+        selectedSet.has(normalizeItemId(value.id)),
       );
-      selectedGroups.push({
-        group_id: group.id,
-        group_name: group.name,
-        type: group.type,
-        values: [
-          {
-            id: selectedValue.id,
-            name: selectedValue.name,
-            price_adjustment: toMoney(selectedValue.price_adjustment, 0),
-          },
-        ],
-      });
+    }
+
+    if (selectedValues.length === 0) {
+      if (group.required) missingRequiredGroups.push(group);
       return;
     }
 
-    const selectedSet =
-      productConfiguratorState.selectedMultiple.get(group.id) || new Set();
-    const selectedValues = group.values.filter((value) =>
-      selectedSet.has(normalizeItemId(value.id)),
-    );
-
-    if (group.required && selectedValues.length === 0) {
-      missingRequiredGroups.push(group.name);
+    if (
+      selectedValues.some((value) => value.is_custom_text) &&
+      !getConfiguratorCustomText(group.id)
+    ) {
+      missingTextGroups.push(group);
     }
-
-    if (selectedValues.length === 0) return;
 
     const groupAdjustment = selectedValues.reduce(
       (sum, value) => addMoney(sum, toMoney(value.price_adjustment, 0)),
@@ -8817,21 +9080,152 @@ function getConfiguratorSelectedOptions() {
       group_id: group.id,
       group_name: group.name,
       type: group.type,
-      values: selectedValues.map((value) => ({
-        id: value.id,
-        name: value.name,
-        price_adjustment: toMoney(value.price_adjustment, 0),
-      })),
+      position,
+      values: selectedValues.map((value) => toConfiguratorCartValue(group, value)),
     });
   });
 
   return {
     selectedGroups,
     missingRequiredGroups,
+    missingTextGroups,
     adjustmentTotal,
   };
 }
 
+function formatConfiguratorChipPrice(adjustment) {
+  const value = toMoney(adjustment, 0);
+  if (value === 0) return "";
+  return `${value > 0 ? "+" : "-"}₦${formatPrice(Math.abs(value))}`;
+}
+
+// One fieldset per option, with native radios (one choice) or checkboxes
+// (several), drawn as chips. Built with createElement: names come from the
+// database. Arrow keys move between the radios of one option for free.
+function buildConfiguratorGroupElement(group, groupIndex, surfaceId) {
+  const isSingle = group.type === "single";
+  const fieldset = document.createElement("fieldset");
+  fieldset.className = "pc-group";
+  fieldset.dataset.groupId = group.id;
+
+  const legend = document.createElement("legend");
+  legend.className = "pc-group-head";
+  const title = document.createElement("span");
+  title.className = "pc-group-name";
+  title.textContent = group.name;
+  const hint = document.createElement("span");
+  hint.className = group.required ? "pc-required" : "pc-optional-hint";
+  const hintParts = [group.required ? "Required" : "Optional"];
+  if (!isSingle && group.max_selections) {
+    hintParts.push(`up to ${group.max_selections}`);
+  } else if (!isSingle) {
+    hintParts.push("pick any");
+  }
+  hint.textContent = hintParts.join(" · ");
+  legend.append(title, hint);
+  fieldset.appendChild(legend);
+
+  const list = document.createElement("div");
+  list.className = "pc-chip-list";
+  const inputName = `pc-${surfaceId}-group-${groupIndex}`;
+  const selectedSingle = normalizeItemId(
+    productConfiguratorState.selectedSingle.get(group.id),
+  );
+  const selectedMultiple =
+    productConfiguratorState.selectedMultiple.get(group.id) || new Set();
+  let customPicked = false;
+
+  group.values.forEach((value) => {
+    const valueId = normalizeItemId(value.id);
+    const label = document.createElement("label");
+    label.className = "pc-chip";
+    if (value.is_custom_text) label.classList.add("pc-chip--other");
+
+    const input = document.createElement("input");
+    input.type = isSingle ? "radio" : "checkbox";
+    input.className = "pc-chip-input";
+    input.name = inputName;
+    input.value = valueId;
+    input.dataset.groupId = group.id;
+    input.checked = isSingle ? selectedSingle === valueId : selectedMultiple.has(valueId);
+    if (input.checked && value.is_custom_text) customPicked = true;
+    label.appendChild(input);
+
+    if (value.swatch) {
+      const dot = document.createElement("span");
+      dot.className = "pc-chip-dot";
+      dot.setAttribute("aria-hidden", "true");
+      // A colour from the database, checked against #RRGGBB on load.
+      dot.style.setProperty("--pc-swatch", value.swatch);
+      label.appendChild(dot);
+    }
+
+    const name = document.createElement("span");
+    name.className = "pc-chip-name";
+    name.textContent = value.name;
+    label.appendChild(name);
+
+    const priceText = formatConfiguratorChipPrice(value.price_adjustment);
+    if (priceText) {
+      const price = document.createElement("span");
+      price.className = "pc-chip-price";
+      price.textContent = priceText;
+      label.appendChild(price);
+    }
+    list.appendChild(label);
+  });
+  fieldset.appendChild(list);
+
+  // "Other colour (tell us)": a short text field while that chip is picked.
+  if (group.values.some((value) => value.is_custom_text)) {
+    const wrap = document.createElement("div");
+    wrap.className = "pc-other-text";
+    wrap.hidden = !customPicked;
+    const fieldId = `pc-${surfaceId}-other-${groupIndex}`;
+    const textLabel = document.createElement("label");
+    textLabel.htmlFor = fieldId;
+    textLabel.textContent =
+      group.kind === "colour" ? "Which colour?" : `Tell us your ${group.name.toLowerCase()}`;
+    const textInput = document.createElement("input");
+    textInput.type = "text";
+    textInput.id = fieldId;
+    textInput.className = "pc-other-input";
+    textInput.maxLength = OPTION_TEXT_MAX;
+    textInput.autocomplete = "off";
+    textInput.dataset.otherFor = group.id;
+    textInput.value = toSafeString(productConfiguratorState.customText.get(group.id));
+    textInput.placeholder = group.kind === "colour" ? "e.g. sky blue" : "";
+    wrap.append(textLabel, textInput);
+    fieldset.appendChild(wrap);
+  }
+
+  return fieldset;
+}
+
+function syncConfiguratorOtherField(groupId) {
+  const dom = getActiveConfiguratorDom();
+  const group = productConfiguratorState.groups.find((item) => item.id === groupId);
+  if (!dom?.options || !group) return;
+  const fieldset = Array.from(dom.options.querySelectorAll(".pc-group")).find(
+    (node) => node.dataset.groupId === groupId,
+  );
+  const wrap = fieldset?.querySelector(".pc-other-text");
+  if (!wrap) return;
+  const picked = group.values.some((value) => {
+    if (!value.is_custom_text) return false;
+    const id = normalizeItemId(value.id);
+    return group.type === "single"
+      ? normalizeItemId(productConfiguratorState.selectedSingle.get(groupId)) === id
+      : (productConfiguratorState.selectedMultiple.get(groupId) || new Set()).has(id);
+  });
+  const wasHidden = wrap.hidden;
+  wrap.hidden = !picked;
+  if (picked && wasHidden) {
+    wrap.querySelector("input")?.focus({ preventScroll: false });
+  }
+}
+
+let configuratorSurfaceCounter = 0;
 function renderConfiguratorGroupOptions() {
   const dom = getActiveConfiguratorDom();
   const groups = productConfiguratorState.groups;
@@ -8847,69 +9241,25 @@ function renderConfiguratorGroupOptions() {
   }
 
   if (!groups.length) {
-    dom.options.innerHTML = `
-      <div class="pc-group">
-        <div class="pc-group-head"><span>Options</span></div>
-        <p class="pc-description">No configurable options for this item yet.</p>
-      </div>
-    `;
+    const empty = document.createElement("div");
+    empty.className = "pc-group";
+    const note = document.createElement("p");
+    note.className = "pc-description";
+    note.textContent = "No choices to make for this item.";
+    empty.appendChild(note);
+    dom.options.replaceChildren(empty);
     return;
   }
 
-  dom.options.innerHTML = groups
-    .map((group) => {
-      const hintParts = [];
-      if (group.required) hintParts.push("Required");
-      if (group.type === "multiple" && group.max_selections) {
-        hintParts.push(`Max ${group.max_selections}`);
-      }
-
-      const inputs = group.values
-        .map((value) => {
-          const valueId = normalizeItemId(value.id);
-          const inputName = `pc-group-${group.id}`;
-          const checked =
-            group.type === "single"
-              ? normalizeItemId(
-                  productConfiguratorState.selectedSingle.get(group.id),
-                ) === valueId
-              : (
-                  productConfiguratorState.selectedMultiple.get(group.id) ||
-                  new Set()
-                ).has(valueId);
-          const adjustment = toMoney(value.price_adjustment, 0);
-          const adjustmentLabel =
-            adjustment === 0
-              ? "No extra"
-              : `${adjustment > 0 ? "+" : "-"}₦${formatPrice(Math.abs(adjustment))}`;
-
-          return `
-            <label class="pc-option">
-              <input
-                type="${group.type === "single" ? "radio" : "checkbox"}"
-                name="${escapeHtml(inputName)}"
-                value="${escapeHtml(valueId)}"
-                data-group-id="${escapeHtml(group.id)}"
-                ${checked ? "checked" : ""}
-              />
-              <span class="pc-option-label">${escapeHtml(value.name)}</span>
-              <span class="pc-option-price">${adjustmentLabel}</span>
-            </label>
-          `;
-        })
-        .join("");
-
-      return `
-        <section class="pc-group" data-group-id="${escapeHtml(group.id)}">
-          <div class="pc-group-head">
-            <span>${escapeHtml(group.name)}</span>
-            <span class="pc-required">${escapeHtml(hintParts.join(" | "))}</span>
-          </div>
-          <div class="pc-option-list">${inputs}</div>
-        </section>
-      `;
-    })
-    .join("");
+  if (!dom.surfaceId) {
+    configuratorSurfaceCounter += 1;
+    dom.surfaceId = `${dom.mode}${configuratorSurfaceCounter}`;
+  }
+  dom.options.replaceChildren(
+    ...groups.map((group, index) =>
+      buildConfiguratorGroupElement(group, index, dom.surfaceId),
+    ),
+  );
 }
 
 function renderConfiguratorTotals() {
@@ -9094,17 +9444,59 @@ function addEntryToCart(rawEntry) {
   return configuredEntry;
 }
 
+// Says which option still needs a choice, marks it and moves focus there.
+function flagConfiguratorMissing(missingGroups, missingTextGroups) {
+  const dom = getActiveConfiguratorDom();
+  const fieldsets = Array.from(dom.options?.querySelectorAll(".pc-group") || []);
+  const fieldsetFor = (group) =>
+    fieldsets.find((node) => node.dataset.groupId === group.id);
+  fieldsets.forEach((node) => node.classList.remove("is-missing"));
+
+  const names = missingGroups.map((group) => group.name.toLowerCase());
+  let message = "";
+  if (names.length === 1) {
+    message = `Please choose a ${names[0]}.`;
+  } else if (names.length > 1) {
+    message = `Please choose: ${missingGroups.map((group) => group.name).join(", ")}.`;
+  }
+  if (missingTextGroups.length) {
+    const textGroup = missingTextGroups[0];
+    const ask =
+      textGroup.kind === "colour"
+        ? "Tell us which colour you'd like."
+        : `Tell us your ${textGroup.name.toLowerCase()}.`;
+    message = message ? `${message} ${ask}` : ask;
+  }
+  setConfiguratorError(message);
+
+  missingGroups.forEach((group) => fieldsetFor(group)?.classList.add("is-missing"));
+  missingTextGroups.forEach((group) => {
+    const node = fieldsetFor(group);
+    node?.classList.add("is-missing");
+    node?.querySelector(".pc-other-input")?.setAttribute("aria-invalid", "true");
+  });
+
+  const first = missingGroups[0] || missingTextGroups[0];
+  const node = first ? fieldsetFor(first) : null;
+  const focusTarget = missingGroups[0]
+    ? node?.querySelector(".pc-chip-input")
+    : node?.querySelector(".pc-other-input");
+  if (focusTarget) {
+    focusTarget.focus({ preventScroll: true });
+    node.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+}
+
 function submitConfiguredProduct(mode = "cart") {
   const item = productConfiguratorState.activeItem;
   if (!item) return;
   const dom = getActiveConfiguratorDom();
   const isInline = dom.mode === "inline";
 
-  const { missingRequiredGroups } = getConfiguratorSelectedOptions();
-  if (missingRequiredGroups.length > 0) {
-    setConfiguratorError(
-      `Select required option(s): ${missingRequiredGroups.join(", ")}.`,
-    );
+  const { missingRequiredGroups, missingTextGroups } =
+    getConfiguratorSelectedOptions();
+  if (missingRequiredGroups.length > 0 || missingTextGroups.length > 0) {
+    flagConfiguratorMissing(missingRequiredGroups, missingTextGroups);
     return;
   }
 
@@ -9955,6 +10347,15 @@ async function renderCartOnOrderPage(shouldValidate = true) {
     const validatedCart = updateCartWithValidation(validation.results);
     if (JSON.stringify(validatedCart) !== JSON.stringify(cart)) {
       renderCartUI(validatedCart);
+    }
+    // Say so when a price moved (the product's or a choice's).
+    const repriced = toArray(validation.results).filter(
+      (result) => result.status === "price_changed",
+    );
+    if (repriced.length === 1) {
+      showNotification(`${repriced[0].name}: ${repriced[0].message}.`, "info");
+    } else if (repriced.length > 1) {
+      showNotification(`Prices updated for ${repriced.length} items in your cart.`, "info");
     }
   }
 }

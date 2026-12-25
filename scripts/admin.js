@@ -310,14 +310,6 @@ const itemStateCache = ITEM_TYPES.reduce((acc, type) => {
   return acc;
 }, {});
 const loadedAdminTabs = new Set();
-const PRODUCT_OPTION_ENDPOINTS = {
-  groups:
-    window.API_ENDPOINTS?.MENU_OPTION_GROUPS ||
-    "/rest/v1/product_option_groups",
-  values:
-    window.API_ENDPOINTS?.MENU_OPTION_VALUES ||
-    "/rest/v1/product_option_values",
-};
 const STATS_ENDPOINTS = {
   counts: "/rest/v1/rpc/get_site_stats_counts",
   daily: "/rest/v1/rpc/get_site_stats_daily",
@@ -327,13 +319,6 @@ const statsPanelState = {
   lastLoadedDays: 30,
   lastRefreshAt: 0,
   refreshTimer: null,
-};
-const menuOptionManagerState = {
-  menuItemId: "",
-  menuItemTitle: "",
-  groups: [],
-  open: false,
-  loading: false,
 };
 const CONTENT_VERSION_STORAGE_KEY = "toke_bakes_content_version";
 const LAST_CHANGE_TYPE_STORAGE_KEY = "toke_bakes_last_change_type";
@@ -1238,6 +1223,13 @@ async function loadAdminTabData(tabId, force = false) {
 
   if (tabId === "navmenu") {
     if (await loadNavMenuPanel()) loadedAdminTabs.add(tabId);
+    return;
+  }
+
+  // Saved option sets (scripts/admin-options.js). Reloaded on every visit:
+  // the "used by" counts follow product edits.
+  if (tabId === "options") {
+    await window.TBAdminOptions?.loadTab(force);
     return;
   }
 
@@ -4436,45 +4428,6 @@ function toArray(value) {
   return Array.isArray(value) ? value : [];
 }
 
-function normalizeOptionType(value) {
-  const raw = String(value || "single")
-    .trim()
-    .toLowerCase();
-  return raw === "multiple" ? "multiple" : "single";
-}
-
-function normalizeOptionGroupRecord(record = {}) {
-  return {
-    id: String(record.id || "").trim(),
-    product_id: String(record.product_id || "").trim(),
-    name: toSafeString(record.name, "Options"),
-    type: normalizeOptionType(record.type),
-    required: Boolean(record.required),
-    max_selections:
-      record.max_selections === null || record.max_selections === undefined
-        ? null
-        : Math.max(1, parseInt(record.max_selections, 10) || 1),
-    created_at: record.created_at || null,
-    values: [],
-  };
-}
-
-function normalizeOptionValueRecord(record = {}) {
-  return {
-    id: String(record.id || "").trim(),
-    group_id: String(record.group_id || "").trim(),
-    name: toSafeString(record.name, "Option"),
-    price_adjustment: toMoney(record.price_adjustment || 0, 0),
-  };
-}
-
-function formatOptionAdjustmentLabel(value) {
-  const amount = toMoney(value || 0, 0);
-  if (amount === 0) return "No extra charge";
-  const prefix = amount > 0 ? "+" : "-";
-  return `${prefix}₦${formatPrice(Math.abs(amount))}`;
-}
-
 function parseDisplayOrderValue(value, fallback = 0) {
   const parsed = Number.parseInt(value, 10);
   if (Number.isFinite(parsed) && parsed >= 0) return parsed;
@@ -4623,7 +4576,6 @@ function buildMenuAdminCardElement(item = {}) {
     actions.appendChild(button);
   };
   addAction("btn-edit", "fas fa-edit", "Edit", editMenuItem);
-  addAction("btn-options", "fas fa-sliders-h", "Options", openMenuOptionsManager);
   addAction("btn-delete", "fas fa-trash", "Delete", deleteMenuItem);
 
   content.append(heading, desc, actions);
@@ -5113,12 +5065,6 @@ async function deleteItemByType(id, itemType) {
         invalidateEndpointCache(endpoint);
         markPublicContentCacheDirty();
         removeItemFromUi(itemType, id);
-        if (
-          itemType === "menu" &&
-          menuOptionManagerState.menuItemId === String(id)
-        ) {
-          closeMenuOptionsManager();
-        }
 
         const contentVersion = await ensureContentVersionAfterWrite(
           baselineVersion,
@@ -5458,11 +5404,9 @@ function showPopupInternal(options) {
     const messageEl = document.createElement("div");
     messageEl.style.cssText = `
       padding: 2rem;
-    card.dataset.order = String(orderValue);
       color: #333;
       line-height: 1.6;
       text-align: center;
-      <div class="carousel-slide-number" data-order-badge="true">${orderValue + 1}</div>
       font-size: 1rem;
     `;
     const messageText = document.createElement("p");
@@ -6914,7 +6858,6 @@ function logoutAdmin({ revoke = true, broadcast = true } = {}) {
   // Clear forms
   resetMenuForm();
   resetCarouselForm(); // Added
-  closeMenuOptionsManager();
 
   debugLog("Logged out successfully.");
 }
@@ -7396,6 +7339,16 @@ async function saveMenuItem(e) {
     leadTimeDays = rawLead;
   }
 
+  // Options (scripts/admin-options.js): checked before anything is saved.
+  const optionsPlan = window.TBAdminOptions
+    ? window.TBAdminOptions.collect()
+    : { enabled: false };
+  if (optionsPlan.error) {
+    showNotification(optionsPlan.error, "error");
+    optionsPlan.focus?.focus?.();
+    return;
+  }
+
   // The photo is optional (owner, 2026-12-20): the card has a placeholder.
   // A new product saved without one gets a warning, not a block. An edit
   // without a new file leaves the stored image alone (the image field is
@@ -7488,6 +7441,22 @@ async function saveMenuItem(e) {
         await syncProductCategoryLinks(savedId, categoryResult.ids);
         await loadAdminCategories(true).catch(() => {});
       }
+      // After the product row exists (a new product needs its id first).
+      // The product is saved either way; a failure is reported at the end.
+      let optionsChanged = false;
+      let optionsError = null;
+      if (optionsPlan.enabled && savedId) {
+        try {
+          optionsChanged = await window.TBAdminOptions.saveForProduct(
+            savedId,
+            optionsPlan,
+          );
+        } catch (error) {
+          optionsError = error;
+          optionsChanged = true; // part of it may have been written
+          console.error("Product options save failed:", error);
+        }
+      }
       const normalization = await normalizeDisplayOrderConflicts(
         "menu",
         savedId,
@@ -7504,7 +7473,9 @@ async function saveMenuItem(e) {
       }
       await updateItemCounts();
       progress.complete("Product saved");
-      if (!isUpdate && !upload) {
+      if (optionsError) {
+        showNotification(optionsError.message, "error");
+      } else if (!isUpdate && !upload) {
         showNotification(
           "Product saved without a photo. The shop shows a placeholder until you add one.",
           "warning",
@@ -7525,7 +7496,7 @@ async function saveMenuItem(e) {
       // Category links and order fixes after the save move the version on
       // again; report the latest so this tab knows the echo is its own.
       let notifyVersion = result.contentVersion;
-      if (multiCategory || normalization.normalized) {
+      if (multiCategory || normalization.normalized || optionsChanged) {
         try {
           const latest = Number((await fetchServerUpdateSignal()).contentVersion);
           if (Number.isFinite(latest) && latest > Number(notifyVersion || 0)) {
@@ -7605,576 +7576,12 @@ async function editMenuItem(id) {
     isEditing = true;
     currentEditId = id;
     revealAdminForm("menu-form-container", "menu-title");
+    // Options load after the form shows (their own loading note).
+    await window.TBAdminOptions?.loadForProduct(item.id);
   } catch (error) {
     console.error("Error loading product for edit:", error);
     showNotification("Failed to load product for editing", "error");
   }
-}
-
-function getMenuOptionManagerElements() {
-  return {
-    modal: document.getElementById("menu-options-modal"),
-    panel: document.querySelector(".menu-options-panel"),
-    productLabel: document.getElementById("menu-options-product-label"),
-    groupForm: document.getElementById("option-group-form"),
-    groupId: document.getElementById("option-group-id"),
-    groupName: document.getElementById("option-group-name"),
-    groupType: document.getElementById("option-group-type"),
-    groupRequired: document.getElementById("option-group-required"),
-    groupMax: document.getElementById("option-group-max"),
-    valuesEditor: document.getElementById("option-values-editor"),
-    addValueRowBtn: document.getElementById("add-option-value-row"),
-    resetGroupBtn: document.getElementById("reset-option-group"),
-    saveGroupBtn: document.getElementById("save-option-group"),
-    groupsStatus: document.getElementById("option-groups-status"),
-    groupsList: document.getElementById("option-groups-list"),
-  };
-}
-
-function buildOptionValueRow(value = {}) {
-  const valueId = escapeHtml(String(value.id || ""));
-  const valueName = escapeHtml(toSafeString(value.name));
-  const priceAdjustment = toMoney(value.price_adjustment || 0, 0);
-  return `
-    <div class="option-value-row" data-value-id="${valueId}">
-      <input
-        type="text"
-        class="option-value-name"
-        placeholder="e.g., Chocolate"
-        value="${valueName}"
-        required
-        style="font-size:1.1rem;min-width:120px;padding:0.5rem 0.7rem;"
-      />
-      <input
-        type="number"
-        class="option-value-price"
-        step="1"
-        placeholder="0"
-        value="${priceAdjustment}"
-        style="font-size:1.1rem;min-width:90px;padding:0.5rem 0.7rem;"
-      />
-      <button type="button" class="btn btn-danger remove-option-value-row" aria-label="Remove value">
-        <i class="fas fa-trash"></i>
-      </button>
-    </div>
-  `;
-}
-
-function syncOptionGroupTypeUi() {
-  const els = getMenuOptionManagerElements();
-  if (!els.groupType || !els.groupMax) return;
-  const isSingle = els.groupType.value === "single";
-  if (isSingle) {
-    els.groupMax.value = "";
-    els.groupMax.disabled = true;
-    return;
-  }
-  els.groupMax.disabled = false;
-}
-
-function resetOptionGroupForm() {
-  const els = getMenuOptionManagerElements();
-  if (!els.groupForm) return;
-
-  els.groupForm.reset();
-  if (els.groupId) els.groupId.value = "";
-  if (els.groupType) els.groupType.value = "single";
-  if (els.groupRequired) els.groupRequired.value = "false";
-  if (els.groupMax) els.groupMax.value = "";
-  syncOptionGroupTypeUi();
-
-  if (els.valuesEditor) {
-    els.valuesEditor.innerHTML = buildOptionValueRow();
-  }
-}
-
-function setMenuOptionLoading(isLoading, message = "") {
-  menuOptionManagerState.loading = Boolean(isLoading);
-  const els = getMenuOptionManagerElements();
-  if (!els.groupsStatus || !els.saveGroupBtn) return;
-  els.groupsStatus.textContent = message;
-  els.saveGroupBtn.disabled = Boolean(isLoading);
-}
-
-function renderMenuOptionGroupsList() {
-  const els = getMenuOptionManagerElements();
-  if (!els.groupsList) return;
-
-  const groups = menuOptionManagerState.groups;
-  if (!groups.length) {
-    els.groupsList.innerHTML = `
-      <div class="empty-state">
-        <i class="fas fa-sliders-h"></i>
-        <p>No option groups yet. Add one above.</p>
-      </div>
-    `;
-    return;
-  }
-
-  els.groupsList.innerHTML = groups
-    .map((group) => {
-      const pills = [
-        group.type === "single" ? "Single" : "Multiple",
-        group.required ? "Required" : "Optional",
-      ];
-      if (group.type === "multiple" && group.max_selections) {
-        pills.push(`Max ${group.max_selections}`);
-      }
-
-      const valuesHtml = group.values
-        .map(
-          (value) =>
-            `<li>${escapeHtml(value.name)} <strong>${formatOptionAdjustmentLabel(
-              value.price_adjustment,
-            )}</strong></li>`,
-        )
-        .join("");
-
-      return `
-        <article class="option-group-card" data-group-id="${escapeHtml(group.id)}">
-          <h4>${escapeHtml(group.name)}</h4>
-          <div class="option-group-meta">
-            ${pills
-              .map(
-                (pill) =>
-                  `<span class="option-meta-pill">${escapeHtml(pill)}</span>`,
-              )
-              .join("")}
-          </div>
-          <ul class="option-group-values">${valuesHtml}</ul>
-          <div class="option-group-actions">
-            <button type="button" class="btn btn-secondary edit-option-group" data-group-id="${escapeHtml(
-              group.id,
-            )}">
-              <i class="fas fa-edit"></i> Edit
-            </button>
-            <button type="button" class="btn btn-danger delete-option-group" data-group-id="${escapeHtml(
-              group.id,
-            )}">
-              <i class="fas fa-trash"></i> Delete
-            </button>
-          </div>
-        </article>
-      `;
-    })
-    .join("");
-}
-
-async function loadMenuOptionGroups(forceRefresh = false) {
-  if (!menuOptionManagerState.menuItemId) return;
-  const els = getMenuOptionManagerElements();
-  setMenuOptionLoading(true, "Loading option groups...");
-
-  try {
-    const productId = String(menuOptionManagerState.menuItemId).trim();
-    const groups = await secureRequest(
-      `${PRODUCT_OPTION_ENDPOINTS.groups}?select=*&product_id=eq.${encodeURIComponent(
-        productId,
-      )}&order=created_at.asc`,
-      "GET",
-      null,
-      { authRequired: true },
-    );
-
-    const normalizedGroups = Array.isArray(groups)
-      ? groups.map((group) => normalizeOptionGroupRecord(group))
-      : [];
-    const groupIds = normalizedGroups
-      .map((group) => group.id)
-      .filter((id) => id.length > 0);
-
-    let values = [];
-    if (groupIds.length > 0) {
-      values = await secureRequest(
-        `${PRODUCT_OPTION_ENDPOINTS.values}?select=*&group_id=in.(${groupIds
-          .map((id) => encodeURIComponent(id))
-          .join(",")})&order=created_at.asc`,
-        "GET",
-        null,
-        { authRequired: true },
-      );
-    }
-
-    const valuesByGroup = new Map();
-    toArray(values).forEach((record) => {
-      const value = normalizeOptionValueRecord(record);
-      if (!valuesByGroup.has(value.group_id)) {
-        valuesByGroup.set(value.group_id, []);
-      }
-      valuesByGroup.get(value.group_id).push(value);
-    });
-
-    menuOptionManagerState.groups = normalizedGroups.map((group) => ({
-      ...group,
-      values: (valuesByGroup.get(group.id) || []).sort((a, b) =>
-        a.name.localeCompare(b.name),
-      ),
-    }));
-    renderMenuOptionGroupsList();
-
-    if (els.groupsStatus) {
-      els.groupsStatus.textContent = menuOptionManagerState.groups.length
-        ? ""
-        : "No option groups created yet.";
-    }
-  } catch (error) {
-    console.error("Failed to load product options:", error);
-    menuOptionManagerState.groups = [];
-    renderMenuOptionGroupsList();
-    if (els.groupsStatus) {
-      els.groupsStatus.textContent = "Failed to load option groups.";
-    }
-  } finally {
-    setMenuOptionLoading(false);
-  }
-}
-
-function fillOptionGroupForm(group) {
-  const els = getMenuOptionManagerElements();
-  if (!els.groupForm || !group) return;
-
-  els.groupId.value = group.id;
-  els.groupName.value = group.name;
-  els.groupType.value = normalizeOptionType(group.type);
-  els.groupRequired.value = group.required ? "true" : "false";
-  els.groupMax.value =
-    group.max_selections !== null && group.max_selections !== undefined
-      ? String(group.max_selections)
-      : "";
-  syncOptionGroupTypeUi();
-
-  const values = group.values && group.values.length ? group.values : [{}];
-  els.valuesEditor.innerHTML = values
-    .map((value) => buildOptionValueRow(value))
-    .join("");
-  if (els.groupsStatus) {
-    els.groupsStatus.textContent = `Editing "${group.name}"`;
-  }
-}
-
-function collectOptionValueRows() {
-  const els = getMenuOptionManagerElements();
-  const rows = Array.from(
-    els.valuesEditor.querySelectorAll(".option-value-row"),
-  );
-  const values = [];
-
-  rows.forEach((row) => {
-    const nameInput = row.querySelector(".option-value-name");
-    const priceInput = row.querySelector(".option-value-price");
-    const id = String(row.dataset.valueId || "").trim();
-    const name = toSafeString(nameInput?.value);
-    const rawPrice = Number(priceInput?.value || 0);
-
-    if (!name) return;
-
-    if (!Number.isFinite(rawPrice)) {
-      throw new Error("Each option value must have a valid price adjustment.");
-    }
-
-    values.push({
-      id: id || null,
-      name,
-      price_adjustment: toMoney(rawPrice, 0),
-    });
-  });
-
-  if (values.length === 0) {
-    throw new Error("Add at least one option value.");
-  }
-
-  return values;
-}
-
-async function saveOptionGroup(e) {
-  e.preventDefault();
-
-  if (!menuOptionManagerState.menuItemId) {
-    showNotification("Choose a menu item first.", "error");
-    return;
-  }
-
-  const els = getMenuOptionManagerElements();
-  const groupId = String(els.groupId.value || "").trim();
-  const name = toSafeString(els.groupName.value);
-  const type = normalizeOptionType(els.groupType.value);
-  const required = els.groupRequired.value === "true";
-  const maxInput = String(els.groupMax.value || "").trim();
-  const maxSelections =
-    type === "multiple" && maxInput
-      ? Math.max(1, parseInt(maxInput, 10) || 1)
-      : null;
-
-  if (!name) {
-    showNotification("Option group name is required.", "error");
-    return;
-  }
-
-  let values = [];
-  try {
-    values = collectOptionValueRows();
-  } catch (error) {
-    showNotification(error.message || "Invalid option values.", "error");
-    return;
-  }
-
-  const actionResult = await runAdminAction({
-    actionKey: groupId
-      ? `option-group-update-${groupId}`
-      : `option-group-create-${menuOptionManagerState.menuItemId}`,
-    controls: [els.saveGroupBtn],
-    progressTitle: groupId ? "Updating option group" : "Creating option group",
-    progressText: "Saving options...",
-    task: async (progress) => {
-      setMenuOptionLoading(true, "Saving option group...");
-      try {
-        const baselineVersion = (await fetchServerUpdateSignal())
-          .contentVersion;
-        const groupPayload = {
-          product_id: menuOptionManagerState.menuItemId,
-          name,
-          type,
-          required,
-          max_selections: maxSelections,
-        };
-
-        let savedGroupId = groupId;
-        if (savedGroupId) {
-          await secureRequest(
-            `${PRODUCT_OPTION_ENDPOINTS.groups}?id=eq.${encodeURIComponent(
-              savedGroupId,
-            )}`,
-            "PATCH",
-            groupPayload,
-            { authRequired: true },
-          );
-        } else {
-          const created = await secureRequest(
-            PRODUCT_OPTION_ENDPOINTS.groups,
-            "POST",
-            groupPayload,
-            {
-              authRequired: true,
-              headers: {
-                Prefer: "return=representation",
-              },
-            },
-          );
-          savedGroupId = Array.isArray(created) ? created[0]?.id : created?.id;
-          savedGroupId = String(savedGroupId || "").trim();
-          if (!savedGroupId) {
-            throw new Error("Failed to create option group.");
-          }
-        }
-
-        const existingValues = await secureRequest(
-          `${PRODUCT_OPTION_ENDPOINTS.values}?select=id&group_id=eq.${encodeURIComponent(
-            savedGroupId,
-          )}`,
-          "GET",
-          null,
-          { authRequired: true },
-        );
-        const existingIds = new Set(
-          toArray(existingValues).map((record) =>
-            String(record.id || "").trim(),
-          ),
-        );
-        const incomingIds = new Set();
-
-        for (const value of values) {
-          const payload = {
-            group_id: savedGroupId,
-            name: value.name,
-            price_adjustment: toMoney(value.price_adjustment || 0, 0),
-          };
-          if (value.id) {
-            incomingIds.add(String(value.id));
-            await secureRequest(
-              `${PRODUCT_OPTION_ENDPOINTS.values}?id=eq.${encodeURIComponent(
-                value.id,
-              )}`,
-              "PATCH",
-              payload,
-              { authRequired: true },
-            );
-          } else {
-            const createdValue = await secureRequest(
-              PRODUCT_OPTION_ENDPOINTS.values,
-              "POST",
-              payload,
-              {
-                authRequired: true,
-                headers: {
-                  Prefer: "return=representation",
-                },
-              },
-            );
-            const createdId = Array.isArray(createdValue)
-              ? createdValue[0]?.id
-              : createdValue?.id;
-            if (createdId) incomingIds.add(String(createdId));
-          }
-        }
-
-        const deleteIds = Array.from(existingIds).filter(
-          (id) => !incomingIds.has(id),
-        );
-        for (const id of deleteIds) {
-          await secureRequest(
-            `${PRODUCT_OPTION_ENDPOINTS.values}?id=eq.${encodeURIComponent(id)}`,
-            "DELETE",
-            null,
-            { authRequired: true },
-          );
-        }
-
-        invalidateEndpointCache(PRODUCT_OPTION_ENDPOINTS.groups);
-        invalidateEndpointCache(PRODUCT_OPTION_ENDPOINTS.values);
-        markPublicContentCacheDirty();
-        const contentVersion = await ensureContentVersionAfterWrite(
-          baselineVersion,
-          "menu",
-        );
-        dataSync.notifyDataChanged(groupId ? "update" : "create", "menu", {
-          contentVersion,
-        });
-        showNotification("Option group saved successfully!", "success");
-
-        resetOptionGroupForm();
-        await loadMenuOptionGroups(true);
-        progress.complete("Option group saved");
-      } finally {
-        setMenuOptionLoading(false);
-      }
-    },
-  });
-
-  if (!actionResult.ok && !actionResult.skipped) {
-    console.error("Failed to save option group:", actionResult.error);
-    showNotification("Failed to save option group. Data reloaded.", "error");
-    await loadMenuOptionGroups(true);
-  }
-}
-
-async function deleteOptionGroup(groupId) {
-  const id = String(groupId || "").trim();
-  if (!id) return;
-
-  const group = menuOptionManagerState.groups.find((item) => item.id === id);
-  const confirmed = await showPopup({
-    title: "Delete Option Group",
-    message: `Delete "${group?.name || "this group"}" and all its option values?`,
-    type: "warning",
-    showCancel: true,
-    cancelText: "Cancel",
-    confirmText: "Delete",
-  });
-
-  if (!confirmed) return;
-
-  const els = getMenuOptionManagerElements();
-  const actionResult = await runAdminAction({
-    actionKey: `option-group-delete-${id}`,
-    controls: [els.saveGroupBtn],
-    progressTitle: "Deleting option group",
-    progressText: "Removing option group...",
-    task: async (progress) => {
-      setMenuOptionLoading(true, "Deleting option group...");
-      try {
-        const baselineVersion = (await fetchServerUpdateSignal())
-          .contentVersion;
-        await secureRequest(
-          `${PRODUCT_OPTION_ENDPOINTS.groups}?id=eq.${encodeURIComponent(id)}`,
-          "DELETE",
-          null,
-          { authRequired: true },
-        );
-
-        invalidateEndpointCache(PRODUCT_OPTION_ENDPOINTS.groups);
-        invalidateEndpointCache(PRODUCT_OPTION_ENDPOINTS.values);
-        markPublicContentCacheDirty();
-        const contentVersion = await ensureContentVersionAfterWrite(
-          baselineVersion,
-          "menu",
-        );
-        dataSync.notifyDataChanged("delete", "menu", { contentVersion });
-        showNotification("Option group deleted.", "success");
-
-        if (getMenuOptionManagerElements().groupId.value === id) {
-          resetOptionGroupForm();
-        }
-        await loadMenuOptionGroups(true);
-        progress.complete("Option group deleted");
-      } finally {
-        setMenuOptionLoading(false);
-      }
-    },
-  });
-
-  if (!actionResult.ok && !actionResult.skipped) {
-    console.error("Failed to delete option group:", actionResult.error);
-    showNotification("Failed to delete option group.", "error");
-  }
-}
-
-function editOptionGroup(groupId) {
-  const id = String(groupId || "").trim();
-  const group = menuOptionManagerState.groups.find((item) => item.id === id);
-  if (!group) {
-    showNotification("Option group not found.", "error");
-    return;
-  }
-  fillOptionGroupForm(group);
-}
-
-function closeMenuOptionsManager() {
-  const els = getMenuOptionManagerElements();
-  if (!els.modal) return;
-  menuOptionManagerState.open = false;
-  menuOptionManagerState.menuItemId = "";
-  menuOptionManagerState.menuItemTitle = "";
-  menuOptionManagerState.groups = [];
-  els.modal.classList.remove("active");
-  els.modal.setAttribute("aria-hidden", "true");
-  document.body.classList.remove("menu-options-open");
-  resetOptionGroupForm();
-  if (els.groupsStatus) els.groupsStatus.textContent = "";
-  if (els.groupsList) els.groupsList.innerHTML = "";
-}
-
-async function openMenuOptionsManager(menuItemId) {
-  const id = String(menuItemId || "").trim();
-  if (!id) {
-    showNotification("Invalid menu item.", "error");
-    return;
-  }
-
-  const els = getMenuOptionManagerElements();
-  if (!els.modal) return;
-
-  const menuItem =
-    getCachedItemForType("menu", id) || (await getEditableItem("menu", id));
-  if (!menuItem) {
-    showNotification("Menu item not found.", "error");
-    return;
-  }
-
-  menuOptionManagerState.menuItemId = id;
-  menuOptionManagerState.menuItemTitle = toSafeString(
-    menuItem.title,
-    "Menu Item",
-  );
-  menuOptionManagerState.open = true;
-  menuOptionManagerState.groups = [];
-
-  els.modal.classList.add("active");
-  els.modal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("menu-options-open");
-  els.productLabel.textContent = `Editing options for: ${menuOptionManagerState.menuItemTitle}`;
-  resetOptionGroupForm();
-
-  await loadMenuOptionGroups(true);
 }
 
 /* ================== CAROUSEL MANAGEMENT FUNCTIONS ================== */
@@ -9529,6 +8936,7 @@ function resetMenuForm() {
   if (isMenuCategoryMultiMode()) renderMenuCategoryChecks([], "");
   document.getElementById("menu-image-preview").innerHTML = "";
   document.getElementById("menu-form-container").style.display = "none";
+  window.TBAdminOptions?.reset();
   isEditing = false;
   currentEditId = null;
 }
@@ -9819,7 +9227,6 @@ function setupEventListeners() {
       // Reset any open forms
       resetMenuForm();
       resetCarouselForm();
-      closeMenuOptionsManager();
     });
   });
 
@@ -10043,13 +9450,6 @@ function setupEventListeners() {
   // Form submissions - ADDED CAROUSEL
   const menuForm = document.getElementById("menu-form");
   const carouselForm = document.getElementById("carousel-form"); // Added
-  const optionGroupForm = document.getElementById("option-group-form");
-  const optionTypeSelect = document.getElementById("option-group-type");
-  const addOptionValueRowBtn = document.getElementById("add-option-value-row");
-  const resetOptionGroupBtn = document.getElementById("reset-option-group");
-  const optionValuesEditor = document.getElementById("option-values-editor");
-  const optionGroupsList = document.getElementById("option-groups-list");
-  const optionModal = document.getElementById("menu-options-modal");
 
   if (menuForm) {
     menuForm.addEventListener("submit", saveMenuItem);
@@ -10066,60 +9466,6 @@ function setupEventListeners() {
     // Added
     carouselForm.addEventListener("submit", saveCarouselItem);
   }
-  if (optionGroupForm) {
-    optionGroupForm.addEventListener("submit", saveOptionGroup);
-  }
-  if (optionTypeSelect) {
-    optionTypeSelect.addEventListener("change", syncOptionGroupTypeUi);
-  }
-  if (addOptionValueRowBtn && optionValuesEditor) {
-    addOptionValueRowBtn.addEventListener("click", () => {
-      optionValuesEditor.insertAdjacentHTML("beforeend", buildOptionValueRow());
-    });
-  }
-  if (resetOptionGroupBtn) {
-    resetOptionGroupBtn.addEventListener("click", resetOptionGroupForm);
-  }
-  if (optionValuesEditor) {
-    optionValuesEditor.addEventListener("click", (event) => {
-      const removeBtn = event.target.closest(".remove-option-value-row");
-      if (!removeBtn) return;
-      const row = removeBtn.closest(".option-value-row");
-      if (row && row.parentElement.children.length > 1) {
-        row.remove();
-      } else if (row) {
-        const nameInput = row.querySelector(".option-value-name");
-        const priceInput = row.querySelector(".option-value-price");
-        if (nameInput) nameInput.value = "";
-        if (priceInput) priceInput.value = "0";
-        row.dataset.valueId = "";
-      }
-    });
-  }
-  if (optionGroupsList) {
-    optionGroupsList.addEventListener("click", (event) => {
-      const editBtn = event.target.closest(".edit-option-group");
-      const deleteBtn = event.target.closest(".delete-option-group");
-      if (editBtn) {
-        editOptionGroup(editBtn.dataset.groupId);
-      }
-      if (deleteBtn) {
-        deleteOptionGroup(deleteBtn.dataset.groupId);
-      }
-    });
-  }
-  if (optionModal) {
-    optionModal.addEventListener("click", (event) => {
-      if (event.target.closest("[data-options-close='true']")) {
-        closeMenuOptionsManager();
-      }
-    });
-  }
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && menuOptionManagerState.open) {
-      closeMenuOptionsManager();
-    }
-  });
 
   // Change password form
   const passwordForm = document.getElementById("change-password-form");
@@ -10180,6 +9526,7 @@ function setupEventListeners() {
       Promise.resolve(
         prefillNextDisplayOrder("menu", "menu-display-order"),
       ).catch(() => {});
+      Promise.resolve(window.TBAdminOptions?.startNew()).catch(() => {});
     });
   }
 
@@ -10342,9 +9689,6 @@ function setupEventListeners() {
     });
   }
 
-  if (optionGroupForm) {
-    resetOptionGroupForm();
-  }
 }
 
 function setupPasswordVisibilityToggle(inputId, toggleId) {
@@ -10399,9 +9743,6 @@ window.AdminSession = {
 
 window.editMenuItem = editMenuItem;
 window.deleteMenuItem = deleteMenuItem;
-window.openMenuOptionsManager = openMenuOptionsManager;
-window.editOptionGroup = editOptionGroup;
-window.deleteOptionGroup = deleteOptionGroup;
 window.editCarouselItem = editCarouselItem; // Added
 window.deleteCarouselItem = deleteCarouselItem; // Added
 

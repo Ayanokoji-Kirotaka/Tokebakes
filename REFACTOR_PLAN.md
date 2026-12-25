@@ -66,7 +66,8 @@ than pages.
 | P-4 | Aesthetic polish after CAT-1: no "All products" / missing header links on first load (cached links + heading drawn at parse time, held space and fade-in on a first visit), steadier product page skeleton, new empty-cart illustration, admin Categories row buttons tidied | Built, **committed locally (b23d988, 379377b, admin tidy after them), not pushed**. No SQL. See "P-4" below |
 | R-1 | Announcement bar fix, admin "Home page" tab, warmer cart page, PWA/service worker retired, one scroll handler, global refresh fixes, PageSpeed follow-ups (fonts link, hero preload, card thumbnails, accessibility) | Built, **committed locally (544b912..HEAD), not pushed**. Owner runs two additive SQL files. See "R-1" below |
 | SEC-1 | Security round: headers + enforced CSP (`script-src 'self'`, every inline script moved to scripts/), escapeHtml quotes, cart row and admin cards without innerHTML/inline handlers, hero CTA link check, SRI on Font Awesome, hardening + read-only audit SQL | Built, **committed locally (abcdd8a), awaiting owner review/push**. Owner runs `supabase/security-audit-readonly.sql` (read-only) and `supabase/supabase-security-hardening.sql` (any time) plus the Auth dashboard checklist. See "SEC-1" below |
-| SEC-2 | Admin auto sign-out: 15 minutes without activity in any tab (and 12 hours at most), warning a minute before, never mid-save, every tab follows, local-scope token revoke | Built, **committed locally, awaiting owner review/push**. No SQL. See "SEC-2" below |
+| SEC-2 | Admin auto sign-out: 15 minutes without activity in any tab (and 12 hours at most), warning a minute before, never mid-save, every tab follows, local-scope token revoke | Built, **committed locally (1474645), awaiting owner review/push**. No SQL. See "SEC-2" below |
+| OPT-1 | Product options: Flavour / Size / Colour / other on the product form, saved option sets in a new Options tab, tap-to-select chips (no preselection), "Other colour (tell us)", one line per option in cart and WhatsApp, option prices re-checked in the cart | Built, **committed locally, awaiting owner review/push**. **Run `supabase/supabase-option-sets.sql` before pushing** (the storefront falls back, but the admin can't edit options until it has run). See "OPT-1" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
 | 8b-2a | Retire specials in the admin (Specials tab/form/stats/backup/reset, `cta_label`) + read-only preflight SQL | **Done**, commit 1754be2, verified live (export 2.3.0, no specials key). Preflight run. See 8b-2a below |
@@ -165,6 +166,44 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### OPT-1 Product options rework (2026-12-25)
+One commit, not pushed. SQL: `supabase/supabase-option-sets.sql` (additive,
+re-runnable): `option_sets`, `option_set_values`, and `kind` /
+`sort_order` / `option_set_id` on `product_option_groups`, `sort_order` /
+`swatch` / `is_custom_text` on `product_option_values`; public read,
+`is_admin()` writes, update-signal triggers, backfill of order and kind.
+- **Admin, product form**: an "Options" section (scripts/admin-options.js):
+  Flavour, Size, Colour toggles and "Add another option". Each option uses
+  its own list or a saved set; list editor with extra price, up/down,
+  remove; "Customers must choose" on by default; Colour adds an optional
+  dot per choice and "Other colour (tell us)"; other options can allow
+  several picks (with "up to"). Saved after the product (new products get
+  their id first), only what changed is written. The old Options modal and
+  card button are gone.
+- **Admin, Options tab**: saved sets with "Used by N products"; editing a
+  set changes every product using it; deleting a used set is refused with
+  the product names (the database also refuses: ON DELETE RESTRICT).
+- **Storefront**: one fieldset per option, native radios/checkboxes drawn
+  as chips (keyboard and screen readers work), nothing preselected,
+  colour dots, "Other colour" text field (60 characters, required when
+  picked), live total, missing options named and focused. Built with
+  createElement. Before the SQL has run, the older requests are used.
+- **Cart**: entry shape kept; values may gain `text`, groups gain
+  `position`. `configuration_key` adds `text` only when present, so old
+  keys are byte-identical and old lines still merge. Cart and WhatsApp list
+  one line per option in the product's order ("  Size: 8 inch (+₦5,000)").
+  Cart validation re-prices choices and says "Price updated".
+- **Fixed on the way**: two stray lines in admin.js's popup styles (from
+  commit d9f36ff) threw `orderValue is not defined`, so every `showPopup`
+  dialog in the admin silently answered "cancel".
+- **Verified** against the mock (`options-check.mjs`): 51 checks with the
+  SQL "run" (sets, product options, reorder, no writes when unchanged,
+  legacy groups, validation, used-by and delete refusal, storefront at 360
+  and 1366, keyboard, required, other text, totals, separate/merged lines,
+  old cart entry, WhatsApp text, re-pricing) and 7 with it "not run"
+  (storefront still works, admin says to run the SQL, product saves). CSP
+  check on every page and admin tab: no problems.
 
 ### SEC-2 Admin auto sign-out (2026-12-25)
 One commit, not pushed, no SQL. New file `scripts/admin-idle-logout.js`
