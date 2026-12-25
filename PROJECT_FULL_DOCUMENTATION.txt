@@ -335,7 +335,7 @@ count only).
   render signatures, skip-if-already-rendered checks).
 - Realtime through a hand-written Phoenix-protocol websocket (no
   supabase-js), with polling as the fallback. Needs site_metadata in the
-  supabase_realtime publication (supabase/supabase-realtime-content-version.sql).
+  supabase_realtime publication (supabase/applied/supabase-realtime-content-version.sql).
 - Separate HTML pages that are progressively enhanced into a SPA by
   spa-manager.js. Every page must still work as a standalone full page load.
 

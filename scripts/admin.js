@@ -4107,7 +4107,7 @@ async function loadStatsPanel(force = false) {
       renderStoreStats({});
       setStatsStatus(
         Number(error?.status) === 404
-          ? "These stats need a one-time database update: run supabase/supabase-stats-v2.sql in Supabase."
+          ? "These stats need a one-time database update: run supabase/applied/supabase-stats-v2.sql in Supabase."
           : "Couldn't load the stats. Check the connection and press Refresh Stats.",
         true,
       );
