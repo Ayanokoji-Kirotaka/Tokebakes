@@ -294,9 +294,9 @@ const STORAGE_LIMITS_KB = {
   carousel: 5000,
 };
 
-// Supabase free plan: 1 GB. The real limit comes from get_storage_usage()
+// Storage plan limit: 500 MB (this project's Supabase free tier). The real limit comes from get_storage_usage()
 // (site_metadata storage_plan_limit_mb, editable in the Stats tab).
-const STORAGE_DEFAULT_LIMIT_MB = 1024;
+const STORAGE_DEFAULT_LIMIT_MB = 500;
 const BYTES_PER_MB = 1024 * 1024;
 let storagePlanLimitMb = STORAGE_DEFAULT_LIMIT_MB;
 let lastStorageUsage = null;

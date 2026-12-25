@@ -9,10 +9,10 @@
 --
 -- Why: the admin meter listed only the top level of each bucket, so the
 -- small product copies in menu-items/thumbs/ were never counted, and it
--- assumed a 500 MB plan (the free plan is 1 GB).
+-- so the real total was understated. Plan limit: 500 MB (this project's free tier).
 --
 -- What it does:
---  1. site_metadata row 'storage_plan_limit_mb' = 1024 (1 GB), only if it
+--  1. site_metadata row 'storage_plan_limit_mb' = 500 (500 MB), only if it
 --     isn't there yet. The admin can change it in the Stats tab.
 --  2. get_storage_usage(): per bucket (every bucket in the project), the
 --     number of files and their total size from storage.objects, plus the
@@ -29,7 +29,7 @@ BEGIN;
 
 -- 1. Plan limit ---------------------------------------------------------
 INSERT INTO public.site_metadata (key, value, version, last_change_type, updated_at)
-VALUES ('storage_plan_limit_mb', '1024', 0, 'all', now())
+VALUES ('storage_plan_limit_mb', '500', 0, 'all', now())
 ON CONFLICT (key) DO NOTHING;
 
 -- 2. Usage --------------------------------------------------------------
@@ -55,7 +55,7 @@ BEGIN
   WHERE sm.key = 'storage_plan_limit_mb';
 
   SELECT jsonb_build_object(
-    'plan_limit_mb', coalesce(v_limit_mb, 1024),
+    'plan_limit_mb', coalesce(v_limit_mb, 500),
     'total_bytes', coalesce(sum(b.bytes), 0),
     'total_objects', coalesce(sum(b.objects), 0),
     'buckets', coalesce(jsonb_agg(jsonb_build_object(

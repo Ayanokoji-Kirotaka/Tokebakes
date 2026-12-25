@@ -839,7 +839,7 @@ can keep old copies (stale-while-revalidate).
            order, image (+ metadata).
   Storage usage meter: rpc get_storage_usage (supabase-storage-usage.sql,
            exact bytes per bucket from storage.objects + plan limit, default
-           1 GB). Without it: a recursive walk of the Storage list API.
+           500 MB). Without it: a recursive walk of the Storage list API.
   6720-6904 Export / Import (see 9.3 for limitations).
   6987-7210 handleAdminLogin, initAdminPanel (restores the session ->
            is_admin -> shows the dashboard).
