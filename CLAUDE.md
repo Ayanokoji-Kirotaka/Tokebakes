@@ -14,6 +14,8 @@ Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
   configuration_key, or the content_version sync (site_metadata,
   get_update_signal, bump_update_signal).
 - Loosen an RLS policy or is_admin(). Never put a service_role key in frontend code.
+- Decide rights with current_user inside a SECURITY DEFINER function: there it is
+  always the owner (postgres). Use auth.uid() / auth.role() / app_admins.
 - innerHTML with database values. Use createElement + textContent, or escapeHtml.
 - Hardcode colours. Use CSS custom properties; 6 themes work by redefining them.
 - Add an inline `<script>` (JSON-LD excepted) or an inline `on*=` handler, in HTML

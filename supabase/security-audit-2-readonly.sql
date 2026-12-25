@@ -44,10 +44,12 @@ ORDER BY 1;
 
 -- C. Triggers that call touch_update_signal (the path that bumps the
 --    signal on every content write).
-SELECT t.tgrelid::regclass AS table_name, t.tgname, t.tgfoid::regproc AS function
+SELECT c.relname AS table_name, t.tgname, t.tgfoid::regproc AS function
 FROM pg_trigger t
+JOIN pg_class c ON c.oid = t.tgrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE NOT t.tgisinternal
-  AND t.tgrelid::regclass::text LIKE 'public.%'
+  AND n.nspname = 'public'
 ORDER BY 1, 2;
 
 -- D. Table privileges anon / authenticated hold beyond the four RLS ones.

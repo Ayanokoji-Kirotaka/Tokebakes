@@ -1,6 +1,9 @@
 -- =====================================================================
 -- Toke Bakes: security hardening 2 (tightening only, re-runnable)
 -- =====================================================================
+-- RUN supabase-fix-is-admin.sql FIRST: until it has run, is_admin() is
+-- true for everyone and the guards below protect nothing.
+--
 -- Follow-up to supabase-security-hardening.sql. One transaction: if any
 -- step fails, nothing is changed. It never loosens a policy or a grant,
 -- never touches is_admin(), and keeps every function's name, arguments,

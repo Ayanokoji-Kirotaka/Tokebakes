@@ -67,6 +67,7 @@ than pages.
 | R-1 | Announcement bar fix, admin "Home page" tab, warmer cart page, PWA/service worker retired, one scroll handler, global refresh fixes, PageSpeed follow-ups (fonts link, hero preload, card thumbnails, accessibility) | Built, **committed locally (544b912..HEAD), not pushed**. Owner runs two additive SQL files. See "R-1" below |
 | SEC-1 | Security round: headers + enforced CSP (`script-src 'self'`, every inline script moved to scripts/), escapeHtml quotes, cart row and admin cards without innerHTML/inline handlers, hero CTA link check, SRI on Font Awesome, hardening + read-only audit SQL | Built, **committed locally (abcdd8a), awaiting owner review/push**. Owner runs `supabase/security-audit-readonly.sql` (read-only) and `supabase/supabase-security-hardening.sql` (any time) plus the Auth dashboard checklist. See "SEC-1" below |
 | SEC-2 | Admin auto sign-out: 15 minutes without activity in any tab (and 12 hours at most), warning a minute before, never mid-save, every tab follows, local-scope token revoke | Built, **committed locally (1474645), awaiting owner review/push**. No SQL. See "SEC-2" below |
+| SEC-4 | **URGENT** is_admin() fix: it returned true for anonymous visitors (confirmed on production) | SQL written and tested, **committed locally, not pushed**. Owner runs `supabase/supabase-fix-is-admin.sql` **now**, before hardening-2. See "SEC-4" below |
 | SEC-3 | Hardening 2: stats functions and purge admin-only, bump functions guarded inside (trigger path kept), TRUNCATE/TRIGGER/REFERENCES revoked on public tables | SQL written and tested locally, **committed locally, not pushed**. Owner runs `supabase/supabase-security-hardening-2.sql` (any time). See "SEC-3" below |
 | OPT-1 | Product options: Flavour / Size / Colour / other on the product form, saved option sets in a new Options tab, tap-to-select chips (no preselection), "Other colour (tell us)", one line per option in cart and WhatsApp, option prices re-checked in the cart | Built, **committed locally, awaiting owner review/push**. **Run `supabase/supabase-option-sets.sql` before pushing** (the storefront falls back, but the admin can't edit options until it has run). See "OPT-1" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
@@ -167,6 +168,33 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### SEC-4 is_admin() returned true for everyone (2026-12-25)
+Found in the owner's audit output, confirmed with one read-only call:
+`POST /rest/v1/rpc/is_admin` with only the public anon key → `true`.
+Cause: `is_admin()` is SECURITY DEFINER owned by postgres and began with
+`current_user IN ('postgres', 'supabase_admin')`; inside a SECURITY DEFINER
+function current_user is always the owner, so that was true for every
+caller. Every `is_admin()` RLS policy (product, carousel, theme, settings,
+categories, options, contact_messages, storage writes) and every
+`is_admin()` / `can_access_admin_stats()` check was open to anyone with
+the anon key.
+- `supabase/supabase-fix-is-admin.sql`: same signature, owner, grants,
+  STABLE, SECURITY DEFINER, search_path. True for an `app_admins` user,
+  for `service_role`, or for a direct postgres/supabase_admin session
+  with no JWT (SQL editor, cron). Refuses to run if no `app_admins` row
+  matches a real user (lock-out guard) or if the live body differs from
+  the audited one. Tightening only.
+- PGlite with the live bodies verbatim (scratchpad
+  `pg/test-fix-is-admin.mjs`): before, anon is admin and can update a
+  product; after, anon / signed-in non-admin false, admin, service_role
+  and SQL editor true, anon update touches 0 rows, admin update works;
+  hardening-2 then guards the live bodies and the trigger still bumps.
+- Audit query C fixed (it filtered on `regclass::text LIKE 'public.%'`,
+  which never matches when public is on the search_path).
+- CLAUDE.md: new Never line about current_user in SECURITY DEFINER.
+- Owner follow-up: check `app_admins` and `auth.users` for accounts they
+  don't know, and recent changes to content tables and storage.
 
 ### SEC-3 Security hardening 2 (2026-12-25)
 SQL only; no front-end change. Files: `supabase/security-audit-2-readonly.sql`
