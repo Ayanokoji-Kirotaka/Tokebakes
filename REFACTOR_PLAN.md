@@ -67,6 +67,7 @@ than pages.
 | R-1 | Announcement bar fix, admin "Home page" tab, warmer cart page, PWA/service worker retired, one scroll handler, global refresh fixes, PageSpeed follow-ups (fonts link, hero preload, card thumbnails, accessibility) | Built, **committed locally (544b912..HEAD), not pushed**. Owner runs two additive SQL files. See "R-1" below |
 | SEC-1 | Security round: headers + enforced CSP (`script-src 'self'`, every inline script moved to scripts/), escapeHtml quotes, cart row and admin cards without innerHTML/inline handlers, hero CTA link check, SRI on Font Awesome, hardening + read-only audit SQL | Built, **committed locally (abcdd8a), awaiting owner review/push**. Owner runs `supabase/security-audit-readonly.sql` (read-only) and `supabase/supabase-security-hardening.sql` (any time) plus the Auth dashboard checklist. See "SEC-1" below |
 | SEC-2 | Admin auto sign-out: 15 minutes without activity in any tab (and 12 hours at most), warning a minute before, never mid-save, every tab follows, local-scope token revoke | Built, **committed locally (1474645), awaiting owner review/push**. No SQL. See "SEC-2" below |
+| SEC-3 | Hardening 2: stats functions and purge admin-only, bump functions guarded inside (trigger path kept), TRUNCATE/TRIGGER/REFERENCES revoked on public tables | SQL written and tested locally, **committed locally, not pushed**. Owner runs `supabase/supabase-security-hardening-2.sql` (any time). See "SEC-3" below |
 | OPT-1 | Product options: Flavour / Size / Colour / other on the product form, saved option sets in a new Options tab, tap-to-select chips (no preselection), "Other colour (tell us)", one line per option in cart and WhatsApp, option prices re-checked in the cart | Built, **committed locally, awaiting owner review/push**. **Run `supabase/supabase-option-sets.sql` before pushing** (the storefront falls back, but the admin can't edit options until it has run). See "OPT-1" below |
 | 8a | Discounts (`original_price`) and lead time (`lead_time_days`) on menu items | Commit a6c8618 (SW v44), SQL run. Follow-up fixes built, awaiting owner test/commit (SW v45). See 8a below |
 | 8b-1 | Retire specials on the storefront: migration SQL, Deals chip, old-link redirects, special card type and `cta_label` gone (admin untouched) | **Done**, commit 7272ba1 (SW v46), SQL run, verified live. See 8b-1 below |
@@ -166,6 +167,36 @@ Owner answers:
   `original_price`. Never wire auto-expiry of discounts (or of the deals
   row) from this timestamp. This goes in the SQL column comment and the
   admin field hint too.
+
+### SEC-3 Security hardening 2 (2026-12-25)
+SQL only; no front-end change. Files: `supabase/security-audit-2-readonly.sql`
+(SELECTs: function definitions, grants, triggers, table privileges) and
+`supabase/supabase-security-hardening-2.sql` (one transaction, re-runnable).
+- Written without the live function bodies (Supabase MCP not connected,
+  audit output not received). It reads each live definition and adds a
+  guard after the main BEGIN (plpgsql), or turns a one-statement SQL
+  function into plpgsql with the guard. Any other shape → "Nothing was
+  changed: ..." and a full rollback. Marker `/* tb-admin-guard */` makes
+  re-runs skip guarded functions.
+- `get_site_stats`, `get_site_stats_counts`, `get_site_stats_daily`,
+  `purge_site_events`: non-admin → 'forbidden' (42501).
+  `can_access_admin_stats`: non-admin → false. EXECUTE: not PUBLIC/anon;
+  authenticated + service_role.
+- `bump_update_signal`, `bump_content_version`: allowed inside a trigger
+  (`pg_trigger_depth() > 0`), for `is_admin()`, or for callers that are
+  not anon/authenticated (SQL editor, cron, service_role). The trigger
+  path deliberately doesn't rely on `is_admin()`: it reads the JWT, and
+  SECURITY DEFINER doesn't change the JWT, so it isn't true for, e.g., a
+  write made in the SQL editor.
+- TRUNCATE / TRIGGER / REFERENCES revoked from anon and authenticated on
+  every public table, and from postgres's default privileges for new
+  tables. SELECT/INSERT/UPDATE/DELETE grants untouched.
+- PGlite (scratchpad `pg/test-hardening-2.mjs`), run with a permissive
+  and a strict `is_admin()`: all pass (admin Stats calls work; anon gets
+  permission denied; signed-in non-admin gets forbidden; admin write,
+  SQL-editor write and non-admin-JWT trigger all still bump; re-run
+  safe; other SQL shapes work; a multi-statement body rolls everything
+  back; CHECK block and audit file run).
 
 ### OPT-1 Product options rework (2026-12-25)
 One commit, not pushed. SQL: `supabase/supabase-option-sets.sql` (additive,
