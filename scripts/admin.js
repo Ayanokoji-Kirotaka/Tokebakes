@@ -7320,8 +7320,15 @@ function logoutAdmin({ revoke = true, broadcast = true } = {}) {
   const loginScreen = document.getElementById("login-screen");
   const adminDashboard = document.getElementById("admin-dashboard");
 
-  if (loginScreen) loginScreen.style.display = "block";
+  // "" lets the CSS display:flex centre the login card ("block" didn't).
+  if (loginScreen) loginScreen.style.display = "";
   if (adminDashboard) adminDashboard.style.display = "none";
+  // The dashboard may have been scrolled far down: show the card's top.
+  try {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  } catch {
+    window.scrollTo(0, 0);
+  }
 
   // Clear forms
   resetMenuForm();
