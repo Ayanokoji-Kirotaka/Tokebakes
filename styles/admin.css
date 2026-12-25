@@ -3670,3 +3670,10 @@ html[data-overlay-ready="0"] .confirmation-dialog {
   padding: 0.35rem 0.85rem;
   font-size: 0.85rem;
 }
+
+.admin-lockup { margin: 0; line-height: 0; }
+.admin-lockup img { display: block; width: auto; height: 72px; }
+@media (max-width: 768px) {
+  .admin-header .header-inner { flex-wrap: wrap; }
+  .admin-lockup img { height: 52px; }
+}
