@@ -7,8 +7,11 @@
         fetch writers in admin.js call assertWriteAllowed).
      2. Here, window.fetch is wrapped for the lesson and refuses any request
         the same allow-list does not pass (catches write paths added later).
-     3. Here, form submits and save buttons are caught first and celebrated
-        ("Practice: nothing was saved"), so she never sees an error.
+     3. Save buttons run the form's real checks (a missing price or
+        category shows the usual message). Only a valid form reaches the
+        write layer, which refuses it; the tour then celebrates
+        ("Practice: nothing was saved") and admin.js runAdminAction shows
+        no error.
    Ending a lesson (finish, skip, Esc, Exit practice, sign-out, an error)
    always runs teardown(): practice data is cleared and the forms restored
    FIRST, then practice mode is turned off in a finally block. If clearing
@@ -41,7 +44,6 @@
     session: null, // the running lesson
     layer: null, // overlay + card on screen (lesson, notice or offer)
     menu: null, // the Help & tour popover
-    failNext: "", // test hook: "step" | "listener"
   };
 
   // ---------- small helpers ----------
@@ -114,13 +116,9 @@
   }
 
   // ---------- errors: everything the tour schedules goes through guard ----------
-  function guard(fn, kind = "listener") {
+  function guard(fn) {
     return function guarded(...args) {
       try {
-        if (kind === "listener" && S.failNext === "listener" && S.session) {
-          S.failNext = "";
-          throw new Error("admin-tour test: listener failure");
-        }
         return fn.apply(this, args);
       } catch (error) {
         abort(error);
@@ -142,7 +140,7 @@
     session.cleanups.push(() => target.removeEventListener(type, wrapped, options));
   }
   function sessionLater(session, fn, ms) {
-    const id = global.setTimeout(guard(fn, "timer"), ms);
+    const id = global.setTimeout(guard(fn), ms);
     session.timers.add(id);
     return id;
   }
@@ -327,6 +325,16 @@
     const amount = $("#menu-price");
     if (title && !text(title.value).trim()) typeInto(title, step.sample || "Practice cake");
     if (amount && !(Number(amount.value) > 0)) typeInto(amount, price.sample || "5000");
+    const multi = $("#menu-categories-multi");
+    if (isShown(multi)) {
+      if (!multi.querySelector("input[type='checkbox']:checked")) {
+        multi.querySelector("input[type='checkbox']")?.click();
+      }
+    } else {
+      const select = $("#menu-category");
+      const option = Array.from(select?.options || []).find((o) => o.value && o.value !== "__new__");
+      if (select && (!select.value || select.value === "__new__") && option) chooseValue(select, option.value);
+    }
   }
   function submitForm(form) {
     if (!form) return;
@@ -432,7 +440,9 @@
         key: "photo",
         kind: "do",
         prepare: ensureMenuFormOpen,
-        target: () => $("#menu-image")?.closest(".form-group"),
+        // On phones just the file button: the group's empty preview box
+        // makes it too tall to share the screen with the card.
+        target: () => (isSmall() ? $("#menu-image") : $("#menu-image")?.closest(".form-group")),
         done: () => ($("#menu-image")?.files?.length || 0) > 0,
         showMe: () => useSamplePhoto($("#menu-image")),
       },
@@ -447,7 +457,7 @@
         kind: "do",
         prepare: ensureMenuFormOpen,
         target: () => $('#menu-form button[type="submit"]'),
-        done: (session) => session.practiced.has("menu-form"),
+        done: (session) => Boolean(session.flags.practiceSaved),
         showMe: () => {
           fillRequiredProductFields();
           submitForm($("#menu-form"));
@@ -486,7 +496,7 @@
         kind: "do",
         prepare: () => openTab("categories"),
         target: () => $("#category-create-save"),
-        done: (session) => session.practiced.has("category-create-form"),
+        done: (session) => Boolean(session.flags.practiceSaved),
         showMe: () => {
           const name = $("#category-create-name");
           if (name && !text(name.value).trim()) typeInto(name, copyFor("categories", "name").sample);
@@ -514,7 +524,7 @@
           const button = $("#nav-menu-save");
           return button && !button.disabled ? button : null;
         },
-        done: (session) => session.practiced.has("nav-menu-save"),
+        done: (session) => Boolean(session.flags.practiceSaved),
         showMe: (session, target) => target.click(),
       },
     ],
@@ -566,7 +576,7 @@
         kind: "do",
         prepare: ensureMenuFormOpen,
         target: () => $('#menu-form button[type="submit"]'),
-        done: (session) => session.practiced.has("menu-form"),
+        done: (session) => Boolean(session.flags.practiceSaved),
         showMe: () => {
           fillRequiredProductFields();
           submitForm($("#menu-form"));
@@ -623,7 +633,7 @@
         kind: "do",
         prepare: () => openTab("content"),
         target: () => $("#site-settings-save"),
-        done: (session) => session.practiced.has("site-settings-form"),
+        done: (session) => Boolean(session.flags.practiceSaved),
         showMe: () => submitForm($("#site-settings-form")),
       },
     ],
@@ -646,12 +656,6 @@
         kind: "read",
         prepare: () => openTab("stats"),
         target: () => (isSmall() ? $(".stats-kpis .stats-card") : $(".stats-kpis")),
-      },
-      {
-        key: "popular",
-        kind: "read",
-        prepare: () => openTab("stats"),
-        target: () => $("#stats-top-viewed")?.closest("section"),
       },
       { key: "storage", kind: "read", mascot: "cheer", target: () => $(".storage-status") },
     ],
@@ -955,9 +959,9 @@
       if (S.layer !== layer) return;
       layout();
       layer.raf = global.requestAnimationFrame(frame);
-    }, "frame");
+    });
     layer.raf = global.requestAnimationFrame(frame);
-    layer.onResize = guard(() => layout(), "frame");
+    layer.onResize = guard(() => layout());
     global.addEventListener("resize", layer.onResize);
   }
 
@@ -1082,7 +1086,6 @@
   }
 
   // ---------- practice mode ----------
-  const PRACTICE_BUTTONS = "#nav-menu-save, #home-sections-save, #home-sections-reset, #menu-thumbs-backfill, #import-data";
   function practiceError() {
     const error = new Error(authCore()?.PRACTICE_MESSAGE || "Practice: nothing was saved");
     error.name = "PracticeBlockedError";
@@ -1103,7 +1106,7 @@
       if (!core || core.isPracticeMode()) {
         const allowed = core ? core.isPracticeAllowed(method, url) : /^(GET|HEAD|OPTIONS)$/i.test(method);
         if (!allowed) {
-          session.blocked.push(`${String(method).toUpperCase()} ${url}`);
+          practiceBlocked(session);
           return Promise.reject(practiceError());
         }
       }
@@ -1114,8 +1117,11 @@
       if (global.fetch === practiceFetch) global.fetch = nativeFetch;
     };
   }
-  function practiceNoted(session, id) {
-    session.practiced.add(id);
+  // A save got past the form's own checks and the write layer refused it:
+  // that is the practice "save".
+  function practiceBlocked(session) {
+    if (S.session !== session) return;
+    session.flags.practiceSaved = true;
     notify(UI.practiceSaved, "info");
     scheduleCheck(session);
   }
@@ -1129,30 +1135,15 @@
     if (!core || typeof core.setPracticeMode !== "function") {
       throw new Error("admin-tour: the write guard is missing, so no practice.");
     }
-    core.setPracticeMode(true);
+    core.setPracticeMode(true, { onBlocked: guard(() => practiceBlocked(session)) });
     wrapFetch(session);
     snapshotForms(session);
-    const onSubmit = (event) => {
-      const form = event.target;
-      if (!(form instanceof HTMLFormElement) || !form.closest("#admin-dashboard")) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      practiceNoted(session, form.id || "form");
-    };
     const onClick = (event) => {
       const target = event.target instanceof Element ? event.target : null;
       if (!target) return;
-      const writeButton = target.closest(PRACTICE_BUTTONS);
-      if (writeButton) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        practiceNoted(session, writeButton.id);
-        return;
-      }
       if (target.closest(".admin-tab")) session.flags.tabClicked = true;
       scheduleCheck(session);
     };
-    sessionListen(session, doc, "submit", onSubmit, true);
     sessionListen(session, doc, "click", onClick, true);
     sessionListen(session, doc, "input", () => scheduleCheck(session), true);
     sessionListen(session, doc, "change", () => scheduleCheck(session), true);
@@ -1356,10 +1347,6 @@
       finishChapter(session);
       return;
     }
-    if (S.failNext === "step") {
-      S.failNext = "";
-      throw new Error("admin-tour test: step failure");
-    }
     const step = session.steps[index];
     const token = {};
     session.token = token;
@@ -1545,10 +1532,8 @@
       index: -1,
       token: null,
       flags: {},
-      practiced: new Set(),
       skipped: new Set(),
       shown: new Set(),
-      blocked: [],
       timers: new Set(),
       cleanups: [],
       returnFocus: doc.activeElement,
@@ -1556,7 +1541,6 @@
       resolve,
     };
     S.session = session;
-    S.lastSession = session;
     // The lesson's whole life is inside this try: it only finishes when
     // teardown resolves `done`, and the finally makes sure practice ends.
     try {
@@ -1741,17 +1725,6 @@
     markClean,
     isActive: () => Boolean(S.session),
     chapters: () => CHAPTER_ORDER.map((key) => ({ key, steps: CHAPTERS[key]().length, minutes: chapterMinutes(key) })),
-    // Test hooks (local harness only): make the next step or tour listener throw,
-    // and read what the fetch backstop refused in the last lesson.
-    _failNext(kind) {
-      S.failNext = kind === "listener" ? "listener" : kind === "step" ? "step" : "";
-    },
-    _lastBlocked: () => (S.lastSession ? S.lastSession.blocked.slice() : []),
-    _lastSkipped: () => (S.lastSession ? Array.from(S.lastSession.skipped) : []),
-    _unsaved: () => {
-      const found = findUnsavedWork();
-      return found ? { tab: found.tab, id: found.node?.id || "" } : null;
-    },
   };
 
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);

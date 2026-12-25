@@ -242,7 +242,7 @@ window.TB_TOUR_COPY = {
         },
         fields: {
           title: "Short and sweet",
-          text: "Each slide has a photo, a big title, a short line and a button. Keep the title short. If you change the first slide, tell your web person so the fast copy matches.",
+          text: "Each slide has a photo, a big title, a short line and a button. Keep the title short.",
         },
         hometab: {
           title: "The rows",
@@ -279,7 +279,7 @@ window.TB_TOUR_COPY = {
 
     stats: {
       title: "Reading your stats",
-      blurb: "Visitors, orders and what people love.",
+      blurb: "Visitors, orders and your photo space.",
       celebrate: "Brilliant! You can read your numbers like a pro.",
       steps: {
         tab: {
@@ -295,10 +295,6 @@ window.TB_TOUR_COPY = {
         totals: {
           title: "The big picture",
           text: "Visitors, orders sent and their value. Orders are counted when someone sends one on WhatsApp.",
-        },
-        popular: {
-          title: "Crowd favourites",
-          text: "Here are the products people look at most. Great for planning what to bake!",
         },
         storage: {
           title: "Photo space",

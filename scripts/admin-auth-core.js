@@ -27,6 +27,10 @@
   // admin-tour.js also wraps window.fetch with isPracticeAllowed as a
   // backstop. Keep the two in step by using these functions only.
   let practiceMode = false;
+  // Refusals so far (admin.js runAdminAction compares before/after) and
+  // who to tell about each one (admin-tour.js).
+  let practiceBlockCount = 0;
+  let onPracticeBlocked = null;
   const PRACTICE_READ_RPCS = new Set([
     "get_update_signal",
     "get_content_version",
@@ -61,6 +65,12 @@
 
   function assertWriteAllowed(method, url) {
     if (!practiceMode || isPracticeAllowed(method, url)) return;
+    practiceBlockCount += 1;
+    if (typeof onPracticeBlocked === "function") {
+      try {
+        onPracticeBlocked(method, url);
+      } catch {}
+    }
     const error = new Error(PRACTICE_MESSAGE);
     error.name = "PracticeBlockedError";
     error.practice = true;
@@ -520,9 +530,12 @@
     secureRequest,
     signOutAdmin,
     isSessionTokenUsable,
-    setPracticeMode(on) {
+    // onBlocked: called for each refused write (the tour's "saved!" moment).
+    setPracticeMode(on, { onBlocked = null } = {}) {
       practiceMode = on === true;
+      onPracticeBlocked = practiceMode ? onBlocked : null;
     },
+    practiceBlockCount: () => practiceBlockCount,
     isPracticeMode: () => practiceMode,
     isPracticeAllowed,
     assertWriteAllowed,

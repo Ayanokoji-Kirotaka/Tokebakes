@@ -794,10 +794,26 @@ async function runAdminAction({
   }
 
   const progress = startAdminCrudProgress(progressTitle, progressText);
+  // Guided tour practice mode (admin-tour.js): the form's own checks have
+  // passed and the write guard refused the save. Not an error: the caller
+  // shows nothing (skipped) and the tour says "Practice: nothing was saved".
+  let core = null;
+  try {
+    core = getAdminAuthCore();
+  } catch {}
+  const blocksBefore = core?.practiceBlockCount ? core.practiceBlockCount() : 0;
+  const practiceStopped = () =>
+    Boolean(core?.isPracticeMode?.()) && core.practiceBlockCount() > blocksBefore;
+  const practiceResult = () => {
+    progress.complete(core?.PRACTICE_MESSAGE || "Practice: nothing was saved");
+    return { ok: false, skipped: true, practice: true, error: null, value: null, progress };
+  };
   try {
     const value = await task(progress);
+    if (practiceStopped()) return practiceResult();
     return { ok: true, skipped: false, error: null, value, progress };
   } catch (error) {
+    if (error?.practice || practiceStopped()) return practiceResult();
     progress.fail(error?.message || "Request failed");
     return { ok: false, skipped: false, error, value: null, progress };
   } finally {
@@ -7526,7 +7542,8 @@ async function saveItem(itemType, formData, options = {}) {
       record: savedRecord,
     };
   } catch (error) {
-    console.error(`Error saving ${itemType} item:`, error);
+    // A guided-tour practice save refused by the write guard is expected.
+    if (!error?.practice) console.error(`Error saving ${itemType} item:`, error);
     return {
       success: false,
       message: error?.message || `Failed to save ${itemType} item`,
