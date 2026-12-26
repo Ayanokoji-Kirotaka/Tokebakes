@@ -10277,39 +10277,95 @@ function ensureBottomSheet() {
   return document.getElementById("order-bottom-sheet");
 }
 
-function openBottomSheet(sheet) {
-  if (!sheet) return;
+// The on-screen keyboard shrinks the visual viewport but not the layout one
+// that position:fixed uses: lift the panel above the keyboard and cap its
+// height to what is visible, so the fields and the send button stay
+// reachable. Only bound while the sheet is open.
+function syncOrderSheetViewport() {
+  const sheet = document.getElementById("order-bottom-sheet");
+  const vv = window.visualViewport;
+  if (!sheet || !vv) return;
+  const keyboard = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+  sheet.style.setProperty("--tb-vvh", `${Math.round(vv.height)}px`);
+  sheet.style.setProperty("--tb-kb", `${Math.round(keyboard)}px`);
+}
+
+function bindOrderSheetViewport(bind) {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  if (bind) {
+    vv.addEventListener("resize", syncOrderSheetViewport);
+    vv.addEventListener("scroll", syncOrderSheetViewport);
+    syncOrderSheetViewport();
+  } else {
+    vv.removeEventListener("resize", syncOrderSheetViewport);
+    vv.removeEventListener("scroll", syncOrderSheetViewport);
+  }
+}
+
+// A close's transitionend listener can outlive the close (the timer hid
+// the sheet first); left attached it would hide the next open. Drop it.
+function clearOrderSheetHide(sheet) {
   if (sheet.__tbHideTimer) {
     clearTimeout(sheet.__tbHideTimer);
     sheet.__tbHideTimer = null;
   }
+  if (sheet.__tbHideOnEnd) {
+    sheet.querySelector(".sheet-panel")?.removeEventListener("transitionend", sheet.__tbHideOnEnd);
+    sheet.__tbHideOnEnd = null;
+  }
+}
+
+function openBottomSheet(sheet) {
+  if (!sheet) return;
+  clearOrderSheetHide(sheet);
+  const wasOpen = sheet.classList.contains("visible");
+  if (!wasOpen) {
+    const active = document.activeElement;
+    sheet.__tbOpener =
+      active && active !== document.body && !sheet.contains(active) ? active : null;
+  }
   sheet.removeAttribute("hidden");
   sheet.style.display = "";
   sheet.setAttribute("aria-hidden", "false");
+  document.body.classList.add("tb-order-sheet-open");
+  bindOrderSheetViewport(true);
 
   requestAnimationFrame(() => {
     sheet.classList.add("visible");
+    if (!wasOpen) {
+      const panel = sheet.querySelector(".sheet-panel");
+      if (panel) panel.scrollTop = 0;
+      sheet.querySelector("#order-sheet-title")?.focus({ preventScroll: true });
+    }
   });
 }
 
 function closeBottomSheet(sheet) {
   if (!sheet) return;
-  if (sheet.__tbHideTimer) {
-    clearTimeout(sheet.__tbHideTimer);
-    sheet.__tbHideTimer = null;
-  }
+  clearOrderSheetHide(sheet);
 
   const wasVisible = sheet.classList.contains("visible");
   sheet.classList.remove("visible");
   sheet.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("tb-order-sheet-open");
+  bindOrderSheetViewport(false);
+
+  // Focus goes back to the button that opened the sheet.
+  if (wasVisible) {
+    const opener = sheet.__tbOpener;
+    sheet.__tbOpener = null;
+    if (opener && opener.isConnected && typeof opener.focus === "function") {
+      opener.focus({ preventScroll: true });
+    } else if (sheet.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+  }
 
   const hideNow = () => {
+    clearOrderSheetHide(sheet);
     sheet.setAttribute("hidden", "hidden");
     sheet.style.display = "none";
-    if (sheet.__tbHideTimer) {
-      clearTimeout(sheet.__tbHideTimer);
-      sheet.__tbHideTimer = null;
-    }
   };
 
   if (
@@ -10326,8 +10382,173 @@ function closeBottomSheet(sheet) {
     return;
   }
 
-  panel.addEventListener("transitionend", hideNow, { once: true });
+  // Only the panel's own slide counts, not a field's transition inside it.
+  const onEnd = (event) => {
+    if (event.target === panel) hideNow();
+  };
+  sheet.__tbHideOnEnd = onEnd;
+  panel.addEventListener("transitionend", onEnd);
   sheet.__tbHideTimer = setTimeout(hideNow, 420);
+}
+
+/* ---------- Order form (scripts/order-form.js, loaded on demand) ----------
+   The form's files load when the sheet first opens (or when a customer
+   points at an order button), never on first paint. Until the form has
+   mounted the send button cannot send ("Getting your form ready…"). Only
+   if loading fails (an error, or 8 s without the form) does the sheet fall
+   back to the old plain link with the item-only message. */
+const ORDER_FORM_LOAD_TIMEOUT_MS = 8000;
+const ORDER_FORM_ASSETS = [
+  { tag: "link", url: "styles/mascot.css" },
+  { tag: "link", url: "styles/order-form.css" },
+  { tag: "script", url: "scripts/mascot.js", skip: () => Boolean(window.TBMascot) },
+  { tag: "script", url: "scripts/order-form.js", skip: () => Boolean(window.TBOrderForm) },
+];
+let orderFormAssetsPromise = null;
+
+// One <link>/<script> per file, tagged with its load state. A failed one is
+// replaced on the next try; one still loading is waited on, not duplicated.
+function ensureOrderFormAsset({ tag, url, skip }) {
+  if (skip && skip()) return Promise.resolve();
+  let node = document.querySelector(`[data-tb-order-asset="${url}"]`);
+  if (node && node.dataset.tbState === "loaded") return Promise.resolve();
+  if (node && node.dataset.tbState === "error") {
+    node.remove();
+    node = null;
+  }
+  if (!node) {
+    node = document.createElement(tag);
+    node.dataset.tbOrderAsset = url;
+    node.dataset.tbState = "loading";
+    if (tag === "link") {
+      node.rel = "stylesheet";
+      node.href = url;
+    } else {
+      node.src = url;
+      node.async = false;
+    }
+    node.addEventListener("load", () => {
+      node.dataset.tbState = "loaded";
+    });
+    node.addEventListener("error", () => {
+      node.dataset.tbState = "error";
+    });
+    (tag === "link" ? document.head : document.body).appendChild(node);
+  }
+  return new Promise((resolve, reject) => {
+    node.addEventListener("load", () => resolve(), { once: true });
+    node.addEventListener("error", () => reject(new Error(`Failed to load ${url}`)), {
+      once: true,
+    });
+  });
+}
+
+function loadOrderFormAssets() {
+  if (window.TBOrderForm && window.TBMascot && orderFormAssetsPromise === null) {
+    const cssReady = ORDER_FORM_ASSETS.filter((a) => a.tag === "link").every(
+      (a) =>
+        document.querySelector(`[data-tb-order-asset="${a.url}"]`)?.dataset.tbState ===
+        "loaded",
+    );
+    if (cssReady) return Promise.resolve();
+  }
+  if (orderFormAssetsPromise) return orderFormAssetsPromise;
+
+  let timer = 0;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Order form took too long to load")),
+      ORDER_FORM_LOAD_TIMEOUT_MS,
+    );
+  });
+  const loads = Promise.all(ORDER_FORM_ASSETS.map(ensureOrderFormAsset)).then(() => {
+    if (!window.TBOrderForm) throw new Error("Order form did not start");
+  });
+  orderFormAssetsPromise = Promise.race([loads, timeout])
+    .then(() => {
+      clearTimeout(timer);
+      orderFormAssetsPromise = null;
+    })
+    .catch((error) => {
+      clearTimeout(timer);
+      orderFormAssetsPromise = null;
+      throw error;
+    });
+  return orderFormAssetsPromise;
+}
+
+// Pointing at (or focusing, or touching) an order button starts the
+// download, so the form is usually ready before the sheet opens.
+function initOrderFormWarmup() {
+  if (window.orderFormWarmupBound) return;
+  window.orderFormWarmupBound = true;
+  const warm = (event) => {
+    const target =
+      event.target instanceof Element ? event.target : event.target?.parentElement;
+    if (!target?.closest("#proceed-order, [data-pc='orderNow']")) return;
+    document.removeEventListener("pointerover", warm);
+    document.removeEventListener("focusin", warm);
+    loadOrderFormAssets().catch(() => {});
+  };
+  document.addEventListener("pointerover", warm, { passive: true });
+  document.addEventListener("focusin", warm);
+}
+
+function getOrderNoticeDays() {
+  const fromPage = lastSiteSettingsSurfaces?.prefooter?.noticeDays;
+  if (Number.isFinite(fromPage)) return fromPage;
+  const cached = readSiteSettingsCache()?.settings?.prefooter?.noticeDays;
+  return Number.isFinite(cached) ? cached : null;
+}
+
+// loading: no href, aria-disabled, spinner. ready: the form decides on
+// click. fallback: the old plain link with the item-only message + note.
+function setOrderSheetFormState(sheet, formState, prepared) {
+  const waLink = sheet.querySelector("#order-via-whatsapp");
+  const label = sheet.querySelector(".order-btn-label");
+  const note = sheet.querySelector(".sheet-note");
+  const slot = sheet.querySelector(".order-form-slot");
+  sheet.dataset.formState = formState;
+  if (!waLink) return;
+
+  waLink.classList.toggle("is-loading", formState === "loading");
+  if (formState === "loading") {
+    waLink.removeAttribute("href");
+    waLink.setAttribute("aria-disabled", "true");
+    waLink.setAttribute("tabindex", "0");
+    if (label) label.textContent = "Getting your form ready…";
+    if (note) note.hidden = true;
+    return;
+  }
+
+  waLink.removeAttribute("aria-disabled");
+  waLink.removeAttribute("tabindex");
+  if (prepared?.waUrl) waLink.setAttribute("href", prepared.waUrl);
+  else waLink.removeAttribute("href");
+
+  if (formState === "ready") {
+    if (label) label.textContent = "Send my order on WhatsApp";
+    if (note) note.hidden = true;
+    if (slot) slot.hidden = false;
+    return;
+  }
+
+  // fallback
+  if (label) label.textContent = "Order via WhatsApp";
+  if (note) note.hidden = false;
+  if (slot) slot.hidden = true;
+}
+
+function mountOrderFormInSheet(sheet, prepared) {
+  const panel = sheet.querySelector(".sheet-panel");
+  const mounted = window.TBOrderForm?.mount(panel, prepared, {
+    noticeDays: getOrderNoticeDays(),
+    formatPrice,
+    itemMessageLines: getOrderItemMessageLines,
+    waPhone: BUSINESS_PHONE_WAME,
+    requestSend: () => sheet.querySelector("#order-via-whatsapp")?.click(),
+  });
+  setOrderSheetFormState(sheet, mounted ? "ready" : "fallback", prepared);
 }
 
 function showPreparedOrderOptions(prepared) {
@@ -10342,19 +10563,42 @@ function showPreparedOrderOptions(prepared) {
   sheet.__tbOrderPayload = prepared;
   sheet.dataset.order = orderSummaryState.key || "";
 
-  // Real link with the URL already set: opening from an anchor keeps the
-  // user gesture, so mobile browsers don't treat it as a popup.
-  const waLink = sheet.querySelector("#order-via-whatsapp");
-  if (waLink) {
-    if (prepared.waUrl) {
-      waLink.setAttribute("href", prepared.waUrl);
-    } else {
-      waLink.removeAttribute("href");
-    }
+  renderOrderSummary(sheet.querySelector(".order-summary"), prepared);
+  const count = toArray(prepared.items).reduce(
+    (sum, item) => sum + Math.max(1, Math.floor(parseNumber(item?.qty, 1))),
+    0,
+  );
+  const countEl = sheet.querySelector(".order-summary-count");
+  if (countEl) {
+    countEl.textContent = `${count} ${count === 1 ? "item" : "items"} · ₦${formatPrice(prepared.orderTotal)}`;
+  }
+  const details = sheet.querySelector(".order-summary-wrap");
+  if (details) {
+    const narrow = window.matchMedia?.("(max-width: 600px)").matches;
+    details.open = !(narrow && toArray(prepared.summaryRows).length > 4);
   }
 
-  renderOrderSummary(sheet.querySelector(".order-summary"), prepared);
+  if (window.TBOrderForm) {
+    // Already loaded (warm-up or an earlier order): no loading state at all.
+    mountOrderFormInSheet(sheet, prepared);
+    openBottomSheet(sheet);
+    return;
+  }
+
+  setOrderSheetFormState(sheet, "loading", prepared);
   openBottomSheet(sheet);
+  const token = (sheet.__tbFormLoadToken || 0) + 1;
+  sheet.__tbFormLoadToken = token;
+  loadOrderFormAssets()
+    .then(() => {
+      if (sheet.__tbFormLoadToken !== token) return;
+      mountOrderFormInSheet(sheet, sheet.__tbOrderPayload || prepared);
+    })
+    .catch((error) => {
+      if (sheet.__tbFormLoadToken !== token) return;
+      debugWarn("Order form unavailable, using the plain WhatsApp link:", error?.message);
+      setOrderSheetFormState(sheet, "fallback", sheet.__tbOrderPayload || prepared);
+    });
 }
 
 function showOrderOptions(orderData) {
@@ -10372,17 +10616,29 @@ function showOrderOptions(orderData) {
 function initBottomSheet() {
   if (document.getElementById("order-bottom-sheet")) return;
 
+  // Static markup only: everything from the order or the customer is added
+  // with createElement/textContent (renderOrderSummary, order-form.js).
   const html = `
     <div id="order-bottom-sheet" class="order-bottom-sheet" aria-hidden="true" hidden style="display:none;">
       <div class="sheet-backdrop"></div>
-      <div class="sheet-panel" role="dialog" aria-modal="true" aria-label="Place your order">
-        <button class="sheet-close" aria-label="Close">x</button>
-        <h3>Place your order</h3>
-        <div class="order-summary" aria-live="polite"></div>
-        <div class="sheet-actions">
-          <a id="order-via-whatsapp" class="order-option-btn">Order via WhatsApp</a>
+      <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="order-sheet-title">
+        <button type="button" class="sheet-close" aria-label="Close">x</button>
+        <div class="sheet-head">
+          <span class="sheet-mascot" aria-hidden="true"></span>
+          <div class="sheet-head-text">
+            <h3 id="order-sheet-title" tabindex="-1">Place your order</h3>
+            <p class="sheet-sub">A few details and your order goes to us on WhatsApp, ready to send.</p>
+          </div>
         </div>
-        <small class="sheet-note">We will open WhatsApp with your order pre-filled. Please complete your contact details before sending.</small>
+        <details class="order-summary-wrap" open>
+          <summary class="order-summary-toggle"><span class="order-summary-title">Your order</span> <span class="order-summary-count"></span></summary>
+          <div class="order-summary"></div>
+        </details>
+        <div class="order-form-slot"></div>
+        <div class="sheet-actions">
+          <a id="order-via-whatsapp" class="order-option-btn" aria-describedby="of-status"><span class="order-btn-spinner" aria-hidden="true"></span><span class="order-btn-label">Send my order on WhatsApp</span></a>
+        </div>
+        <small class="sheet-note" hidden>We will open WhatsApp with your order pre-filled. Please complete your contact details before sending.</small>
       </div>
     </div>
   `;
@@ -10424,16 +10680,9 @@ function initBottomSheet() {
     const waBtn = e.target.closest("#order-via-whatsapp");
 
     if (waBtn) {
-      // WhatsApp is a real <a> whose href was set in showPreparedOrderOptions.
-      // Let the browser follow it; never preventDefault on the happy path.
-      const prepared =
-        sheet.__tbOrderPayload || latestOrderSheetPayload || null;
-      if (!prepared || !waBtn.getAttribute("href")) {
+      // The form isn't there yet: this button must not send.
+      if (sheet.dataset.formState === "loading") {
         e.preventDefault();
-        showNotification(
-          "Unable to build the order message. Please try again.",
-          "error",
-        );
         return;
       }
 
@@ -10443,10 +10692,53 @@ function initBottomSheet() {
         return;
       }
 
+      const prepared =
+        sheet.__tbOrderPayload || latestOrderSheetPayload || null;
+
+      // With the form: nothing opens until it is valid. The finished URL is
+      // set here, inside the click, so the browser follows it with the
+      // user's gesture (mobile browsers don't treat it as a popup).
+      const withForm = sheet.dataset.formState === "ready" && window.TBOrderForm;
+      if (withForm && prepared) {
+        let result = null;
+        try {
+          result = window.TBOrderForm.prepareSend();
+        } catch (error) {
+          // Never let a form error send the half-empty message. Fall back
+          // to the old plain link (contact lines to fill in WhatsApp).
+          e.preventDefault();
+          console.error("Order form failed:", error);
+          setOrderSheetFormState(sheet, "fallback", prepared);
+          showNotification(
+            "We couldn't prepare your message. Tap the button again to open WhatsApp and add your details there.",
+            "error",
+          );
+          return;
+        }
+        if (!result?.ok || !result.url) {
+          e.preventDefault();
+          return;
+        }
+        waBtn.setAttribute("href", result.url);
+      }
+
+      // WhatsApp is a real <a>; let the browser follow it. Never
+      // preventDefault on the happy path.
+      if (!prepared || !waBtn.getAttribute("href")) {
+        e.preventDefault();
+        showNotification(
+          "Unable to build the order message. Please try again.",
+          "error",
+        );
+        return;
+      }
+
       waBtn.classList.add("is-opening");
       waBtn.setAttribute("aria-busy", "true");
 
       // keepalive in trackSiteEvent lets this survive the navigation.
+      // Unchanged by the form: no customer details, and order_key still
+      // hashes the item-only message, so the same order counts once.
       trackSiteEvent("order_submitted", {
         amount: prepared.orderTotal,
         metadata: {
@@ -10459,9 +10751,15 @@ function initBottomSheet() {
         },
       });
 
+      if (withForm) window.TBOrderForm.celebrate(waBtn);
+
       setTimeout(() => {
         waBtn.classList.remove("is-opening");
         waBtn.removeAttribute("aria-busy");
+        // The customer's details leave the page's DOM once sent.
+        if (sheet.dataset.formState === "ready" && prepared.waUrl) {
+          waBtn.setAttribute("href", prepared.waUrl);
+        }
       }, 500);
 
       closeBottomSheet(sheet);
@@ -10469,9 +10767,34 @@ function initBottomSheet() {
   });
 
   document.addEventListener("keydown", (e) => {
+    const sheet = document.getElementById("order-bottom-sheet");
+    if (!sheet || !sheet.classList.contains("visible")) return;
     if (e.key === "Escape") {
-      const sheet = document.getElementById("order-bottom-sheet");
-      if (sheet) closeBottomSheet(sheet);
+      closeBottomSheet(sheet);
+      return;
+    }
+    // aria-modal: Tab cycles inside the panel.
+    if (e.key === "Tab") {
+      const panel = sheet.querySelector(".sheet-panel");
+      if (!panel) return;
+      const focusables = Array.from(
+        panel.querySelectorAll(
+          'a[href], a[tabindex="0"], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), summary',
+        ),
+      ).filter(
+        (node) => node.tabIndex >= 0 && node.getClientRects().length > 0,
+      );
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !panel.contains(active) || active === panel.querySelector("#order-sheet-title"))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !panel.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
     }
   });
 }
@@ -10927,6 +11250,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initProductCardLinkInteractions();
   initProductCardQuickAdd();
   initOrderFunctionality();
+  initOrderFormWarmup();
   // R-1: no service worker any more; clean up after the old one.
   tbCleanupRetiredServiceWorker();
 

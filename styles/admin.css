@@ -3841,30 +3841,8 @@ html[data-overlay-ready="0"] .confirmation-dialog {
   .tour-badge { font-size: 0.78rem; gap: 0.4rem; }
 }
 
-/* Sprinkle the cupcake */
-.tour-mascot { display: block; width: 100%; height: auto; overflow: visible; }
-.tour-m-cup { fill: var(--primary); }
-.tour-m-pleat { stroke: var(--primary-strong); stroke-width: 1.2; fill: none; opacity: 0.55; }
-.tour-m-frosting { fill: var(--surface-2); stroke: var(--primary); stroke-width: 2; }
-.tour-m-swirl { fill: none; stroke: var(--primary-soft); stroke-width: 2.4; stroke-linecap: round; }
-.tour-m-sprinkle--0 { fill: var(--danger); }
-.tour-m-sprinkle--1 { fill: var(--primary); }
-.tour-m-sprinkle--2 { fill: var(--secondary); }
-.tour-m-cherry { fill: var(--danger); }
-.tour-m-stem { fill: none; stroke: var(--secondary); stroke-width: 1.6; stroke-linecap: round; }
-.tour-m-shine { fill: var(--surface-2); }
-.tour-m-eye { fill: var(--secondary); }
-.tour-m-eye-line, .tour-m-mouth { fill: none; stroke: var(--secondary); stroke-width: 2; stroke-linecap: round; }
-.tour-m-mouth-open { fill: var(--secondary); }
-.tour-m-cheek { fill: var(--surface-2); opacity: 0.55; }
-.tour-m-arm { fill: none; stroke: var(--primary-strong); stroke-width: 3; stroke-linecap: round; }
-.tour-m-hand { fill: var(--primary-strong); }
-.tour-m-wave { transform-origin: 62px 56px; animation: tourWave 1.2s ease-in-out 2; }
-@keyframes tourWave {
-  25% { transform: rotate(-14deg); }
-  75% { transform: rotate(10deg); }
-}
-.tour-card[data-side="left"] .tour-mascot--point { transform: scaleX(-1); }
+/* Sprinkle the cupcake: colours in styles/mascot.css */
+.tour-card[data-side="left"] .tb-mascot--point { transform: scaleX(-1); }
 
 /* Confetti on finishing a lesson */
 .tour-confetti { position: fixed; z-index: 5; width: 0; height: 0; pointer-events: none; }
@@ -3942,7 +3920,7 @@ html[data-overlay-ready="0"] .confirmation-dialog {
 @media (prefers-reduced-motion: reduce) {
   .tour-card.is-bouncing,
   .tour-ring.is-pulsing,
-  .tour-m-wave,
+  .tb-mascot-wave,
   .tour-confetti__bit { animation: none !important; }
   .tour-help-btn, .tour-help-btn:hover { transition: none; transform: none; }
 }

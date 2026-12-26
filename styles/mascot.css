@@ -1,0 +1,28 @@
+/* Sprinkle the cupcake (scripts/mascot.js). Shared by the admin tour and
+   the storefront order form. Theme colours only. */
+.tb-mascot { display: block; width: 100%; height: auto; overflow: visible; }
+.tb-mascot-cup { fill: var(--primary); }
+.tb-mascot-pleat { stroke: var(--primary-strong); stroke-width: 1.2; fill: none; opacity: 0.55; }
+.tb-mascot-frosting { fill: var(--surface-2); stroke: var(--primary); stroke-width: 2; }
+.tb-mascot-swirl { fill: none; stroke: var(--primary-soft); stroke-width: 2.4; stroke-linecap: round; }
+.tb-mascot-sprinkle--0 { fill: var(--danger); }
+.tb-mascot-sprinkle--1 { fill: var(--primary); }
+.tb-mascot-sprinkle--2 { fill: var(--secondary); }
+.tb-mascot-cherry { fill: var(--danger); }
+.tb-mascot-stem { fill: none; stroke: var(--secondary); stroke-width: 1.6; stroke-linecap: round; }
+.tb-mascot-shine { fill: var(--surface-2); }
+.tb-mascot-eye { fill: var(--secondary); }
+.tb-mascot-eye-line, .tb-mascot-mouth { fill: none; stroke: var(--secondary); stroke-width: 2; stroke-linecap: round; }
+.tb-mascot-mouth-open { fill: var(--secondary); }
+.tb-mascot-cheek { fill: var(--surface-2); opacity: 0.55; }
+.tb-mascot-arm { fill: none; stroke: var(--primary-strong); stroke-width: 3; stroke-linecap: round; }
+.tb-mascot-hand { fill: var(--primary-strong); }
+.tb-mascot-wave { transform-origin: 62px 56px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tb-mascot-wave { animation: tbMascotWave 1.2s ease-in-out 2; }
+}
+@keyframes tbMascotWave {
+  25% { transform: rotate(-14deg); }
+  75% { transform: rotate(10deg); }
+}

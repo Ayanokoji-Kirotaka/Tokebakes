@@ -1,0 +1,370 @@
+/* ================== order-form.css ==================
+   The order form inside the order sheet (scripts/order-form.js). Loaded on
+   demand with the form. Theme colours only (CSS custom properties), so all
+   6 themes restyle it. Motion only under prefers-reduced-motion:
+   no-preference. Inputs are 16px+ so iPhones don't zoom in.
+   ===================================================== */
+.of-form {
+  display: grid;
+  gap: 1rem;
+  margin-top: 0.25rem;
+}
+
+.of-grid {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 720px) {
+  .of-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+.of-field,
+.of-choice {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.of-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.of-optional {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-light);
+}
+
+.of-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0.65rem 0.85rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem; /* 16px: no zoom on iPhone */
+  line-height: 1.4;
+}
+
+textarea.of-input {
+  min-height: 84px;
+  resize: vertical;
+}
+
+input[type="date"].of-input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+}
+
+.of-input:focus-visible {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+}
+
+.of-hint {
+  display: block;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--text-light);
+}
+
+.of-error {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--danger-strong);
+}
+
+.has-error .of-input,
+.has-error .of-card-body,
+.has-error .of-chip-body {
+  border-color: var(--danger);
+}
+
+/* Radio cards (pickup / delivery) */
+.of-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.of-card,
+.of-chip {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.of-choice-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.of-card-body {
+  display: grid;
+  gap: 0.15rem;
+  min-height: 64px;
+  padding: 0.8rem 0.9rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.of-card-title {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.of-card-sub {
+  font-size: 0.82rem;
+  color: var(--text-light);
+}
+
+.of-card-body::after {
+  content: "";
+  position: absolute;
+  top: 0.7rem;
+  right: 0.7rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+
+.of-choice-input:checked + .of-card-body {
+  border-color: var(--accent-text);
+  box-shadow: inset 0 0 0 1.5px var(--accent-text);
+  background: linear-gradient(var(--primary-soft), var(--primary-soft)), var(--surface-2);
+}
+
+.of-choice-input:checked + .of-card-body::after {
+  border-color: var(--accent-text);
+  background: var(--accent-text);
+  box-shadow: inset 0 0 0 3px var(--surface-2);
+}
+
+.of-choice-input:focus-visible + .of-card-body,
+.of-choice-input:focus-visible + .of-chip-body {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* Time chips */
+.of-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.of-chip-body {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.45rem 0.95rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.of-choice-input:checked + .of-chip-body {
+  border-color: var(--accent-text);
+  background: linear-gradient(var(--primary-soft), var(--primary-soft)), var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--accent-text);
+}
+
+/* Delivery extras */
+.of-delivery {
+  display: grid;
+  gap: 1rem;
+  padding: 0.85rem;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 14px;
+}
+
+.of-delivery[hidden] {
+  display: none;
+}
+
+.of-fee-note {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.of-extras {
+  display: grid;
+  gap: 1rem;
+}
+
+/* Remember me */
+.of-remember {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.of-remember-input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: 0 0 auto;
+  accent-color: var(--accent-text);
+}
+
+.of-remember-input:focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.of-remember-hint {
+  margin-top: -0.75rem;
+}
+
+/* Neutral fill, not --primary-soft: the Clear link (--accent-text) on the
+   tint was 3.86:1 in Christmas and 4.25:1 in Valentine. */
+.of-saved {
+  margin: 0;
+  padding: 0.55rem 0.8rem;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.of-link-btn {
+  min-height: 32px;
+  padding: 0 0.2rem;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.of-link-btn:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.of-status {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.of-status:empty {
+  display: none;
+}
+
+.of-hidden-submit {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+  padding: 0;
+}
+
+/* Sprinkle burst on send */
+.of-burst {
+  position: fixed;
+  z-index: 12001;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.of-burst-bit {
+  position: absolute;
+  width: 8px;
+  height: 3px;
+  border-radius: 2px;
+  animation: ofBurst 0.85s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+
+.of-burst-bit--0 { background: var(--primary); }
+.of-burst-bit--1 { background: var(--danger); }
+.of-burst-bit--2 { background: var(--secondary); }
+.of-burst-bit--3 { background: var(--primary-strong); }
+
+@keyframes ofBurst {
+  0% { transform: translate(0, 0) rotate(0); opacity: 1; }
+  100% { transform: translate(var(--dx), calc(var(--dy) + 40px)) rotate(var(--spin)); opacity: 0; }
+}
+
+@keyframes ofPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+@keyframes ofMascotBounce {
+  0%, 100% { transform: translateY(0); }
+  35% { transform: translateY(-6px) rotate(-4deg); }
+  70% { transform: translateY(-2px) rotate(3deg); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .of-card-body,
+  .of-chip-body {
+    transition:
+      transform 180ms var(--ease-soft),
+      border-color 180ms ease,
+      box-shadow 180ms ease,
+      background-color 180ms ease;
+  }
+  .of-card:hover .of-card-body,
+  .of-chip:hover .of-chip-body {
+    transform: translateY(-2px);
+    border-color: var(--accent-text);
+  }
+  .of-choice-input:checked + .of-card-body {
+    animation: ofPop 260ms var(--ease-soft);
+  }
+  .sheet-mascot.is-bouncing {
+    animation: ofMascotBounce 600ms var(--ease-soft);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .of-burst {
+    display: none;
+  }
+}

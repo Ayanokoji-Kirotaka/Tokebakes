@@ -674,86 +674,12 @@
     return Math.max(1, Math.ceil(seconds / 60));
   }
 
-  // ---------- mascot: Sprinkle, an original cupcake helper ----------
-  function svgNode(tag, attrs = {}) {
-    const node = doc.createElementNS(SVG_NS, tag);
-    Object.entries(attrs).forEach(([name, value]) => node.setAttribute(name, String(value)));
-    return node;
-  }
+  // ---------- mascot: Sprinkle (shared, scripts/mascot.js) ----------
   function drawMascot(expression = "point") {
-    const svg = svgNode("svg", {
-      viewBox: "0 0 80 88",
-      class: `tour-mascot tour-mascot--${expression}`,
-      "aria-hidden": "true",
-      focusable: "false",
-    });
-    const add = (tag, attrs) => svg.appendChild(svgNode(tag, attrs));
-    // arms (behind the cup)
-    const arms = {
-      wave: ["M18 58 Q10 56 8 50", "M62 56 Q72 46 70 34"],
-      point: ["M18 58 Q10 60 8 66", "M62 56 Q72 54 78 50"],
-      think: ["M18 58 Q10 60 8 66", "M62 58 Q60 64 50 66"],
-      cheer: ["M18 54 Q8 44 10 32", "M62 54 Q72 44 70 32"],
-    }[expression] || ["M18 58 Q10 60 8 66", "M62 58 Q70 60 72 66"];
-    arms.forEach((d, index) => {
-      const arm = svgNode("path", { d, class: "tour-m-arm" });
-      if (index === 1 && expression === "wave") arm.classList.add("tour-m-wave");
-      svg.appendChild(arm);
-    });
-    const hands = {
-      wave: [[8, 50], [70, 34]],
-      point: [[8, 66], [78, 50]],
-      think: [[8, 66], [50, 66]],
-      cheer: [[10, 32], [70, 32]],
-    }[expression] || [[8, 66], [72, 66]];
-    hands.forEach(([cx, cy], index) => {
-      const hand = svgNode("circle", { cx, cy, r: 3.2, class: "tour-m-hand" });
-      if (index === 1 && expression === "wave") hand.classList.add("tour-m-wave");
-      svg.appendChild(hand);
-    });
-    // cup (wrapper)
-    add("path", { d: "M17 46 H63 L57 80 Q56 84 52 84 H28 Q24 84 23 80 Z", class: "tour-m-cup" });
-    ["M29 48 L31 82", "M40 48 V83", "M51 48 L49 82"].forEach((d) => add("path", { d, class: "tour-m-pleat" }));
-    // frosting swirl
-    add("path", {
-      d: "M12 47 Q8 38 17 35 Q15 25 27 24 Q30 13 42 16 Q54 13 55 25 Q67 27 63 37 Q72 41 67 48 Z",
-      class: "tour-m-frosting",
-    });
-    add("path", { d: "M20 36 Q34 40 52 33", class: "tour-m-swirl" });
-    add("path", { d: "M28 26 Q40 30 50 24", class: "tour-m-swirl" });
-    // sprinkles
-    [
-      [24, 41, 20], [34, 33, -30], [46, 38, 60], [56, 41, -15], [38, 21, 10], [30, 44, 75],
-    ].forEach(([x, y, rotate], index) =>
-      add("rect", {
-        x: x - 2.5, y: y - 1, width: 5, height: 2, rx: 1,
-        transform: `rotate(${rotate} ${x} ${y})`,
-        class: `tour-m-sprinkle tour-m-sprinkle--${index % 3}`,
-      }),
-    );
-    // cherry
-    add("path", { d: "M42 13 Q44 6 50 4", class: "tour-m-stem" });
-    add("circle", { cx: 41, cy: 14, r: 5, class: "tour-m-cherry" });
-    add("circle", { cx: 39.5, cy: 12.5, r: 1.4, class: "tour-m-shine" });
-    // face on the cup
-    if (expression === "cheer") {
-      add("path", { d: "M30 60 Q33 56 36 60", class: "tour-m-eye-line" });
-      add("path", { d: "M44 60 Q47 56 50 60", class: "tour-m-eye-line" });
-      add("path", { d: "M33 66 Q40 75 47 66 Z", class: "tour-m-mouth-open" });
-    } else {
-      const lookUp = expression === "think" ? -1.5 : 0;
-      add("circle", { cx: 33, cy: 60 + lookUp, r: 2.6, class: "tour-m-eye" });
-      add("circle", { cx: 47, cy: 60 + lookUp, r: 2.6, class: "tour-m-eye" });
-      add("circle", { cx: 34, cy: 59 + lookUp, r: 0.9, class: "tour-m-shine" });
-      add("circle", { cx: 48, cy: 59 + lookUp, r: 0.9, class: "tour-m-shine" });
-      add("path", {
-        d: expression === "think" ? "M37 68 Q40 66 43 68" : "M35 66 Q40 71 45 66",
-        class: "tour-m-mouth",
-      });
-    }
-    add("ellipse", { cx: 28, cy: 66, rx: 3.4, ry: 2, class: "tour-m-cheek" });
-    add("ellipse", { cx: 52, cy: 66, rx: 3.4, ry: 2, class: "tour-m-cheek" });
-    return svg;
+    if (global.TBMascot) return global.TBMascot.draw(expression);
+    const blank = doc.createElementNS(SVG_NS, "svg");
+    blank.setAttribute("aria-hidden", "true");
+    return blank;
   }
 
   // ---------- overlay + card ----------
