@@ -2447,14 +2447,49 @@ function renderPrefooter(settings) {
       PREFOOTER_WA_MESSAGE,
     )}`;
   }
-  const ig = section.querySelector("[data-prefooter-ig]");
-  if (ig) {
-    const url = settings ? settings.instagramUrl : "";
-    setText(ig, pf.igLabel);
-    if (url) ig.href = url;
-    else ig.removeAttribute("href");
-    ig.hidden = !url;
+  // The Instagram button exists only while there is a URL: an <a> without
+  // href is "not crawlable" (PageSpeed SEO), even hidden.
+  const igUrl = settings ? settings.instagramUrl : "";
+  let ig = section.querySelector("[data-prefooter-ig]");
+  if (!igUrl) {
+    ig?.remove();
+  } else {
+    const actions = section.querySelector(".prefooter-actions");
+    if (!ig && actions) {
+      ig = document.createElement("a");
+      ig.className = "prefooter-btn prefooter-btn--outline";
+      ig.setAttribute("data-prefooter-ig", "");
+      ig.target = "_blank";
+      ig.rel = "noopener";
+      actions.appendChild(ig);
+    }
+    if (ig) {
+      if (ig.getAttribute("href") !== igUrl) ig.setAttribute("href", igUrl);
+      setText(ig, pf.igLabel);
+    }
   }
+}
+
+const FOOTER_SOCIALS = [
+  { network: "instagram", label: "Instagram", icon: "#tb-i-instagram" },
+  { network: "tiktok", label: "TikTok", icon: "#tb-i-tiktok" },
+];
+
+function createFooterSocialLink({ network, label, icon }) {
+  const link = document.createElement("a");
+  link.className = "social-icon";
+  link.dataset.social = network;
+  link.setAttribute("aria-label", label);
+  link.target = "_blank";
+  link.rel = "noopener";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "tb-icon tb-icon--w875");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", icon);
+  svg.appendChild(use);
+  link.appendChild(svg);
+  return link;
 }
 
 // Footer Instagram / TikTok icons: shown with the owner's URL, hidden
@@ -2464,14 +2499,29 @@ function renderFooterSocials(settings) {
     instagram: settings ? settings.instagramUrl : "",
     tiktok: settings ? settings.tiktokUrl : "",
   };
+  // Each icon <a> is created with its URL and removed when the URL is
+  // cleared, so no <a> without href is left (PageSpeed SEO "Links are not
+  // crawlable"). Instagram stays before TikTok.
   document.querySelectorAll("[data-social-links]").forEach((wrap) => {
+    const icons = wrap.querySelector(".social-icons");
     let shown = 0;
-    wrap.querySelectorAll("a[data-social]").forEach((link) => {
-      const url = urls[link.getAttribute("data-social")] || "";
-      if (url) link.href = url;
-      else link.removeAttribute("href");
-      link.hidden = !url;
-      if (url) shown += 1;
+    let previous = null;
+    FOOTER_SOCIALS.forEach((social) => {
+      const url = urls[social.network] || "";
+      let link = wrap.querySelector(`a[data-social="${social.network}"]`);
+      if (!url) {
+        link?.remove();
+        return;
+      }
+      if (!link && icons) {
+        link = createFooterSocialLink(social);
+        icons.insertBefore(link, previous ? previous.nextSibling : icons.firstChild);
+      }
+      if (!link) return;
+      if (link.getAttribute("href") !== url) link.setAttribute("href", url);
+      link.hidden = false;
+      previous = link;
+      shown += 1;
     });
     wrap.hidden = shown === 0;
   });
