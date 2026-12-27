@@ -7519,7 +7519,13 @@ window.TBProductPage = (function createProductPage() {
       span.appendChild(el("span", "", text));
       return span;
     };
-    line.appendChild(part("truck", "tb-icon--fa7", "Delivery across Abuja"));
+    // The shop is in Lagos. The pre-footer's delivery area (admin Content
+    // tab) names it more precisely when the owner has set one.
+    const area =
+      toSafeString(lastSiteSettingsSurfaces?.prefooter?.deliveryArea).trim() ||
+      toSafeString(readSiteSettingsCache()?.settings?.prefooter?.deliveryArea).trim() ||
+      "Lagos";
+    line.appendChild(part("truck", "tb-icon--fa7", `Delivery across ${area}`));
     const dot = el("span", "pdp-delivery-sep", "\u00b7");
     dot.setAttribute("aria-hidden", "true");
     line.appendChild(dot);
