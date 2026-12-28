@@ -147,6 +147,10 @@ function setAdminSyncBadge(state, detail = {}) {
   if (!badge) return;
 
   badge.classList.remove("is-syncing", "is-ok", "is-error");
+  // Phone header: the menu button's dot shows the same state.
+  document
+    .getElementById("admin-menu-toggle")
+    ?.setAttribute("data-sync", state === "syncing" || state === "error" ? state : "ok");
 
   if (state === "syncing") {
     badge.classList.add("is-syncing");
@@ -6994,12 +6998,24 @@ function ensureToastUi() {
       .tb-toast-error { --tb-toast-accent: #d84343; }
       .tb-toast-info { --tb-toast-accent: #2f7ae0; }
       .tb-toast-warning { --tb-toast-accent: #e58a13; }
+      /* Phones: at the bottom, off the slim header's Help and menu
+         buttons; above the new-deploy reload bar when it shows. */
       @media (max-width: 640px) {
         .tb-toast-wrap {
-          top: 0.82rem;
+          top: auto;
+          bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
           left: 0.75rem;
           right: 0.75rem;
           width: auto;
+        }
+        body:has(#admin-deploy-bar) .tb-toast-wrap {
+          bottom: calc(8rem + env(safe-area-inset-bottom, 0px));
+        }
+        .tb-toast {
+          transform: translate3d(0, 8px, 0);
+        }
+        .tb-toast.is-visible {
+          transform: translate3d(0, 0, 0);
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -10733,6 +10749,104 @@ function setupAdminErrorMonitor() {
     );
   });
 }
+
+// Deploy watch (B1, update-sync.js): this tab runs scripts from an older
+// deploy. Offer a reload, never do it by itself, and refuse it while a form
+// has unsaved work or a save is running (TBAdminTour.hasUnsavedWork).
+function adminHasUnsavedWork() {
+  try {
+    return Boolean(window.TBAdminTour?.hasUnsavedWork?.());
+  } catch {
+    return false;
+  }
+}
+
+function showDeployReloadBar() {
+  if (document.getElementById("admin-deploy-bar")) return;
+  const bar = document.createElement("div");
+  bar.id = "admin-deploy-bar";
+  bar.className = "admin-deploy-bar";
+  bar.setAttribute("role", "status");
+  const text = document.createElement("p");
+  text.className = "admin-deploy-bar__text";
+  text.textContent = "A newer version of the admin is ready.";
+  const reload = document.createElement("button");
+  reload.type = "button";
+  reload.className = "btn btn-admin admin-deploy-bar__reload";
+  reload.textContent = "Reload now";
+  const later = document.createElement("button");
+  later.type = "button";
+  later.className = "btn btn-secondary admin-deploy-bar__later";
+  later.textContent = "Later";
+  reload.addEventListener("click", () => {
+    if (adminHasUnsavedWork()) {
+      showAdminPopup(
+        "Save or close the form you're working on first, then reload.",
+        "warning",
+      );
+      return;
+    }
+    window.location.reload();
+  });
+  later.addEventListener("click", () => bar.remove());
+  bar.append(text, reload, later);
+  document.body.appendChild(bar);
+}
+
+window.addEventListener("tb:deploy-changed", showDeployReloadBar);
+
+// Phone header (B2): Site, Logout and the sync badge sit in a small menu
+// behind #admin-menu-toggle. Desktop CSS hides the toggle and shows the
+// navbar as before. The tour opens it for its header steps.
+const adminHeaderMenu = {
+  open() {
+    const header = document.querySelector(".admin-header");
+    const toggle = document.getElementById("admin-menu-toggle");
+    if (!header || !toggle) return;
+    header.classList.add("is-menu-open");
+    toggle.setAttribute("aria-expanded", "true");
+  },
+  close({ focusToggle = false } = {}) {
+    const header = document.querySelector(".admin-header");
+    const toggle = document.getElementById("admin-menu-toggle");
+    if (!header || !toggle || !header.classList.contains("is-menu-open")) return;
+    header.classList.remove("is-menu-open");
+    toggle.setAttribute("aria-expanded", "false");
+    if (focusToggle) toggle.focus({ preventScroll: true });
+  },
+  isOpen() {
+    return Boolean(document.querySelector(".admin-header.is-menu-open"));
+  },
+};
+window.TBAdminHeaderMenu = adminHeaderMenu;
+
+function setupAdminHeaderMenu() {
+  const toggle = document.getElementById("admin-menu-toggle");
+  const menu = document.getElementById("admin-header-menu");
+  if (!toggle || !menu || toggle.dataset.bound === "true") return;
+  toggle.dataset.bound = "true";
+  toggle.addEventListener("click", () => {
+    if (adminHeaderMenu.isOpen()) adminHeaderMenu.close();
+    else adminHeaderMenu.open();
+  });
+  // Tapping Site or Logout closes it; so do Escape and a tap elsewhere.
+  menu.addEventListener("click", (event) => {
+    if (event.target.closest("a")) adminHeaderMenu.close();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && adminHeaderMenu.isOpen()) {
+      adminHeaderMenu.close({ focusToggle: menu.contains(document.activeElement) });
+    }
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!adminHeaderMenu.isOpen()) return;
+    if (toggle.contains(event.target) || menu.contains(event.target)) return;
+    // The guided tour points into the menu: leave it open under its card.
+    if (event.target.closest?.(".tour-root")) return;
+    adminHeaderMenu.close();
+  });
+}
+setupAdminHeaderMenu();
 
 // Add to initAdminPanel
 setupConnectionMonitor();

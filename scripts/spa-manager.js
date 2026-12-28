@@ -336,6 +336,15 @@ class SPAManager {
     const { updateHistory = true, restoreScroll = null } = options || {};
     if (this.isTransitioning || normalized.key === this.currentPage) return;
 
+    // A newer deploy is live and this tab still runs the old scripts
+    // (update-sync.js deploy watch): load the page for real instead of
+    // swapping it in. Only here, on a navigation the visitor asked for.
+    if (window.TokeUpdateSync && window.TokeUpdateSync.deployChanged) {
+      if (updateHistory) SPAManager.rememberPageScroll();
+      window.location.href = normalized.pushUrl || normalized.fetchUrl || url;
+      return;
+    }
+
     // Keep this page's scroll position in its history entry, so Back can
     // return to it (home layout round).
     if (updateHistory) SPAManager.rememberPageScroll();

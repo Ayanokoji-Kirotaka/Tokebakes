@@ -19,6 +19,12 @@
   // about a second; polling is only the fallback, every 4 minutes, plus a
   // check on focus / visible / online.
   const DEFAULT_SERVER_POLL_INTERVAL_MS = 4 * 60 * 1000;
+  // Deploy watch (B1): /api/version names the deployed commit. A tab open
+  // since before a deploy keeps its old scripts; once the version differs
+  // the next in-site navigation is a full page load (spa-manager.js), and
+  // the admin is offered a reload (admin.js). Never a reload by itself.
+  const DEPLOY_VERSION_URL = "/api/version";
+  const DEPLOY_CHECK_MIN_GAP_MS = 60 * 1000;
   const RECENT_CHECK_SKIP_MS = {
     "handler-registered": 10000,
     // Covers changes made just before the channel went live; a check that
@@ -219,6 +225,11 @@
       // fetched at page load is already that fresh, so catching up to it is
       // not a change "during the visit" (no "New updates" toast for it).
       this.visitBaselineVersion = 0;
+      this.deployVersion = "";
+      this.deployChanged = false;
+      this.deployCheckAt = 0;
+      this.deployCheckInFlight = null;
+      this.deployWatchOff = false;
       this.lastServerCheckReason = "";
 
       this.isServerLeader = false;
@@ -335,6 +346,7 @@
       this.boundFocusHandler = () => {
         this.resumeFromHidden();
         this.requestServerCheck("focus", true);
+        this.checkDeployVersion();
       };
       window.addEventListener("focus", this.boundFocusHandler);
 
@@ -345,6 +357,52 @@
 
       this.startServerSync();
       this.requestServerCheck("init", true);
+      this.checkDeployVersion(true);
+    }
+
+    // First answer = the version this page's scripts came with. Any failure
+    // (offline, local dev without the function, odd body) changes nothing.
+    checkDeployVersion(force = false) {
+      if (this.deployChanged || this.deployWatchOff || typeof fetch !== "function") {
+        return null;
+      }
+      if (this.deployCheckInFlight) return this.deployCheckInFlight;
+      const now = Date.now();
+      if (!force && now - this.deployCheckAt < DEPLOY_CHECK_MIN_GAP_MS) return null;
+      this.deployCheckAt = now;
+      this.deployCheckInFlight = (async () => {
+        try {
+          const response = await fetch(DEPLOY_VERSION_URL, {
+            cache: "no-store",
+            credentials: "omit",
+          });
+          // No such endpoint (a plain static server in local dev): stop
+          // asking for the rest of this page.
+          if (response.status === 404) {
+            this.deployWatchOff = true;
+            return;
+          }
+          if (!response.ok) return;
+          const body = await response.json();
+          const version = typeof body?.v === "string" ? body.v.trim().slice(0, 80) : "";
+          if (!version) return;
+          if (!this.deployVersion) {
+            this.deployVersion = version;
+            return;
+          }
+          if (version === this.deployVersion) return;
+          this.deployChanged = true;
+          window.dispatchEvent(
+            new CustomEvent("tb:deploy-changed", {
+              detail: { from: this.deployVersion, to: version },
+            })
+          );
+        } catch {
+        } finally {
+          this.deployCheckInFlight = null;
+        }
+      })();
+      return this.deployCheckInFlight;
     }
 
     handleVisibilityChange() {
@@ -362,6 +420,7 @@
       }
       this.resumeFromHidden();
       this.requestServerCheck("visible", true);
+      this.checkDeployVersion();
     }
 
     // Visible again: take over from a hidden leader, restart what paused.
@@ -570,6 +629,8 @@
         minGapMs: this.serverMinGapMs,
         lastServerCheckAt: this.lastServerCheckAt || 0,
         lastServerCheckOkAt: this.lastServerCheckOkAt || 0,
+        deployVersion: this.deployVersion || "",
+        deployChanged: this.deployChanged,
         lastServerCheckReason: this.lastServerCheckReason || "",
         contentVersion: this.getStoredContentVersion(),
         appliedVersion: this.appliedVersion || 0,
@@ -1158,6 +1219,7 @@
       }
       this.serverPollTimer = setInterval(() => {
         this.requestServerCheck("interval");
+        this.checkDeployVersion();
       }, this.serverPollIntervalMs);
     }
 

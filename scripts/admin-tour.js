@@ -257,6 +257,12 @@
       if (root) observer.observe(root, { attributes: true, attributeFilter: ["style", "hidden"] });
     });
   }
+  function openHeaderMenu() {
+    global.TBAdminHeaderMenu?.open();
+  }
+  function closeHeaderMenu() {
+    global.TBAdminHeaderMenu?.close();
+  }
   function findUnsavedWork() {
     for (const area of TOUCH_AREAS) {
       const root = $(area.root);
@@ -368,10 +374,11 @@
         done: (session) => Boolean(session.flags.tabClicked),
         showMe: () => tabButton("stats")?.click(),
       },
-      { key: "site", kind: "read", target: () => $('.admin-navbar a[href="index.html"]') },
-      { key: "sync", kind: "read", target: () => $("#admin-sync-badge") },
-      { key: "logout", kind: "read", target: () => $("#logout-btn") },
-      { key: "autologout", kind: "read", mascot: "think" },
+      // Phones keep these three in the header menu (admin.js): open it.
+      { key: "site", kind: "read", prepare: openHeaderMenu, target: () => $('.admin-navbar a[href="index.html"]') },
+      { key: "sync", kind: "read", prepare: openHeaderMenu, target: () => $("#admin-sync-badge") },
+      { key: "logout", kind: "read", prepare: openHeaderMenu, target: () => $("#logout-btn") },
+      { key: "autologout", kind: "read", mascot: "think", prepare: closeHeaderMenu },
       { key: "password", kind: "read", target: () => tabButton("settings") },
       { key: "share", kind: "read", mascot: "cheer" },
     ],
@@ -1266,6 +1273,7 @@
     const session = S.session;
     if (!session) return;
     S.session = null;
+    closeHeaderMenu();
     const signedOut = reason === "signed-out";
     let cleared = false;
     try {
@@ -1764,6 +1772,8 @@
     offerOnce,
     markClean,
     isActive: () => Boolean(S.session),
+    // Open form with changes, or a save in progress (used before a reload).
+    hasUnsavedWork: () => Boolean(findUnsavedWork()) || isBusy(),
     chapters: () => CHAPTER_ORDER.map((key) => ({ key, steps: CHAPTERS[key]().length, minutes: chapterMinutes(key) })),
   };
 
