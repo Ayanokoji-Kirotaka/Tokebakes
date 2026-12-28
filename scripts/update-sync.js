@@ -206,6 +206,10 @@
       this.serverCheckInFlight = null;
       this.lastServerCheckAt = 0;
       this.lastServerCheckOkAt = 0;
+      // Server version seen by this page's first successful check. Content
+      // fetched at page load is already that fresh, so catching up to it is
+      // not a change "during the visit" (no "New updates" toast for it).
+      this.visitBaselineVersion = 0;
       this.lastServerCheckReason = "";
 
       this.isServerLeader = false;
@@ -941,6 +945,9 @@
         ...payload,
         contentVersion: normalizedVersion,
         previousVersion: this.appliedVersion || 0,
+        liveDuringVisit:
+          this.visitBaselineVersion > 0 &&
+          (this.appliedVersion || 0) >= this.visitBaselineVersion,
         changeType: normalizedChangeType,
         changeTypes,
       };
@@ -1607,6 +1614,7 @@
             : Date.now();
 
         this.lastServerCheckOkAt = Date.now();
+        if (!this.visitBaselineVersion) this.visitBaselineVersion = Math.max(1, version);
 
         // Applied is ahead of the server: that version never existed there
         // (see the storage handler). Fall back, or the next real change would

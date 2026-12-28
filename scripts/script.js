@@ -81,7 +81,10 @@ class WebsiteAutoUpdater {
           const incomingVersion = Number(payload?.contentVersion || 0) || 0;
           const previousVersion =
             Number(payload?.previousVersion ?? this.lastAppliedVersion) || 0;
+          // Only a change made while this page was open (not the catch-up
+          // from the version stored on a previous visit).
           const shouldNotifyUser =
+            payload?.liveDuringVisit === true &&
             previousVersion > 0 &&
             incomingVersion > previousVersion &&
             (document.visibilityState || "visible") === "visible";
