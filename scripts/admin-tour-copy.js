@@ -281,6 +281,66 @@ window.TB_TOUR_COPY = {
       },
     },
 
+    orders: {
+      title: "Orders and tracking",
+      blurb: "Requests from the website, paid orders and fully booked days.",
+      celebrate: "Lovely! Every order has a home now.",
+      steps: {
+        tab: {
+          title: "Your orders",
+          text: "Tap Orders.",
+          hint: "It's in the bar of buttons. The number shows new requests.",
+        },
+        views: {
+          title: "Four little drawers",
+          text: "Requests come from the website's order form. Orders are the paid ones you're making. What's due shows today, tomorrow and this week.",
+        },
+        request: {
+          title: "A request",
+          text: "Each one has a code like R-4K7P, the same as in their WhatsApp message. Once they've paid, open it, add the final price and tap Paid. I'll have a WhatsApp message ready with their tracking link.",
+        },
+        calendar: {
+          title: "Fully booked?",
+          text: "Tap Calendar.",
+          hint: "It's the last of the small buttons.",
+        },
+        booked: {
+          title: "Close a day",
+          text: "Tap a day to mark it fully booked: the order form won't accept it. In a lesson nothing is saved, so try it!",
+        },
+      },
+    },
+
+    reviews: {
+      title: "Customer reviews",
+      blurb: "Approve reviews and add ones customers sent you.",
+      celebrate: "Sweet! Kind words, ready to shine.",
+      steps: {
+        tab: {
+          title: "Kind words",
+          text: "Tap Reviews.",
+          hint: "It's in the bar of buttons.",
+        },
+        waiting: {
+          title: "Waiting for you",
+          text: "Reviews from customers' tracking pages wait here. Read them, then tap Approve to put them on the website.",
+        },
+        add: {
+          title: "Got one on WhatsApp?",
+          text: "Tap Add a review to paste words a customer sent you.",
+          hint: "The button is just above the lists.",
+        },
+        consent: {
+          title: "Ask first",
+          text: "Only tick this once they've said yes. First name and area only, never a surname or phone number.",
+        },
+        preview: {
+          title: "Just like the website",
+          text: "This is how the card will look. In a lesson nothing is saved, so play as much as you like.",
+        },
+      },
+    },
+
     stats: {
       title: "Reading your stats",
       blurb: "Visitors, orders and your photo space.",

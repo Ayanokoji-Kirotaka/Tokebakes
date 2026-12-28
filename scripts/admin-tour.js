@@ -347,6 +347,10 @@
   // kind "read": look and tap Next. kind "do": the tour waits until she
   // does it (done), with Show me doing it for her. interactive: a read step
   // whose target can still be used (optional fields).
+  function ensureReviewForm() {
+    openTab("reviews");
+    if (!$(".reviews-form")) $("#reviews-add-btn")?.click();
+  }
   const tabStep = (key, tab) => ({
     key,
     kind: "do",
@@ -641,6 +645,76 @@
         target: () => $("#site-settings-save"),
         done: (session) => Boolean(session.flags.practiceSaved),
         showMe: () => submitForm($("#site-settings-form")),
+      },
+    ],
+
+    // Orders + Reviews (admin-orders.js / admin-reviews.js): looking only.
+    // A tap on a stage, Paid, Approve or a calendar day is a write, so
+    // practice mode refuses it ("Practice: nothing was saved").
+    orders: () => [
+      tabStep("tab", "orders"),
+      {
+        key: "views",
+        kind: "read",
+        prepare: () => openTab("orders"),
+        target: () => $(".orders-subtabs"),
+      },
+      {
+        key: "request",
+        kind: "read",
+        interactive: true,
+        prepare: () => {
+          openTab("orders");
+          const tab = $("#orders-view-tab-requests");
+          if (tab && tab.getAttribute("aria-selected") !== "true") tab.click();
+        },
+        target: () => $(".orders-card--request") || $("#orders-view"),
+      },
+      {
+        key: "calendar",
+        kind: "do",
+        prepare: () => openTab("orders"),
+        target: () => $("#orders-view-tab-calendar"),
+        done: () => $("#orders-view-tab-calendar")?.getAttribute("aria-selected") === "true",
+        showMe: (session, target) => target.click(),
+      },
+      {
+        key: "booked",
+        kind: "read",
+        interactive: true,
+        mascot: "cheer",
+        target: () => $(".orders-cal-grid") || $("#orders-view"),
+      },
+    ],
+
+    reviews: () => [
+      tabStep("tab", "reviews"),
+      {
+        key: "waiting",
+        kind: "read",
+        prepare: () => openTab("reviews"),
+        target: () => $(".reviews-section--pending") || $("#reviews-root"),
+      },
+      {
+        key: "add",
+        kind: "do",
+        prepare: () => openTab("reviews"),
+        target: () => $("#reviews-add-btn"),
+        done: () => Boolean($(".reviews-form")),
+        showMe: (session, target) => target.click(),
+      },
+      {
+        key: "consent",
+        kind: "read",
+        prepare: ensureReviewForm,
+        target: () => $("#review-form-consent")?.closest("label"),
+      },
+      {
+        key: "preview",
+        kind: "read",
+        mascot: "cheer",
+        prepare: ensureReviewForm,
+        target: () => $(".reviews-preview"),
       },
     ],
 
@@ -1116,6 +1190,7 @@
       if (reset) reset();
       else throw new Error("resetCarouselForm missing");
     });
+    attempt("review form", () => global.TBAdminReviews?.closeForm?.());
     attempt("new category", () => {
       const form = $("#category-create-form");
       if (!form) return;

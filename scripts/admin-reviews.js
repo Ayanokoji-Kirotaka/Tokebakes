@@ -659,5 +659,17 @@
     } catch {}
   }
 
-  global.TBAdminReviews = { loadTab, onAdminReady };
+  // The admin tour closes a practice form when a lesson ends (Cancel also
+  // frees the photo preview).
+  function closeForm() {
+    if (!state.editing) return;
+    const cancel = doc.querySelector(".reviews-form .orders-actions .btn-secondary");
+    if (cancel) cancel.click();
+    else {
+      state.editing = null;
+      render();
+    }
+  }
+
+  global.TBAdminReviews = { loadTab, onAdminReady, closeForm };
 })(typeof window !== "undefined" ? window : null);
