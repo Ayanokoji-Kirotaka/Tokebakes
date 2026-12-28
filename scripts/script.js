@@ -7835,8 +7835,8 @@ window.TBProductPage = (function createProductPage() {
     panel.innerHTML = buildConfiguratorMarkup("inline"); // static template
     info.appendChild(panel);
 
+    // The add-to-cart card announces the add; this stays a visible note.
     const added = el("p", "pdp-added");
-    added.setAttribute("role", "status");
     added.hidden = true;
     added.appendChild(el("span", "", "Added to cart. "));
     const cartLink = el("a", "", "View cart");
@@ -8733,7 +8733,7 @@ function showNotification(message, type = "success", options = null) {
     ? type
     : "info";
   const iconMap = {
-    success: "ok",
+    success: "✓",
     error: "!",
     info: "i",
     warning: "!",
@@ -8801,6 +8801,182 @@ function showNotification(message, type = "success", options = null) {
         ? 0
         : timeoutByType[normalizedType] || 3000;
   if (duration > 0) setTimeout(dismiss, duration);
+}
+
+/* ================== ADD-TO-CART CARD ================== */
+// One small card for "it's in your cart": thumbnail, name, options and qty,
+// View cart / Keep shopping. A new add refreshes the same card (never a
+// stack). Hides after CART_CARD_MS unless hovered or focused. Screen readers
+// hear one polite line from a separate status node, not the whole card.
+// Everything from the cart entry goes in through textContent / img.src.
+const CART_CARD_MS = 4000;
+const cartCardState = { root: null, status: null, timer: 0, hideTimer: 0, hovered: false };
+
+function ensureCartCard() {
+  if (cartCardState.root && document.body.contains(cartCardState.root)) {
+    return cartCardState.root;
+  }
+  const root = document.createElement("div");
+  root.id = "tb-cart-card";
+  root.className = "tb-cart-card";
+  root.setAttribute("role", "group");
+  root.setAttribute("aria-label", "Added to your cart");
+  root.hidden = true;
+
+  const thumb = document.createElement("img");
+  thumb.className = "tb-cart-card__thumb";
+  thumb.alt = "";
+  thumb.width = 56;
+  thumb.height = 56;
+  thumb.decoding = "async";
+
+  const text = document.createElement("div");
+  text.className = "tb-cart-card__text";
+  const line = document.createElement("p");
+  line.className = "tb-cart-card__line";
+  line.textContent = "Added to your cart 🧁";
+  const name = document.createElement("p");
+  name.className = "tb-cart-card__name";
+  const meta = document.createElement("p");
+  meta.className = "tb-cart-card__meta";
+  text.append(line, name, meta);
+
+  const actions = document.createElement("div");
+  actions.className = "tb-cart-card__actions";
+  const view = document.createElement("a");
+  view.className = "tb-cart-card__view";
+  view.href = "order.html";
+  view.textContent = "View cart";
+  const keep = document.createElement("button");
+  keep.type = "button";
+  keep.className = "tb-cart-card__keep";
+  keep.textContent = "Keep shopping";
+  actions.append(view, keep);
+
+  root.append(thumb, text, actions);
+  document.body.appendChild(root);
+
+  view.addEventListener("click", () => hideCartCard());
+  keep.addEventListener("click", () => hideCartCard());
+  root.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hideCartCard();
+  });
+  root.addEventListener("mouseenter", () => {
+    cartCardState.hovered = true;
+    clearTimeout(cartCardState.timer);
+  });
+  root.addEventListener("mouseleave", () => {
+    cartCardState.hovered = false;
+    if (!root.contains(document.activeElement)) startCartCardTimer();
+  });
+  root.addEventListener("focusin", () => clearTimeout(cartCardState.timer));
+  root.addEventListener("focusout", (event) => {
+    if (root.contains(event.relatedTarget)) return;
+    if (!cartCardState.hovered) startCartCardTimer();
+  });
+
+  if (!cartCardState.status || !document.body.contains(cartCardState.status)) {
+    const status = document.createElement("p");
+    status.id = "tb-cart-card-status";
+    status.className = "storefront-sr-only";
+    status.setAttribute("role", "status");
+    document.body.appendChild(status);
+    cartCardState.status = status;
+  }
+  cartCardState.root = root;
+  return root;
+}
+
+function startCartCardTimer() {
+  clearTimeout(cartCardState.timer);
+  cartCardState.timer = setTimeout(hideCartCard, CART_CARD_MS);
+}
+
+function hideCartCard() {
+  const root = cartCardState.root;
+  clearTimeout(cartCardState.timer);
+  if (!root || root.hidden) return;
+  // Focus inside a card that is going away would be lost: hand it back.
+  if (root.contains(document.activeElement)) {
+    try {
+      document.activeElement.blur();
+    } catch {}
+  }
+  root.classList.remove("is-visible");
+  document.documentElement.classList.remove("tb-cart-card-open");
+  clearTimeout(cartCardState.hideTimer);
+  cartCardState.hideTimer = setTimeout(() => {
+    if (!root.classList.contains("is-visible")) root.hidden = true;
+  }, 220);
+}
+
+function describeCartEntryOptions(entry) {
+  const parts = [];
+  normalizeSelectedOptionGroups(entry?.selected_options).forEach((group) => {
+    group.values.forEach((value) => {
+      parts.push(value.text ? `${value.name}: ${value.text}` : value.name);
+    });
+  });
+  return parts;
+}
+
+// trigger (optional): the button that was tapped. On a phone the card sits
+// at the bottom; if that would cover the trigger it moves under the header.
+function showCartAddedCard(entry, trigger = null) {
+  if (!entry) return;
+  const root = ensureCartCard();
+  const name = toSafeString(entry.name, "Your treat");
+  const qty = Math.max(1, Math.trunc(parseNumber(entry.quantity, 1)));
+  const options = describeCartEntryOptions(entry);
+
+  const thumb = root.querySelector(".tb-cart-card__thumb");
+  thumb.src = resolveImageForDisplay(entry.image, CART_ROW_PLACEHOLDER_IMAGE);
+  root.querySelector(".tb-cart-card__name").textContent = name;
+  root.querySelector(".tb-cart-card__meta").textContent = [
+    ...options,
+    `Qty ${qty}`,
+  ].join(" · ");
+
+  clearTimeout(cartCardState.hideTimer);
+  root.classList.remove("is-top");
+  root.style.removeProperty("--tb-cart-card-top");
+  root.hidden = false;
+  document.documentElement.classList.add("tb-cart-card-open");
+
+  if (trigger && typeof trigger.getBoundingClientRect === "function") {
+    const card = root.getBoundingClientRect();
+    const btn = trigger.getBoundingClientRect();
+    const overlaps =
+      btn.width > 0 &&
+      btn.bottom > card.top &&
+      btn.top < card.bottom &&
+      btn.right > card.left &&
+      btn.left < card.right;
+    if (overlaps) {
+      const header = document.querySelector("#site-header .header-inner");
+      const headerBottom = header
+        ? Math.max(0, header.getBoundingClientRect().bottom)
+        : 0;
+      root.style.setProperty("--tb-cart-card-top", `${Math.round(headerBottom)}px`);
+      root.classList.add("is-top");
+    }
+  }
+
+  requestAnimationFrame(() => root.classList.add("is-visible"));
+
+  // Clear, then set a frame later, so the same line is announced again.
+  const status = cartCardState.status;
+  if (status) {
+    status.textContent = "";
+    const qtyText = qty > 1 ? `${qty} of ` : "";
+    setTimeout(() => {
+      status.textContent = `Added ${qtyText}${name} to your cart.`;
+    }, 60);
+  }
+
+  if (!cartCardState.hovered && !root.contains(document.activeElement)) {
+    startCartCardTimer();
+  }
 }
 
 /* ================== BULLETPROOF NAV HIGHLIGHT ================== */
@@ -10098,7 +10274,7 @@ function submitConfiguredProduct(mode = "cart") {
 
   if (mode === "cart") {
     const addedEntry = addEntryToCart(configuredEntry);
-    showNotification("Item added to cart", "success");
+    showCartAddedCard(addedEntry || configuredEntry, isInline ? dom.addToCart : null);
     if (isInline) {
       // The panel stays: reset quantity and message, keep the selections.
       productConfiguratorState.quantity = 1;
@@ -10225,7 +10401,7 @@ function initProductCardQuickAdd() {
 
       const name = toSafeString(item.title, "Menu Item");
       const basePrice = Math.max(0, toMoney(item.price, 0));
-      addEntryToCart({
+      const quickEntry = addEntryToCart({
         id: item.id,
         name,
         image: toSafeString(item.image),
@@ -10243,7 +10419,7 @@ function initProductCardQuickAdd() {
           customMessage: "",
         }),
       });
-      showNotification("Item added to cart", "success");
+      showCartAddedCard(quickEntry, button);
 
       // The round button keeps its + icon; data-added dims it for the same
       // 1.5s the old text button showed "Added". The toast announces it.
@@ -10255,7 +10431,7 @@ function initProductCardQuickAdd() {
     } catch (error) {
       console.error("Quick add failed:", error);
       button.disabled = false;
-      showNotification("Couldn't add that item. Please try again.", "error");
+      showNotification("Hmm, that didn't go in. Please try again.", "error");
     }
   };
 
@@ -11259,7 +11435,7 @@ async function renderCartOnOrderPage(shouldValidate = true) {
         e.preventDefault();
         saveCart([]);
         renderCartOnOrderPage(false);
-        showNotification("Cart cleared", "success");
+        showNotification("All clear. Your cart is empty.", "success");
       });
     }
 
@@ -11584,7 +11760,7 @@ function setupCartEventListeners() {
       cart.splice(index, 1);
       saveCart(cart);
       renderCartOnOrderPage(false);
-      showNotification("Item removed from cart", "success");
+      showNotification("Removed from your cart.", "success");
     }
   });
 }
