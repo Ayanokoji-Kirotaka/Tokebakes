@@ -6968,14 +6968,23 @@ function ensureToastUi() {
         line-height: 1.35;
       }
       .tb-toast-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         border: none;
-        width: 1.55rem;
-        height: 1.55rem;
+        width: 44px;
+        height: 44px;
+        margin: -0.6rem -0.55rem -0.6rem 0;
+        padding: 0;
         border-radius: 999px;
         background: transparent;
         color: var(--text-light, #666);
         cursor: pointer;
         font-size: 1rem;
+      }
+      .tb-toast-close-icon {
+        width: 0.75rem;
+        height: 1rem;
       }
       .tb-toast-close:hover {
         background: color-mix(in srgb, var(--tb-toast-accent) 10%, transparent);
@@ -7054,7 +7063,22 @@ function showAdminPopup(message, type = "success", options = {}) {
   closeBtn.type = "button";
   closeBtn.className = "tb-toast-close";
   closeBtn.setAttribute("aria-label", "Dismiss notification");
-  closeBtn.textContent = "x";
+  // Same xmark glyph as the storefront sprite, inline so it shows even
+  // when the icon font hasn't loaded.
+  const svgNs = "http://www.w3.org/2000/svg";
+  const closeIcon = document.createElementNS(svgNs, "svg");
+  closeIcon.setAttribute("viewBox", "0 0 384 512");
+  closeIcon.setAttribute("aria-hidden", "true");
+  closeIcon.setAttribute("focusable", "false");
+  closeIcon.setAttribute("class", "tb-toast-close-icon");
+  const closePath = document.createElementNS(svgNs, "path");
+  closePath.setAttribute("fill", "currentColor");
+  closePath.setAttribute(
+    "d",
+    "M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z"
+  );
+  closeIcon.appendChild(closePath);
+  closeBtn.appendChild(closeIcon);
 
   toast.appendChild(icon);
   toast.appendChild(body);

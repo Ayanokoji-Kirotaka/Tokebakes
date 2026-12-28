@@ -4959,7 +4959,7 @@ window.TBStorefront = (function createStorefront() {
       const cross = document.createElement("span");
       cross.className = "storefront-active-x";
       cross.setAttribute("aria-hidden", "true");
-      cross.textContent = "×";
+      cross.appendChild(tbIcon("xmark"));
       pill.append(label, cross);
       return pill;
     };
@@ -8654,14 +8654,19 @@ function ensureToastUi() {
         line-height: 1.35;
       }
       .tb-toast-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         border: none;
-        width: 1.55rem;
-        height: 1.55rem;
+        width: 44px;
+        height: 44px;
+        margin: -0.6rem -0.55rem -0.6rem 0;
+        padding: 0;
         border-radius: 999px;
         background: transparent;
         color: var(--text-light, #666);
         cursor: pointer;
-        font-size: 1rem;
+        font-size: 1.05rem;
       }
       .tb-toast-close:hover {
         background: color-mix(in srgb, var(--tb-toast-accent) 10%, transparent);
@@ -8736,11 +8741,19 @@ function showNotification(message, type = "success", options = null) {
   const toast = document.createElement("article");
   toast.className = `tb-toast tb-toast-${normalizedType}`;
   toast.setAttribute("role", normalizedType === "error" ? "alert" : "status");
-  toast.innerHTML = `
-    <span class="tb-toast-icon" aria-hidden="true">${iconMap[normalizedType]}</span>
-    <div class="tb-toast-body">${escapeHtml(toSafeString(message, "Action completed."))}</div>
-    <button type="button" class="tb-toast-close" aria-label="Dismiss notification">x</button>
-  `;
+  const toastIcon = document.createElement("span");
+  toastIcon.className = "tb-toast-icon";
+  toastIcon.setAttribute("aria-hidden", "true");
+  toastIcon.textContent = iconMap[normalizedType];
+  const toastBody = document.createElement("div");
+  toastBody.className = "tb-toast-body";
+  toastBody.textContent = toSafeString(message, "Action completed.");
+  const toastClose = document.createElement("button");
+  toastClose.type = "button";
+  toastClose.className = "tb-toast-close";
+  toastClose.setAttribute("aria-label", "Dismiss notification");
+  toastClose.appendChild(tbIcon("xmark"));
+  toast.append(toastIcon, toastBody, toastClose);
   const actionLabel = options && toSafeString(options.actionLabel, "");
   const onAction = options && options.onAction;
   if (actionLabel && typeof onAction === "function") {
@@ -8987,8 +9000,12 @@ function ensureProductConfiguratorStyles() {
       border-bottom: 1px solid var(--border);
     }
     .pc-close {
-      width: 2.2rem;
-      height: 2.2rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      padding: 0;
       border-radius: 50%;
       border: 1px solid var(--border);
       background: var(--surface);
@@ -9304,7 +9321,7 @@ function buildConfiguratorMarkup(mode = "modal") {
     <div class="pc-backdrop" data-pc-close="true"></div>
     <div class="pc-panel" role="dialog" aria-modal="true" aria-labelledby="pc-title" aria-label="Product options">
       <div class="pc-header">
-        <button type="button" class="pc-close" data-pc-close="true" aria-label="Close configurator">x</button>
+        <button type="button" class="pc-close" data-pc-close="true" aria-label="Close configurator">${tbIconMarkup("xmark")}</button>
       </div>
       <div class="pc-scroll">
         <div class="pc-image-wrap">
@@ -11012,7 +11029,7 @@ function initBottomSheet() {
     <div id="order-bottom-sheet" class="order-bottom-sheet" aria-hidden="true" hidden style="display:none;">
       <div class="sheet-backdrop"></div>
       <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="order-sheet-title">
-        <button type="button" class="sheet-close" aria-label="Close">x</button>
+        <button type="button" class="sheet-close" aria-label="Close">${tbIconMarkup("xmark")}</button>
         <div class="sheet-head">
           <span class="sheet-mascot" aria-hidden="true"></span>
           <div class="sheet-head-text">

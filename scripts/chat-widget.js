@@ -176,14 +176,24 @@
         font-size: 0.74rem;
       }
       .tb-chat-widget-close {
-        width: 1.9rem;
-        height: 1.9rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        margin: -0.4rem -0.45rem -0.4rem 0;
+        padding: 0;
         border: none;
         border-radius: 999px;
         background: transparent;
         color: var(--tb-chat-muted);
         font-size: 1rem;
         cursor: pointer;
+      }
+      .tb-chat-widget-close-icon {
+        width: 0.8rem;
+        height: 1.05rem;
+        fill: currentColor;
       }
       .tb-chat-widget-close:hover {
         color: var(--tb-chat-text);
@@ -335,7 +345,7 @@
             <div class="tb-chat-widget-title">${toSafeString(config.storeName)}</div>
             <p class="tb-chat-widget-reply">${toSafeString(config.replyTimeText)}</p>
           </div>
-          <button type="button" class="tb-chat-widget-close" aria-label="Close chat">&times;</button>
+          <button type="button" class="tb-chat-widget-close" aria-label="Close chat"><svg class="tb-chat-widget-close-icon" viewBox="0 0 384 512" aria-hidden="true" focusable="false"><use href="#tb-i-xmark"></use></svg></button>
         </header>
         <div class="tb-chat-widget-body">
           <p class="tb-chat-widget-bubble">${toSafeString(config.welcomeMessage)}</p>
