@@ -452,7 +452,11 @@
       const img = node.querySelector?.(".rv-photo");
       if (img && previewUrl) img.src = previewUrl;
       previewSlot.replaceChildren(node);
-      if (global.TBReviews) global.requestAnimationFrame(() => global.TBReviews.syncReadMore(previewSlot));
+      if (!global.TBReviews) return;
+      // In the page already: measure now (layout is forced). First draw:
+      // once the form is in the page.
+      if (previewSlot.isConnected) global.TBReviews.syncReadMore(previewSlot);
+      else global.requestAnimationFrame(() => global.TBReviews.syncReadMore(previewSlot));
     }
     [name, area, quote, product, rating, source, received].forEach((input) => {
       input.addEventListener("input", paint);

@@ -300,7 +300,7 @@
     section.replaceChildren(head, track);
     section.hidden = false;
     if (typeof global.enhanceProductRow === "function") global.enhanceProductRow(section);
-    global.requestAnimationFrame(() => syncReadMore(section));
+    syncReadMore(section);
   }
 
   // ---------- product page ----------
@@ -333,7 +333,7 @@
     reviews.forEach((review) => list.appendChild(buildCard(review)));
     slot.replaceChildren(h2, list);
     slot.hidden = false;
-    global.requestAnimationFrame(() => syncReadMore(slot));
+    syncReadMore(slot);
   }
 
   function mount(target) {
