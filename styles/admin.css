@@ -3963,3 +3963,601 @@ html[data-overlay-ready="0"] .confirmation-dialog {
   margin: 0 0 1rem;
   font-weight: 600;
 }
+
+/* ================== ORDERS TAB (scripts/admin-orders.js) ==================
+   Requests, orders, what's due, the "Let <name> know?" box and the
+   Customer messages box. Theme variables only. */
+.admin-tab-badge {
+  min-width: 1.4rem;
+  height: 1.4rem;
+  padding: 0 0.4rem;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--danger);
+  color: var(--on-danger);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.4rem;
+  text-align: center;
+}
+
+.admin-tab-badge[hidden] {
+  display: none;
+}
+
+.orders-missing,
+.orders-empty {
+  margin: 0.5rem 0;
+  padding: 1rem;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.orders-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.orders-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.orders-subtab {
+  min-height: 44px;
+  padding: 0.5rem 0.9rem;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-pill, 999px);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.orders-subtab.is-active {
+  border-color: var(--accent-text);
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+.orders-subtab:focus-visible,
+.orders-card-head:focus-visible,
+.orders-due-open:focus-visible {
+  outline: 3px solid var(--accent-text) !important;
+  outline-offset: 2px;
+}
+
+.orders-count {
+  display: inline-block;
+  min-width: 1.3rem;
+  padding: 0 0.35rem;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.orders-count--new {
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
+.orders-tools {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.orders-search {
+  display: grid;
+  gap: 0.3rem;
+  margin-bottom: 0.9rem;
+  max-width: 420px;
+}
+
+.orders-search-label {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.orders-search-input {
+  min-height: 44px;
+  padding: 0.5rem 0.8rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.orders-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.orders-card {
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.orders-card.is-open {
+  border-color: var(--accent-text);
+}
+
+.orders-card.is-closed {
+  opacity: 0.8;
+}
+
+.orders-card-head {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  width: 100%;
+  min-height: 56px;
+  padding: 0.8rem 1rem;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.orders-code {
+  font-weight: 800;
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.orders-who {
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orders-meta,
+.orders-when {
+  grid-column: 1 / -1;
+  font-size: 0.9rem;
+  color: var(--text-light);
+}
+
+.orders-when--due {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.orders-chip {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: var(--radius-pill, 999px);
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.orders-chip--new,
+.orders-chip--paid {
+  border-color: var(--accent-text);
+  background: var(--primary-soft);
+}
+
+.orders-chip--delivered {
+  border-color: var(--brand-deep);
+  background: var(--brand-deep);
+  color: var(--on-brand-deep);
+}
+
+.orders-chip--cancelled,
+.orders-chip--not_going_ahead {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: var(--surface);
+}
+
+.orders-card-body {
+  display: grid;
+  gap: 0.9rem;
+  padding: 0 1rem 1rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.9rem;
+}
+
+.orders-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.orders-item {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.orders-item-name {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.orders-item-option {
+  font-size: 0.9rem;
+  color: var(--text-light);
+  padding-left: 1rem;
+}
+
+.orders-total-shown,
+.orders-total-line,
+.orders-balance-line {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.orders-info {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.orders-info-row {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 32%) 1fr;
+  gap: 0.6rem;
+}
+
+.orders-info dt {
+  color: var(--text-light);
+  font-size: 0.9rem;
+}
+
+.orders-info dd {
+  margin: 0;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.orders-link {
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+.orders-convert {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.orders-convert-title {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--text);
+}
+
+.orders-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0 0.8rem;
+}
+
+.orders-grid[hidden],
+.orders-field[hidden] {
+  display: none;
+}
+
+.orders-field {
+  margin-bottom: 0.4rem;
+}
+
+.orders-optional {
+  font-weight: 400;
+  color: var(--text-light);
+}
+
+.orders-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.orders-big-btn {
+  min-height: 52px;
+  font-size: 1rem;
+}
+
+.orders-small-btn {
+  min-height: 44px;
+  font-size: 0.9rem;
+}
+
+.orders-deposit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 0.8rem;
+}
+
+.orders-form-status {
+  margin: 0;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.orders-form-status:empty {
+  display: none;
+}
+
+.orders-stage-box {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.orders-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orders-timeline-step {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 7rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 10px;
+  border: 1.5px dashed var(--border-strong);
+  color: var(--text-light);
+  font-size: 0.85rem;
+}
+
+.orders-timeline-step.is-done {
+  border-style: solid;
+  color: var(--text);
+}
+
+.orders-timeline-step.is-current {
+  border-color: var(--accent-text);
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+.orders-timeline-step.is-cancelled {
+  border-color: var(--danger);
+  background: var(--surface);
+}
+
+.orders-timeline-label {
+  font-weight: 700;
+}
+
+.orders-closed {
+  margin-top: 0.5rem;
+}
+
+.orders-closed > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.orders-closed > .orders-card {
+  margin-top: 0.6rem;
+}
+
+.orders-due-group {
+  margin-bottom: 1.2rem;
+}
+
+.orders-due-group--late .orders-due-title {
+  color: var(--danger);
+}
+
+.orders-due-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+  color: var(--text);
+}
+
+.orders-due-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.orders-due-open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.6rem 0.9rem;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.orders-due-open .orders-meta {
+  grid-column: auto;
+  flex-basis: 100%;
+}
+
+.orders-add-form {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 1.2rem;
+  padding: 1rem;
+  border: 1.5px solid var(--accent-text);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.orders-add-title {
+  margin: 0;
+  color: var(--text);
+}
+
+.orders-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.orders-radio-group > legend {
+  width: 100%;
+  margin-bottom: 0.3rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.orders-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* "Let <name> know?" */
+.orders-notify-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10002;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+@media (min-width: 600px) {
+  .orders-notify-overlay {
+    align-items: center;
+  }
+}
+
+.orders-notify {
+  width: min(100%, 460px);
+  display: grid;
+  gap: 0.7rem;
+  padding: 1.1rem;
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-xl);
+}
+
+.orders-notify-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.orders-notify-mascot {
+  width: 52px;
+  flex: 0 0 auto;
+}
+
+.orders-notify-title {
+  margin: 0;
+  font-size: 1.25rem;
+  color: var(--text);
+}
+
+.orders-notify-sub {
+  margin: 0;
+  color: var(--text-light);
+}
+
+.orders-notify-preview {
+  margin: 0;
+  padding: 0.8rem;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.orders-notify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.orders-notify-actions > * {
+  flex: 1 1 auto;
+  min-height: 52px;
+  justify-content: center;
+}
+
+/* Customer messages (Content tab) */
+.order-messages-box {
+  margin-top: 2rem;
+  padding: 1.25rem;
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.order-messages-box h3 {
+  margin: 0 0 0.6rem;
+  color: var(--text);
+}
+
+.order-messages-form {
+  display: grid;
+  gap: 0.4rem;
+}
+
+@media (max-width: 600px) {
+  .orders-info-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .orders-actions > .btn {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+}

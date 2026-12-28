@@ -279,6 +279,10 @@
           <button class="admin-tab active" data-tab="menu">
             <i class="fas fa-utensils"></i> Products
           </button>
+          <button class="admin-tab" data-tab="orders">
+            <i class="fas fa-receipt"></i> Orders
+            <span class="admin-tab-badge" id="orders-tab-badge" hidden></span>
+          </button>
           <button class="admin-tab" data-tab="categories">
             <i class="fas fa-layer-group"></i> Categories
           </button>
@@ -336,6 +340,20 @@
 
         <!-- Tab Content Containers -->
         <div class="admin-tab-content">
+          <!-- Orders Tab: requests from the order form, paid orders, what's
+               due (supabase-orders-1/2 sql). Built by scripts/admin-orders.js. -->
+          <div id="orders-tab" class="tab-pane">
+            <div class="admin-section-header">
+              <h2><i class="fas fa-receipt"></i> Orders</h2>
+              <p>
+                Requests sent from the website's order form, the orders you've
+                confirmed and been paid for, and what's due. After each step you
+                can send the customer a ready WhatsApp message.
+              </p>
+            </div>
+            <div id="orders-root"></div>
+          </div>
+
           <!-- Products Tab (menu_items) -->
           <div id="menu-tab" class="tab-pane active">
             <div class="admin-section-header">
@@ -1099,12 +1117,42 @@
                 <div class="value" id="stat-avg-order">₦0</div>
                 <p class="stats-card-note">Order value sent ÷ orders sent.</p>
               </div>
-              <div class="stats-card stats-card-muted">
-                <h3>Confirmed revenue</h3>
-                <div class="value">Not tracked yet</div>
+              <div class="stats-card">
+                <h3>Requests</h3>
+                <div class="value" id="stat-requests">–</div>
                 <p class="stats-card-note">
-                  Shows here once confirmed orders and payments are recorded in
-                  the admin.
+                  Orders sent from the website's form (Orders tab). Your own
+                  devices aren't counted.
+                </p>
+              </div>
+              <div class="stats-card">
+                <h3>Paid orders</h3>
+                <div class="value" id="stat-paid-orders">–</div>
+                <p class="stats-card-note">
+                  Orders you marked paid or deposit paid. Cancelled ones aren't
+                  counted.
+                </p>
+              </div>
+              <div class="stats-card">
+                <h3>Request → order</h3>
+                <div class="value" id="stat-conversion">–</div>
+                <p class="stats-card-note">
+                  How many requests became paid orders.
+                </p>
+              </div>
+              <div class="stats-card">
+                <h3>Paid revenue</h3>
+                <div class="value" id="stat-paid-revenue">–</div>
+                <p class="stats-card-note">
+                  Money received for orders paid in this period (full payments,
+                  deposits and balances).
+                </p>
+              </div>
+              <div class="stats-card">
+                <h3>Deposits waiting</h3>
+                <div class="value" id="stat-deposits">–</div>
+                <p class="stats-card-note" id="stat-deposits-note">
+                  Orders with a deposit still waiting for the balance.
                 </p>
               </div>
             </div>
@@ -1664,6 +1712,13 @@
                 </button>
               </div>
             </form>
+
+            <!-- Customer messages (order_settings, supabase-orders-2-orders.sql).
+                 Built and saved by scripts/admin-orders.js. -->
+            <section class="order-messages-box" aria-labelledby="order-messages-title">
+              <h3 id="order-messages-title"><i class="fas fa-comment-dots"></i> Customer messages</h3>
+              <div id="order-messages-root"></div>
+            </section>
           </div>
 
           <!-- Categories Tab: public.categories + product_categories
@@ -1966,6 +2021,7 @@
     <script src="scripts/admin-idle-logout.js" defer></script>
     <script src="scripts/admin-options.js" defer></script>
     <script src="scripts/admin.js" defer></script>
+    <script src="scripts/admin-orders.js" defer></script>
     <script src="scripts/admin-tour-copy.js" defer></script>
     <script src="scripts/mascot.js" defer></script>
     <script src="scripts/admin-tour.js" defer></script>

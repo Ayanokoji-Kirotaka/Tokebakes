@@ -1,0 +1,337 @@
+/* ================== track.css ==================
+   The order tracking page (track.html, scripts/track.js). 360px first;
+   theme colours only (all 6 themes recolour it). */
+.track-page,
+#main-content > .track-page {
+  /* style.css sizes every #main-content child to the page width: this page is a narrow column. */
+  width: min(100% - 2 * var(--page-gutter, 16px), 640px);
+  max-width: 640px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 1.25rem 0 3rem;
+}
+
+.track-main {
+  display: grid;
+  gap: 1rem;
+}
+
+.track-loading {
+  padding: 2rem 0;
+  text-align: center;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.track-card {
+  padding: 1.1rem;
+  border: 1.5px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+}
+
+.track-hero {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.track-mascot {
+  flex: 0 0 auto;
+  width: 78px;
+}
+
+.track-hero-text {
+  min-width: 0;
+}
+
+.track-eyebrow {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.track-title {
+  margin: 0.1rem 0 0.3rem;
+  font-family: var(--font-display, inherit);
+  font-size: clamp(1.45rem, 6vw, 1.9rem);
+  line-height: 1.15;
+  color: var(--text);
+}
+
+.track-line {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.track-cancelled-note {
+  margin: 1rem 0 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 12px;
+  border: 1.5px dashed var(--danger);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Timeline: vertical, a soft line joining the dots. */
+.track-timeline {
+  position: relative;
+  display: grid;
+  gap: 0.15rem;
+  margin: 1.2rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.track-step {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8rem;
+  padding: 0.45rem 0.6rem 0.45rem 0.3rem;
+  border-radius: 14px;
+}
+
+.track-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: calc(0.3rem + 15px);
+  top: calc(0.45rem + 32px);
+  bottom: calc(-0.15rem - 0.45rem);
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 3px;
+  background: var(--border-strong);
+}
+
+.track-step.is-done:not(:last-child)::before {
+  background: var(--accent-text);
+}
+
+.track-dot {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2.5px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--on-primary);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.track-step.is-done .track-dot {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.track-step.is-current {
+  background: var(--primary-soft);
+}
+
+.track-step.is-current .track-dot {
+  border-color: var(--accent-text);
+  background: var(--surface);
+  box-shadow: 0 0 0 4px var(--surface-2);
+}
+
+.track-step.is-current .track-dot::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent-text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .track-step.is-current .track-dot::after {
+    animation: trackPulse 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes trackPulse {
+  50% {
+    transform: scale(0.7);
+  }
+}
+
+.track-step-body {
+  display: grid;
+  gap: 0.05rem;
+  padding-top: 0.2rem;
+}
+
+.track-step-label {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.track-step:not(.is-done):not(.is-current) .track-step-label {
+  color: var(--text-light);
+}
+
+.track-step-time {
+  font-size: 0.88rem;
+  color: var(--text-light);
+}
+
+.track-step.is-current .track-step-time {
+  color: var(--text);
+}
+
+.track-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Details */
+.track-h2 {
+  margin: 0 0 0.7rem;
+  font-size: 1.2rem;
+  color: var(--text);
+}
+
+.track-items {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.9rem;
+  padding: 0;
+  list-style: none;
+}
+
+.track-item {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.track-item-name {
+  font-weight: 700;
+}
+
+.track-item-option {
+  padding-left: 1rem;
+  font-size: 0.9rem;
+  color: var(--text-light);
+}
+
+.track-facts {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding-top: 0.8rem;
+  border-top: 1.5px dashed var(--border);
+}
+
+.track-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.track-row dt {
+  color: var(--text-light);
+}
+
+.track-row dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.track-row--total dt,
+.track-row--total dd {
+  font-weight: 800;
+  color: var(--text);
+}
+
+.track-row--due dt,
+.track-row--due dd {
+  font-weight: 800;
+  color: var(--accent-text);
+}
+
+.track-balance-note {
+  margin: 0.8rem 0 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Buttons */
+.track-chat,
+.track-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 0.9rem;
+  border-radius: 999px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.track-chat .tb-icon {
+  width: 1.2em;
+  height: 1.2em;
+  fill: currentColor;
+}
+
+.track-help-text {
+  margin: 0;
+  color: var(--text);
+}
+
+.track-home-link {
+  display: inline-block;
+  margin-top: 0.9rem;
+  min-height: 44px;
+  line-height: 44px;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+.track-chat:focus-visible,
+.track-retry:focus-visible,
+.track-home-link:focus-visible {
+  outline: 3px solid var(--accent-text) !important;
+  outline-offset: 3px;
+}
+
+@media (min-width: 600px) {
+  .track-page {
+    padding-top: 2rem;
+  }
+
+  .track-card {
+    padding: 1.5rem;
+  }
+
+  .track-mascot {
+    width: 96px;
+  }
+
+  .track-chat,
+  .track-retry {
+    width: auto;
+    padding-inline: 1.6rem;
+  }
+}

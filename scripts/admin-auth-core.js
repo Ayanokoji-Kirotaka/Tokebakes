@@ -39,6 +39,9 @@
     "get_store_stats",
     "get_storage_usage",
     "is_admin",
+    // Read-only (supabase-orders-2-orders.sql / -4-booked-days.sql).
+    "get_order_stats",
+    "get_unavailable_dates",
   ]);
   const PRACTICE_MESSAGE = "Practice: nothing was saved";
 

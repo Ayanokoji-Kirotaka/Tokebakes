@@ -1216,6 +1216,12 @@ async function loadAdminTabData(tabId, force = false) {
     return;
   }
 
+  // Orders (scripts/admin-orders.js). Reloaded on every visit.
+  if (tabId === "orders") {
+    await window.TBAdminOrders?.loadTab(force);
+    return;
+  }
+
   if (tabId === "carousel") {
     await renderCarouselItems();
     loadedAdminTabs.add(tabId);
@@ -1258,6 +1264,8 @@ async function loadAdminTabData(tabId, force = false) {
     // Only mark it loaded on success, so a failed load retries on the next
     // tab click; a loaded form is not re-filled over unsaved edits.
     if (await loadSiteSettingsPanel()) loadedAdminTabs.add(tabId);
+    // Customer messages box (scripts/admin-orders.js), its own form.
+    Promise.resolve(window.TBAdminOrders?.loadMessages()).catch(() => {});
   }
 }
 
@@ -3693,6 +3701,8 @@ async function backfillMenuThumbs() {
 }
 
 function preloadAdminTabsInBackground() {
+  // Orders: new-request badge + the privacy clean-up (scripts/admin-orders.js).
+  Promise.resolve(window.TBAdminOrders?.onAdminReady()).catch(() => {});
   const run = () => {
     Promise.allSettled([
       loadAdminTabData("menu"),
@@ -4298,6 +4308,8 @@ async function loadStatsPanel(force = false) {
   }
 
   setStatsStatus("Loading stats...");
+  // Order cards (scripts/admin-orders.js, get_order_stats): independent.
+  Promise.resolve(window.TBAdminOrders?.loadStats(days)).catch(() => {});
   const requestOptions = {
     authRequired: true,
     suppressNotifications: true,

@@ -18,6 +18,12 @@
 .tb-mascot-arm { fill: none; stroke: var(--primary-strong); stroke-width: 3; stroke-linecap: round; }
 .tb-mascot-hand { fill: var(--primary-strong); }
 .tb-mascot-wave { transform-origin: 62px 56px; }
+/* Tracking page expressions (bake, ride, love, sad) */
+.tb-mascot-spoon { fill: none; stroke: var(--secondary); stroke-width: 2; stroke-linecap: round; }
+.tb-mascot-spoon-bowl { fill: var(--secondary); }
+.tb-mascot-steam, .tb-mascot-motion { fill: none; stroke: var(--secondary); stroke-width: 2; stroke-linecap: round; opacity: 0.55; }
+.tb-mascot-heart { fill: var(--danger); }
+.tb-mascot-tear { fill: var(--surface-2); stroke: var(--secondary); stroke-width: 0.8; }
 
 @media (prefers-reduced-motion: no-preference) {
   .tb-mascot-wave { animation: tbMascotWave 1.2s ease-in-out 2; }
