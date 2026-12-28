@@ -30,8 +30,15 @@ html[data-shop-view="list"] .reviews-home {
 }
 
 @media (max-width: 768px) {
+  /* One note card per page; every card is a stop (style.css snaps only
+     every other product card). */
   .reviews-row .reviews-track {
-    grid-auto-columns: calc(100% - 8px);
+    grid-auto-columns: 100%;
+  }
+
+  .reviews-row .reviews-track > * {
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
   }
 }
 

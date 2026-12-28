@@ -3535,6 +3535,195 @@ function enhanceProductRow(section) {
   }
   section.dataset.rowNav = "true";
   update();
+  tbRowSlider(section, track, heading);
+}
+
+// ---- Phone row slider (≤768px) ----
+// Product rows (and the reviews row) on phones: two cards per page (one
+// note card for reviews; style.css / reviews.css), a swipe snaps exactly one
+// page, 44px ← → buttons at the row's edges, and the row moves on by itself
+// every ROW_AUTO_ADVANCE_MS, back to the start after the last page.
+// It waits while the row is touched (and ROW_PAUSE_AFTER_TOUCH_MS after),
+// while focus is inside it, while it's off screen, while the tab is hidden
+// and while the order sheet, the menu or search is open. With reduced
+// motion it never moves by itself (snapping and the buttons still work).
+// Desktop is unchanged (head prev/next above). One timer per visible row.
+const ROW_AUTO_ADVANCE_MS = 3000;
+const ROW_PAUSE_AFTER_TOUCH_MS = 6000;
+const ROW_SLIDER_PHONE_QUERY = "(max-width: 768px)";
+
+function tbRowSlider(section, track, label = "products") {
+  if (!section || !track || track.dataset.rowSlider === "true") return;
+  track.dataset.rowSlider = "true";
+  const phone = window.matchMedia ? window.matchMedia(ROW_SLIDER_PHONE_QUERY) : null;
+  const reduce = window.matchMedia
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : null;
+
+  // The edge buttons sit over the track: a plain wrapper gives them a box
+  // (no size or position change for the track itself).
+  const frame = document.createElement("div");
+  frame.className = "row-slider";
+  track.parentNode.insertBefore(frame, track);
+  frame.appendChild(track);
+  const makeEdge = (direction) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `row-slider-btn row-slider-btn--${direction}`;
+    button.setAttribute("aria-controls", track.id);
+    button.setAttribute(
+      "aria-label",
+      `${direction === "prev" ? "Previous" : "Next"} ${label}`,
+    );
+    button.appendChild(tbIcon("chevron"));
+    button.addEventListener("click", () => {
+      pauseFor(ROW_PAUSE_AFTER_TOUCH_MS);
+      page(direction === "prev" ? -1 : 1);
+    });
+    frame.appendChild(button);
+    return button;
+  };
+  const prevBtn = makeEdge("prev");
+  const nextBtn = makeEdge("next");
+
+  let pausedUntil = 0;
+  let touching = false;
+  let visible = false;
+  let timer = 0;
+
+  const maxScroll = () => track.scrollWidth - track.clientWidth;
+  const atEnd = () => track.scrollLeft >= maxScroll() - 4;
+  const smooth = () => (reduce && reduce.matches ? "auto" : "smooth");
+  // One page = the visible width plus one gap; snapping settles it exactly
+  // on the next pair.
+  function page(step) {
+    const styles = getComputedStyle(track);
+    const gap = parseFloat(styles.columnGap) || 0;
+    const width =
+      track.clientWidth -
+      (parseFloat(styles.paddingLeft) || 0) -
+      (parseFloat(styles.paddingRight) || 0) +
+      gap;
+    track.scrollBy({ left: step * width, behavior: smooth() });
+  }
+  function updateEdges() {
+    const overflow = maxScroll() > 1;
+    frame.classList.toggle("has-overflow", overflow);
+    prevBtn.disabled = !overflow || track.scrollLeft <= 4;
+    nextBtn.disabled = !overflow || atEnd();
+  }
+  function pauseFor(ms) {
+    pausedUntil = Math.max(pausedUntil, Date.now() + ms);
+  }
+  function overlayOpen() {
+    const body = document.body.classList;
+    return (
+      body.contains("tb-order-sheet-open") ||
+      body.contains("tb-menu-open") ||
+      body.contains("tb-search-open")
+    );
+  }
+  function canAdvance() {
+    return (
+      section.isConnected &&
+      visible &&
+      !touching &&
+      Date.now() >= pausedUntil &&
+      document.visibilityState !== "hidden" &&
+      !(reduce && reduce.matches) &&
+      !(phone && !phone.matches) &&
+      !overlayOpen() &&
+      !section.contains(document.activeElement) &&
+      maxScroll() > 1
+    );
+  }
+  function tick() {
+    timer = 0;
+    if (!section.isConnected) {
+      stop();
+      return;
+    }
+    if (canAdvance()) {
+      if (atEnd()) track.scrollTo({ left: 0, behavior: smooth() });
+      else page(1);
+    }
+    schedule();
+  }
+  function schedule() {
+    clearTimeout(timer);
+    timer = 0;
+    if (!visible || !section.isConnected) return;
+    if (phone && !phone.matches) return;
+    if (reduce && reduce.matches) return;
+    timer = setTimeout(tick, ROW_AUTO_ADVANCE_MS);
+  }
+  function stop() {
+    clearTimeout(timer);
+    timer = 0;
+    if (observer) observer.disconnect();
+  }
+
+  // Touch / mouse / wheel / keyboard inside the row: wait, then carry on
+  // from wherever the customer left it.
+  const hold = () => {
+    touching = true;
+    pauseFor(ROW_PAUSE_AFTER_TOUCH_MS);
+  };
+  const release = () => {
+    touching = false;
+    pauseFor(ROW_PAUSE_AFTER_TOUCH_MS);
+  };
+  track.addEventListener("touchstart", hold, { passive: true });
+  track.addEventListener("pointerdown", hold, { passive: true });
+  track.addEventListener("touchend", release, { passive: true });
+  track.addEventListener("touchcancel", release, { passive: true });
+  track.addEventListener("pointerup", release, { passive: true });
+  track.addEventListener("pointercancel", release, { passive: true });
+  track.addEventListener("wheel", () => pauseFor(ROW_PAUSE_AFTER_TOUCH_MS), { passive: true });
+  section.addEventListener("focusin", () => pauseFor(ROW_PAUSE_AFTER_TOUCH_MS));
+  section.addEventListener("focusout", () => pauseFor(ROW_PAUSE_AFTER_TOUCH_MS));
+
+  let edgeFrame = 0;
+  track.addEventListener(
+    "scroll",
+    () => {
+      if (!edgeFrame) {
+        edgeFrame = requestAnimationFrame(() => {
+          edgeFrame = 0;
+          updateEdges();
+        });
+      }
+    },
+    { passive: true },
+  );
+  track.addEventListener("scrollend", updateEdges, { passive: true });
+  if (typeof ResizeObserver === "function") new ResizeObserver(updateEdges).observe(track);
+
+  // Runs only while at least half the row is on screen.
+  const observer =
+    typeof IntersectionObserver === "function"
+      ? new IntersectionObserver(
+          (entries) => {
+            visible = entries.some((entry) => entry.isIntersecting);
+            if (visible) schedule();
+            else clearTimeout(timer);
+          },
+          { threshold: 0.5 },
+        )
+      : null;
+  if (observer) observer.observe(track);
+  const onChange = () => {
+    updateEdges();
+    schedule();
+  };
+  if (phone && phone.addEventListener) phone.addEventListener("change", onChange);
+  if (reduce && reduce.addEventListener) reduce.addEventListener("change", onChange);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") clearTimeout(timer);
+    else schedule();
+  });
+  track.__tbRowSlider = { page, canAdvance, pauseFor, updateEdges };
+  updateEdges();
 }
 
 function renderMenuItems(container, items) {

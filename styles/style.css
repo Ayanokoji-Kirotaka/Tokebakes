@@ -5060,10 +5060,76 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
     justify-content: start;
   }
 
+  /* Phone rows page by two (script.js tbRowSlider): exactly two cards
+     across, a snap point on every other card, and scroll-snap-stop so one
+     swipe moves one page. */
   .product-row-track {
-    grid-auto-columns: calc((100% - 12px) / 2.2);
+    grid-auto-columns: calc((100% - 12px) / 2);
     gap: 12px;
     padding-block: 8px 1.25rem;
+  }
+
+  .product-row-track > * {
+    scroll-snap-align: none;
+  }
+
+  .product-row-track > :nth-child(odd) {
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+}
+
+/* Phone row slider: 44px ← → over the row's edges (hidden on desktop,
+   where the head buttons do this; hidden at either end of the row). */
+.row-slider {
+  position: relative;
+}
+
+.row-slider-btn {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .row-slider.has-overflow .row-slider-btn {
+    position: absolute;
+    top: 50%;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+    transform: translateY(-50%);
+    cursor: pointer;
+    transition: opacity var(--motion-fast) ease;
+  }
+
+  .row-slider-btn--prev {
+    left: -8px;
+  }
+
+  .row-slider-btn--prev .tb-icon {
+    transform: scaleX(-1);
+  }
+
+  .row-slider-btn--next {
+    right: -8px;
+  }
+
+  .row-slider.has-overflow .row-slider-btn:disabled {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .row-slider-btn:focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
   }
 }
 
