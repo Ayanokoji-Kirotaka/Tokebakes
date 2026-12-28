@@ -10703,6 +10703,43 @@ function setOrderSheetFormState(sheet, formState, prepared) {
   if (slot) slot.hidden = true;
 }
 
+// Fully booked days for the order form (get_unavailable_dates, see
+// supabase/supabase-orders-4-booked-days.sql): dates only, fetched when the
+// form opens, kept for 2 minutes. Any failure (or the SQL not run yet)
+// blocks nothing.
+const UNAVAILABLE_DATES_ENDPOINT = "/rest/v1/rpc/get_unavailable_dates";
+const UNAVAILABLE_DATES_TTL_MS = 2 * 60 * 1000;
+let unavailableDatesCache = { at: 0, promise: null };
+
+function loadUnavailableDates() {
+  const now = Date.now();
+  if (unavailableDatesCache.promise && now - unavailableDatesCache.at < UNAVAILABLE_DATES_TTL_MS) {
+    return unavailableDatesCache.promise;
+  }
+  if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) return Promise.resolve([]);
+  const promise = fetch(`${SUPABASE_CONFIG.URL}${UNAVAILABLE_DATES_ENDPOINT}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: SUPABASE_CONFIG.ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_CONFIG.ANON_KEY}`,
+    },
+    body: "{}",
+  })
+    .then((response) => (response.ok ? response.json() : []))
+    .then((dates) =>
+      Array.isArray(dates)
+        ? dates.filter((d) => /^\d{4}-\d{2}-\d{2}/.test(String(d))).map((d) => String(d).slice(0, 10))
+        : [],
+    )
+    .catch(() => {
+      unavailableDatesCache = { at: 0, promise: null };
+      return [];
+    });
+  unavailableDatesCache = { at: now, promise };
+  return promise;
+}
+
 function mountOrderFormInSheet(sheet, prepared) {
   const panel = sheet.querySelector(".sheet-panel");
   const mounted = window.TBOrderForm?.mount(panel, prepared, {
@@ -10712,6 +10749,7 @@ function mountOrderFormInSheet(sheet, prepared) {
     itemOptionLines: getOrderItemOptionLines,
     waPhone: BUSINESS_PHONE_WAME,
     requestSend: () => sheet.querySelector("#order-via-whatsapp")?.click(),
+    loadUnavailableDates,
   });
   setOrderSheetFormState(sheet, mounted ? "ready" : "fallback", prepared);
 }

@@ -37,7 +37,11 @@
     purgeRequests: "/rest/v1/rpc/purge_old_requests",
     purgeOrders: "/rest/v1/rpc/purge_old_orders",
     stats: "/rest/v1/rpc/get_order_stats",
+    bookedDays: "/rest/v1/booked_days",
+    setBooked: "/rest/v1/rpc/admin_set_booked_day",
   };
+  const BOOKED_MISSING_MESSAGE =
+    "The calendar needs a database update first: run supabase/supabase-orders-4-booked-days.sql in Supabase, then reload this page.";
   const MISSING_SQL_MESSAGE =
     "Orders need a database update first: run supabase/supabase-orders-1-requests.sql and then supabase-orders-2-orders.sql in Supabase, then reload this page.";
   const LAGOS_OFFSET_MS = 60 * 60 * 1000;
@@ -101,7 +105,9 @@
     root: null,
     badgeTimer: 0,
     readyDone: false,
-    extraViews: {}, // key -> { render(container) } (Part 4 calendar)
+    extraViews: {}, // key -> { render(container, api) }
+    calMonth: "", // "YYYY-MM" shown in the calendar
+    booked: null, // Set of "YYYY-MM-DD", null = not loaded, false = SQL not run
   };
 
   // ---------- helpers ----------
@@ -1151,6 +1157,8 @@
     if (root && !root.firstChild) root.replaceChildren(el("p", "orders-empty", "Loading orders…"));
     try {
       await loadData();
+      // The calendar reads booked days again when it's next shown.
+      if (state.booked !== false) state.booked = null;
     } catch (error) {
       if (isMissingSql(error)) state.supported = false;
       else if (root) {
@@ -1293,6 +1301,183 @@
     root.replaceChildren(form);
     return true;
   }
+
+
+  // ---------- calendar (fully booked days) ----------
+  // Tap a day to close it on the website's order form (booked_days); tap
+  // again to open it. "Max paid orders per day" closes busy days by itself.
+  // Only PAID orders count (unpaid requests never do).
+  const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+  async function loadBooked() {
+    try {
+      const rows = await request(`${ENDPOINTS.bookedDays}?select=day&order=day.asc&limit=1000`);
+      state.booked = new Set((Array.isArray(rows) ? rows : []).map((r) => str(r.day).slice(0, 10)));
+    } catch (error) {
+      state.booked = isMissingSql(error) ? false : new Set();
+    }
+  }
+
+  function paidCountByDay() {
+    const counts = new Map();
+    state.orders.forEach((o) => {
+      if (o.stage === "cancelled" || !o.paid_at || !o.date_needed) return;
+      counts.set(o.date_needed, (counts.get(o.date_needed) || 0) + 1);
+    });
+    return counts;
+  }
+
+  function renderCalendar(body) {
+    if (state.booked === null) {
+      body.appendChild(el("p", "form-help", "Loading the calendar…"));
+      loadBooked().then(() => {
+        if (state.view === "calendar") render();
+      });
+      return;
+    }
+    if (state.booked === false) {
+      body.appendChild(el("p", "orders-missing", BOOKED_MISSING_MESSAGE));
+      return;
+    }
+    const today = lagosToday();
+    const lastDay = addDays(today, 365);
+    if (!state.calMonth) state.calMonth = today.slice(0, 7);
+    const [year, month] = state.calMonth.split("-").map(Number);
+    const counts = paidCountByDay();
+    const max = state.maxPerDay;
+
+    body.appendChild(
+      el(
+        "p",
+        "form-help",
+        "Tap a day to mark it fully booked: the website's order form won't accept it. Tap again to open it. Only paid orders are counted.",
+      ),
+    );
+
+    // Month switcher
+    const nav = el("div", "orders-cal-nav");
+    const monthName = (() => {
+      try {
+        return new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, 1)));
+      } catch {
+        return state.calMonth;
+      }
+    })();
+    const shift = (delta) => {
+      const d = new Date(Date.UTC(year, month - 1 + delta, 1));
+      state.calMonth = d.toISOString().slice(0, 7);
+      render();
+      doc.querySelector(`.orders-cal-nav [data-step="${delta}"]`)?.focus();
+    };
+    const prev = button("", "btn btn-secondary btn-small orders-cal-step", "arrow-left");
+    prev.dataset.step = "-1";
+    prev.setAttribute("aria-label", "Previous month");
+    prev.disabled = state.calMonth <= today.slice(0, 7);
+    prev.addEventListener("click", () => shift(-1));
+    const next = button("", "btn btn-secondary btn-small orders-cal-step", "arrow-right");
+    next.dataset.step = "1";
+    next.setAttribute("aria-label", "Next month");
+    next.disabled = state.calMonth >= lastDay.slice(0, 7);
+    next.addEventListener("click", () => shift(1));
+    const title = el("h3", "orders-cal-title", monthName);
+    title.id = "orders-cal-title";
+    title.setAttribute("aria-live", "polite");
+    nav.append(prev, title, next);
+    body.appendChild(nav);
+
+    const grid = el("div", "orders-cal-grid");
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-labelledby", title.id);
+    WEEKDAYS.forEach((w) => {
+      const head = el("span", "orders-cal-weekday", w);
+      head.setAttribute("aria-hidden", "true");
+      grid.appendChild(head);
+    });
+    const first = new Date(Date.UTC(year, month - 1, 1));
+    const lead = (first.getUTCDay() + 6) % 7; // Monday first
+    for (let i = 0; i < lead; i += 1) grid.appendChild(el("span", "orders-cal-blank"));
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      const key = `${state.calMonth}-${String(d).padStart(2, "0")}`;
+      const count = counts.get(key) || 0;
+      const marked = state.booked.has(key);
+      const full = Boolean(max) && count >= max;
+      const past = key < today || key > lastDay;
+      const cell = el("button", `orders-cal-day${marked ? " is-booked" : ""}${full ? " is-full" : ""}${key === today ? " is-today" : ""}`);
+      cell.type = "button";
+      cell.dataset.day = key;
+      cell.disabled = past;
+      cell.setAttribute("aria-pressed", marked ? "true" : "false");
+      cell.appendChild(el("span", "orders-cal-num", String(d)));
+      if (count) cell.appendChild(el("span", "orders-cal-count", `${count} paid`));
+      if (marked) cell.appendChild(el("span", "orders-cal-flag", "Booked"));
+      else if (full) cell.appendChild(el("span", "orders-cal-flag", `Full (${count} paid)`));
+      const parts = [formatDay(key), count ? `${count} paid ${count === 1 ? "order" : "orders"}` : "no paid orders"];
+      if (marked) parts.push("marked fully booked");
+      else if (full) parts.push("full (daily limit)");
+      cell.setAttribute("aria-label", parts.join(", "));
+      cell.addEventListener("click", () => toggleBooked(key, !marked, cell));
+      grid.appendChild(cell);
+    }
+    body.appendChild(grid);
+    body.appendChild(renderMaxPerDay());
+  }
+
+  async function toggleBooked(day, booked, cell) {
+    const out = await act(`booked-${day}`, [cell], booked ? "Marking the day booked" : "Opening the day", () =>
+      request(ENDPOINTS.setBooked, "POST", { p_day: day, p_booked: booked }),
+    );
+    if (out.practice || out.skipped) return;
+    if (!out.ok) {
+      notify(errorText(out.error, "Couldn't change that day. Please try again."), "error");
+      return;
+    }
+    if (booked) state.booked.add(day);
+    else state.booked.delete(day);
+    notify(booked ? `${formatDay(day)} is fully booked on the website.` : `${formatDay(day)} is open again.`, "success");
+    render();
+    doc.querySelector(`.orders-cal-day[data-day="${day}"]`)?.focus();
+  }
+
+  function renderMaxPerDay() {
+    const box = el("form", "orders-cal-max");
+    box.noValidate = true;
+    const field = textField("orders-max-per-day", "Max paid orders per day", {
+      type: "number",
+      max: 0,
+      value: state.maxPerDay ? String(state.maxPerDay) : "",
+      help: "Days with this many paid orders close on the order form by themselves. Leave empty for no limit.",
+      attrs: { min: "1", max: "100", step: "1", inputmode: "numeric" },
+    });
+    const status = el("p", "orders-form-status");
+    status.setAttribute("role", "status");
+    const save = button("Save limit", "btn btn-admin", "save");
+    save.type = "submit";
+    box.append(field.wrap, save, status);
+    box.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const raw = field.input.value.trim();
+      const value = raw === "" ? null : Number(raw);
+      if (value !== null && (!Number.isInteger(value) || value < 1 || value > 100)) {
+        status.textContent = "Use a whole number from 1 to 100, or leave it empty.";
+        field.input.focus();
+        return;
+      }
+      const out = await act("orders-max-per-day", [save], "Saving the limit", () =>
+        request(`${ENDPOINTS.settings}?id=eq.1`, "PATCH", { max_paid_per_day: value, updated_at: new Date().toISOString() }),
+      );
+      if (out.practice || out.skipped) return;
+      if (!out.ok) {
+        status.textContent = errorText(out.error, "Couldn't save. Please try again.");
+        return;
+      }
+      state.maxPerDay = value;
+      notify(value ? `Days close at ${value} paid ${value === 1 ? "order" : "orders"}.` : "No daily limit.", "success");
+      render();
+    });
+    return box;
+  }
+  state.extraViews.calendar = { render: renderCalendar };
 
   const api = {
     loadTab,

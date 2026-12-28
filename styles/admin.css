@@ -4696,3 +4696,96 @@ html[data-overlay-ready="0"] .confirmation-dialog {
 .home-section-field[hidden] {
   display: none;
 }
+
+/* Orders > Calendar (fully booked days) */
+.orders-cal-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  max-width: 640px;
+  margin: 0.8rem 0;
+}
+
+.orders-cal-step {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.orders-cal-title {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--text);
+}
+
+.orders-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 640px;
+}
+
+.orders-cal-weekday {
+  padding-bottom: 0.2rem;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-light);
+}
+
+.orders-cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  min-height: 64px;
+  padding: 6px 2px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.orders-cal-day:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.orders-cal-day.is-today {
+  border-color: var(--accent-text);
+}
+
+.orders-cal-day.is-full {
+  background: var(--surface-2);
+}
+
+.orders-cal-day.is-booked {
+  border-color: var(--danger-strong);
+  background: var(--danger-strong);
+  color: var(--on-danger);
+}
+
+.orders-cal-day:focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.orders-cal-num {
+  font-weight: 800;
+}
+
+.orders-cal-count,
+.orders-cal-flag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.orders-cal-max {
+  max-width: 420px;
+  margin-top: 1.25rem;
+}

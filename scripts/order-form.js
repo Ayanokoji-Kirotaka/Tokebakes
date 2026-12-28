@@ -29,7 +29,10 @@
                       {ok:true, url, request}  (request = RPC payload)
      celebrate(fromEl)            sprinkle burst + cheering mascot
    ctx: { noticeDays, formatPrice, itemMessageLines, itemOptionLines,
-          waPhone, requestSend }
+          waPhone, requestSend, loadUnavailableDates }
+   loadUnavailableDates() -> Promise<["YYYY-MM-DD", ...]>: fully booked days
+   (get_unavailable_dates). Checked when the date changes and on send; if
+   it fails, no day is blocked.
    ==================================================== */
 (function initTbOrderForm(global) {
   if (!global || global.TBOrderForm) return;
@@ -58,6 +61,8 @@
     expression: "",
     minDate: "",
     maxDate: "",
+    // Fully booked days (Lagos "YYYY-MM-DD"), from ctx.loadUnavailableDates.
+    unavailable: new Set(),
     // The last request sent: same details again = same code + client id.
     lastSend: null,
   };
@@ -509,6 +514,7 @@
             : "That day has already passed. Please pick today or later.";
         }
         if (data.date > state.maxDate) return "That's a long way off! Please pick a date within the next year.";
+        if (state.unavailable.has(data.date)) return BOOKED_MESSAGE;
         return "";
       }
       default:
@@ -517,6 +523,8 @@
   }
 
   const CHECKED = ["name", "phone", "method", "address", "date"];
+  const BOOKED_MESSAGE = "We're all booked up that day 🧁 Pick another, or message us for anything urgent.";
+  const isBookedDate = () => state.unavailable.has(String(state.els.date?.input.value || "").trim());
 
   function noticeText(days) {
     return days === 1 ? "1 day" : `${days} days`;
@@ -607,6 +615,7 @@
         validate({ keys: ["date"] });
       }
       refreshMascot();
+      if (key === "date" && isBookedDate()) setMascot("think");
     });
 
     form.addEventListener("focusout", (event) => {
@@ -664,6 +673,30 @@
       : "Short and sweet, like “Happy birthday Tolu!”";
     describe("cake");
     if (state.touched.has("date")) validate({ keys: ["date"] });
+    loadUnavailable(ctx);
+  }
+
+  // Booked days arrive after the form shows: re-check a date already chosen.
+  function loadUnavailable(ctx) {
+    if (typeof ctx?.loadUnavailableDates !== "function") return;
+    let pending;
+    try {
+      pending = Promise.resolve(ctx.loadUnavailableDates());
+    } catch {
+      return;
+    }
+    pending
+      .then((dates) => {
+        state.unavailable = new Set((Array.isArray(dates) ? dates : []).map((d) => String(d).slice(0, 10)));
+        if (!state.form || !state.els.date) return;
+        if (state.touched.has("date") || isBookedDate()) {
+          state.touched.add("date");
+          validate({ keys: ["date"] });
+          refreshMascot();
+          if (isBookedDate()) setMascot("think");
+        }
+      })
+      .catch(() => {});
   }
 
   // ---------- message ----------
