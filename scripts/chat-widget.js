@@ -25,6 +25,12 @@
     prevFocus: null,
     keyboardOffset: 0,
     viewportFrame: 0,
+    // Phones: the launcher hides while a page field has focus or the
+    // on-screen keyboard looks open, so it never rides up over the keyboard
+    // (WebViews such as WhatsApp's resize the layout viewport).
+    keyboardLikely: false,
+    tallestByWidth: Object.create(null),
+    focusFrame: 0,
   };
 
   const toSafeString = (value, fallback = "") => {
@@ -115,7 +121,7 @@
         right: 0;
         bottom: 4.45rem;
         width: min(380px, calc(100vw - 1.5rem));
-        max-height: min(74vh, 520px);
+        max-height: min(74vh, 520px, var(--tb-chat-panel-max, 520px));
         background:
           linear-gradient(
             180deg,
@@ -273,6 +279,16 @@
         opacity: 0;
         pointer-events: none;
       }
+      .tb-chat-widget-panel:focus {
+        outline: none;
+      }
+      .tb-chat-widget-root.is-launcher-hidden:not(.is-open) .tb-chat-widget-button,
+      html.tb-cart-card-open .tb-chat-widget-root:not(.is-open) .tb-chat-widget-button {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 120ms ease, visibility 0s linear 120ms;
+      }
       @media (max-width: 640px) {
         .tb-chat-widget-root {
           right: 0.75rem;
@@ -281,7 +297,7 @@
         .tb-chat-widget-panel {
           bottom: 4.1rem;
           width: min(360px, calc(100vw - 1rem));
-          max-height: min(76vh, 560px);
+          max-height: min(76vh, 560px, var(--tb-chat-panel-max, 560px));
         }
       }
       /* On-screen keyboard open: the root is lifted above the keyboard by
@@ -336,7 +352,7 @@
       </button>
       <div class="tb-chat-widget-panel" role="dialog" aria-modal="false" aria-label="Chat with ${toSafeString(
         config.storeName
-      )}" aria-hidden="true" inert>
+      )}" aria-hidden="true" tabindex="-1" inert>
         <header class="tb-chat-widget-head">
           <img src="${toSafeString(config.avatarUrl)}" class="tb-chat-widget-avatar" width="40" height="40" alt="${toSafeString(
             config.storeName
@@ -373,27 +389,88 @@
   // does not shrink when an on-screen keyboard opens (Chrome 108+, Safari,
   // most others): only the visual viewport does. Measure how far the root's
   // natural bottom edge sits below the visible area and lift it by that much.
-  // Where the browser resizes the layout viewport instead, the overlap
-  // measures 0 and nothing moves.
+  // Where the browser resizes the layout viewport instead (Android WebViews,
+  // e.g. WhatsApp's), the overlap measures 0 and nothing moves; either way
+  // the panel's height is capped to what is visible.
   const COMPACT_PANEL_MAX_PX = 300;
   const MIN_PANEL_MAX_PX = 96;
+  const KEYBOARD_HEIGHT_RATIO = 0.75;
+  const EDITABLE_INPUT_SKIP =
+    /^(checkbox|radio|button|submit|reset|range|file|color|image|hidden)$/i;
 
-  function resetKeyboardOffset() {
-    if (state.viewportFrame) {
-      cancelAnimationFrame(state.viewportFrame);
-      state.viewportFrame = 0;
+  const isTouchPhone = () => {
+    try {
+      return global.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    } catch {
+      return false;
     }
+  };
+
+  function isEditableField(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.isContentEditable) return true;
+    if (el.disabled || el.readOnly) return false;
+    const tag = el.tagName;
+    if (tag === "TEXTAREA") return true;
+    if (tag === "INPUT") return !EDITABLE_INPUT_SKIP.test(el.type || "text");
+    return false;
+  }
+
+  function refreshLauncherHidden() {
+    state.focusFrame = 0;
+    if (!state.root) return;
+    const active = document.activeElement;
+    const fieldFocused =
+      isEditableField(active) && !state.root.contains(active);
+    state.root.classList.toggle(
+      "is-launcher-hidden",
+      isTouchPhone() && (fieldFocused || state.keyboardLikely)
+    );
+  }
+
+  function scheduleLauncherRefresh() {
+    // focusout fires before the next field's focusin: look a frame later so
+    // moving between fields doesn't flash the launcher.
+    if (state.focusFrame) return;
+    state.focusFrame = requestAnimationFrame(refreshLauncherHidden);
+  }
+
+  // Keyboard heuristic: the visible height (zoom removed) drops well below
+  // the tallest seen at this width. Width keys it per orientation.
+  function updateKeyboardLikely() {
+    const vv = global.visualViewport;
+    const height = vv ? vv.height * (vv.scale || 1) : global.innerHeight;
+    const widthKey = String(global.innerWidth);
+    const tallest = Math.max(state.tallestByWidth[widthKey] || 0, height);
+    state.tallestByWidth[widthKey] = tallest;
+    state.keyboardLikely = height < tallest * KEYBOARD_HEIGHT_RATIO;
+  }
+
+  function clearKeyboardLift() {
     state.keyboardOffset = 0;
     if (!state.root) return;
-    state.root.classList.remove("is-keyboard-open", "is-keyboard-compact");
+    state.root.classList.remove("is-keyboard-open");
     state.root.style.removeProperty("--tb-chat-kb-offset");
+  }
+
+  function resetKeyboardOffset() {
+    clearKeyboardLift();
+    if (!state.root) return;
+    state.root.classList.remove("is-keyboard-compact");
     state.root.style.removeProperty("--tb-chat-panel-max");
   }
 
+  function setPanelMax(panelMax) {
+    state.root.style.setProperty("--tb-chat-panel-max", `${panelMax}px`);
+    state.root.classList.toggle(
+      "is-keyboard-compact",
+      panelMax < COMPACT_PANEL_MAX_PX
+    );
+  }
+
   function applyKeyboardOffset() {
-    state.viewportFrame = 0;
     const vv = global.visualViewport;
-    if (!vv || !state.root || !state.isOpen) return;
+    if (!vv || !state.root || !state.panel || !state.isOpen) return;
 
     const rootStyle = global.getComputedStyle(state.root);
     const gap = parseFloat(rootStyle.bottom) || 0;
@@ -404,45 +481,70 @@
       state.root.getBoundingClientRect().bottom + state.keyboardOffset;
     const overlap = Math.round(naturalBottom - (visibleBottom - gap));
 
-    if (overlap < 2) {
-      resetKeyboardOffset();
+    if (overlap < 2 && state.keyboardLikely) {
+      // Resized WebView with the keyboard up: nothing to lift, but drop the
+      // panel onto the hidden launcher's space, as when lifted.
+      clearKeyboardLift();
+      state.root.classList.add("is-keyboard-open");
+      setPanelMax(
+        Math.max(
+          MIN_PANEL_MAX_PX,
+          Math.floor(visibleBottom - visibleTop - gap * 2)
+        )
+      );
       return;
     }
 
-    const panelMax = Math.max(
-      MIN_PANEL_MAX_PX,
-      Math.floor(visibleBottom - visibleTop - gap * 2)
-    );
+    if (overlap < 2) {
+      // Nothing hidden behind a keyboard, but the visible area may still be
+      // short (landscape, small window): keep the panel's top on screen.
+      clearKeyboardLift();
+      const panelBottomOffset =
+        parseFloat(global.getComputedStyle(state.panel).bottom) || 0;
+      const panelBottom = naturalBottom - panelBottomOffset;
+      setPanelMax(
+        Math.max(MIN_PANEL_MAX_PX, Math.floor(panelBottom - visibleTop - gap))
+      );
+      return;
+    }
+
     state.keyboardOffset = overlap;
     state.root.style.setProperty("--tb-chat-kb-offset", `${overlap}px`);
-    state.root.style.setProperty("--tb-chat-panel-max", `${panelMax}px`);
     state.root.classList.add("is-keyboard-open");
-    state.root.classList.toggle(
-      "is-keyboard-compact",
-      panelMax < COMPACT_PANEL_MAX_PX
+    setPanelMax(
+      Math.max(
+        MIN_PANEL_MAX_PX,
+        Math.floor(visibleBottom - visibleTop - gap * 2)
+      )
     );
   }
 
-  function scheduleKeyboardOffset() {
+  function onViewportFrame() {
+    state.viewportFrame = 0;
+    updateKeyboardLikely();
+    refreshLauncherHidden();
+    applyKeyboardOffset();
+  }
+
+  function scheduleViewportUpdate() {
     if (state.viewportFrame) return;
-    state.viewportFrame = requestAnimationFrame(applyKeyboardOffset);
+    state.viewportFrame = requestAnimationFrame(onViewportFrame);
   }
+  const scheduleKeyboardOffset = scheduleViewportUpdate;
 
-  function bindViewportTracking() {
-    const vv = global.visualViewport;
-    if (!vv) return;
-    vv.addEventListener("resize", scheduleKeyboardOffset);
-    vv.addEventListener("scroll", scheduleKeyboardOffset);
-    scheduleKeyboardOffset();
-  }
-
-  function unbindViewportTracking() {
+  // Bound once at mount; the widget lives for the whole visit (SPA
+  // navigation keeps it), so there is nothing to unbind.
+  function bindPageTracking() {
     const vv = global.visualViewport;
     if (vv) {
-      vv.removeEventListener("resize", scheduleKeyboardOffset);
-      vv.removeEventListener("scroll", scheduleKeyboardOffset);
+      vv.addEventListener("resize", scheduleViewportUpdate);
+      vv.addEventListener("scroll", scheduleViewportUpdate);
+    } else {
+      global.addEventListener("resize", scheduleViewportUpdate);
     }
-    resetKeyboardOffset();
+    document.addEventListener("focusin", scheduleLauncherRefresh);
+    document.addEventListener("focusout", scheduleLauncherRefresh);
+    updateKeyboardLikely();
   }
 
   function onInputFocus() {
@@ -463,7 +565,11 @@
   function closePanel() {
     if (!state.root || !state.panel || !state.isOpen) return;
     state.isOpen = false;
-    unbindViewportTracking();
+    if (state.viewportFrame) {
+      cancelAnimationFrame(state.viewportFrame);
+      state.viewportFrame = 0;
+    }
+    resetKeyboardOffset();
     state.root.classList.remove("is-open");
     state.panel.setAttribute("aria-hidden", "true");
     // R-1: closed panel can't take focus either (Lighthouse aria-hidden-focus).
@@ -486,12 +592,16 @@
     state.root.classList.add("is-open");
     state.panel.removeAttribute("inert");
     state.panel.setAttribute("aria-hidden", "false");
-    bindViewportTracking();
-    if (state.input) {
+    scheduleKeyboardOffset();
+    // Phones: focus the dialog, not the box. Focusing the box pops the
+    // keyboard while the panel animates in (the jump); it opens on a tap.
+    const focusTarget = isTouchPhone() ? state.panel : state.input;
+    if (focusTarget) {
       setTimeout(() => {
+        if (!state.isOpen) return;
         try {
-          state.input.focus({ preventScroll: true });
-          state.input.select();
+          focusTarget.focus({ preventScroll: true });
+          if (focusTarget === state.input) state.input.select();
         } catch {}
       }, 60);
     }
@@ -574,6 +684,8 @@
     });
 
     document.body.appendChild(state.root);
+    bindPageTracking();
+    refreshLauncherHidden();
   }
 
   function init(customConfig = {}) {
