@@ -19,6 +19,15 @@
   // about a second; polling is only the fallback, every 4 minutes, plus a
   // check on focus / visible / online.
   const DEFAULT_SERVER_POLL_INTERVAL_MS = 4 * 60 * 1000;
+  const RECENT_CHECK_SKIP_MS = {
+    "handler-registered": 10000,
+    // Covers changes made just before the channel went live; a check that
+    // finished moments ago already did (the poll backs up the tiny rest).
+    "realtime-live": 2000,
+    focus: 3000,
+    visible: 3000,
+    pageshow: 3000,
+  };
   const MIN_SERVER_POLL_INTERVAL_MS = 3 * 60 * 1000;
   const MAX_SERVER_POLL_INTERVAL_MS = 5 * 60 * 1000;
   // A tab hidden this long stops its socket and polling; becoming visible
@@ -1584,6 +1593,18 @@
 
       if (this.serverCheckInFlight) {
         return this.serverCheckInFlight;
+      }
+
+      // A check that just succeeded already covers these: its newer version,
+      // if any, is applied or queued for the handler (flushPendingPayload).
+      // Page load fired init + handler-registered (+ focus) back to back.
+      const skipWindow = RECENT_CHECK_SKIP_MS[reason] || 0;
+      if (
+        skipWindow &&
+        this.lastServerCheckOkAt &&
+        Date.now() - this.lastServerCheckOkAt < skipWindow
+      ) {
+        return false;
       }
 
       // The regular poll respects the retry delay of a failing version.

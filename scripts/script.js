@@ -2499,7 +2499,7 @@ function renderPrefooter(settings) {
   setText(section.querySelector("[data-prefooter-panel-text]"), pf.panelText);
   const wa = section.querySelector("[data-prefooter-wa]");
   if (wa) {
-    setText(wa, pf.waLabel);
+    setText(wa.querySelector("[data-prefooter-wa-label]") || wa, pf.waLabel);
     wa.href = `https://wa.me/${BUSINESS_PHONE_WAME}?text=${encodeURIComponent(
       PREFOOTER_WA_MESSAGE,
     )}`;
@@ -3552,6 +3552,40 @@ const ROW_AUTO_ADVANCE_MS = 3000;
 const ROW_PAUSE_AFTER_TOUCH_MS = 6000;
 const ROW_SLIDER_PHONE_QUERY = "(max-width: 768px)";
 
+// Live row sliders. One set of page-level listeners (tab visibility, phone
+// and reduced-motion media changes) serves them all; a row re-rendered by a
+// live sync or SPA navigation is pruned once it leaves the page, so nothing
+// piles up over a long visit.
+const tbRowSliders = new Set();
+let tbRowSliderGlobalsBound = false;
+function forEachLiveRowSlider(fn) {
+  tbRowSliders.forEach((slider) => {
+    if (!slider.section.isConnected) {
+      // Rows are built before they are inserted: only a row that has been
+      // on the page and left it is gone for good.
+      if (slider.wasConnected) {
+        slider.stop();
+        tbRowSliders.delete(slider);
+      }
+      return;
+    }
+    slider.wasConnected = true;
+    fn(slider);
+  });
+}
+function bindRowSliderGlobals() {
+  if (tbRowSliderGlobalsBound) return;
+  tbRowSliderGlobalsBound = true;
+  const onMedia = () => forEachLiveRowSlider((slider) => slider.onChange());
+  [ROW_SLIDER_PHONE_QUERY, "(prefers-reduced-motion: reduce)"].forEach((query) => {
+    const mq = window.matchMedia ? window.matchMedia(query) : null;
+    if (mq && mq.addEventListener) mq.addEventListener("change", onMedia);
+  });
+  document.addEventListener("visibilitychange", () =>
+    forEachLiveRowSlider((slider) => slider.onVisibility()),
+  );
+}
+
 function tbRowSlider(section, track, label = "products") {
   if (!section || !track || track.dataset.rowSlider === "true") return;
   track.dataset.rowSlider = "true";
@@ -3661,6 +3695,7 @@ function tbRowSlider(section, track, label = "products") {
     clearTimeout(timer);
     timer = 0;
     if (observer) observer.disconnect();
+    if (resizeObserver) resizeObserver.disconnect();
   }
 
   // Touch / mouse / wheel / keyboard inside the row: wait, then carry on
@@ -3697,7 +3732,9 @@ function tbRowSlider(section, track, label = "products") {
     { passive: true },
   );
   track.addEventListener("scrollend", updateEdges, { passive: true });
-  if (typeof ResizeObserver === "function") new ResizeObserver(updateEdges).observe(track);
+  const resizeObserver =
+    typeof ResizeObserver === "function" ? new ResizeObserver(updateEdges) : null;
+  if (resizeObserver) resizeObserver.observe(track);
 
   // Runs only while at least half the row is on screen.
   const observer =
@@ -3716,11 +3753,23 @@ function tbRowSlider(section, track, label = "products") {
     updateEdges();
     schedule();
   };
-  if (phone && phone.addEventListener) phone.addEventListener("change", onChange);
-  if (reduce && reduce.addEventListener) reduce.addEventListener("change", onChange);
-  document.addEventListener("visibilitychange", () => {
+  const onVisibility = () => {
     if (document.visibilityState === "hidden") clearTimeout(timer);
     else schedule();
+  };
+  bindRowSliderGlobals();
+  forEachLiveRowSlider(() => {}); // drop rows a re-render took away
+  const sliderEntry = {
+    section,
+    onChange,
+    onVisibility,
+    stop,
+    wasConnected: section.isConnected,
+  };
+  tbRowSliders.add(sliderEntry);
+  // Built off-page and inserted in the same task: by the next frame it is in.
+  requestAnimationFrame(() => {
+    if (section.isConnected) sliderEntry.wasConnected = true;
   });
   track.__tbRowSlider = { page, canAdvance, pauseFor, updateEdges };
   updateEdges();
@@ -8694,12 +8743,28 @@ function ensureToastUi() {
       .tb-toast-error { --tb-toast-accent: #d84343; }
       .tb-toast-info { --tb-toast-accent: #2f7ae0; }
       .tb-toast-warning { --tb-toast-accent: #e58a13; }
+      /* Phones: at the bottom, clear of the header's cart icon, stacked
+         above the add-to-cart card when it shows (--tb-toast-lift). With the
+         order sheet open they go back to the top, off its send button. */
       @media (max-width: 640px) {
         .tb-toast-wrap {
-          top: 0.8rem;
+          top: auto;
+          bottom: calc(
+            0.75rem + env(safe-area-inset-bottom, 0px) + var(--tb-toast-lift, 0px)
+          );
           left: 0.75rem;
           right: 0.75rem;
           width: auto;
+        }
+        .tb-toast {
+          transform: translate3d(0, 6px, 0);
+        }
+        .tb-toast.is-visible {
+          transform: translate3d(0, 0, 0);
+        }
+        body.tb-order-sheet-open .tb-toast-wrap {
+          top: 0.8rem;
+          bottom: auto;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -8771,11 +8836,22 @@ function showNotification(message, type = "success", options = null) {
     toast.insertBefore(actionBtn, toast.querySelector(".tb-toast-close"));
   }
   wrap.appendChild(toast);
+  // Phones: toasts sit at the bottom right where the chat launcher is.
+  const syncToastOpen = () => {
+    const isPhone =
+      window.matchMedia && window.matchMedia("(max-width: 640px)").matches;
+    document.documentElement.classList.toggle(
+      "tb-toast-open",
+      isPhone && Boolean(wrap.querySelector(".tb-toast")),
+    );
+  };
+  syncToastOpen();
 
   const dismiss = () => {
     toast.classList.remove("is-visible");
     setTimeout(() => {
       toast.remove();
+      syncToastOpen();
     }, 190);
   };
 
@@ -8904,6 +8980,7 @@ function hideCartCard() {
   }
   root.classList.remove("is-visible");
   document.documentElement.classList.remove("tb-cart-card-open");
+  document.documentElement.style.removeProperty("--tb-toast-lift");
   clearTimeout(cartCardState.hideTimer);
   cartCardState.hideTimer = setTimeout(() => {
     if (!root.classList.contains("is-visible")) root.hidden = true;
@@ -8960,6 +9037,17 @@ function showCartAddedCard(entry, trigger = null) {
       root.style.setProperty("--tb-cart-card-top", `${Math.round(headerBottom)}px`);
       root.classList.add("is-top");
     }
+  }
+
+  // Phone toasts sit at the bottom too: lift them above the card.
+  const html = document.documentElement;
+  if (root.classList.contains("is-top")) {
+    html.style.removeProperty("--tb-toast-lift");
+  } else {
+    html.style.setProperty(
+      "--tb-toast-lift",
+      `${Math.ceil(root.getBoundingClientRect().height) + 8}px`,
+    );
   }
 
   requestAnimationFrame(() => root.classList.add("is-visible"));

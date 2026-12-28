@@ -1391,8 +1391,11 @@
   function renderStep(session, step, target) {
     const layer = session.layer;
     const words = copyFor(session.key, step.key);
-    const total = session.steps.length - session.skipped.size;
-    const position = session.steps.slice(0, session.index + 1).filter((s) => !session.skipped.has(s.key)).length;
+    // A step with nothing to show is only found when reached; counting it
+    // out then made "of 9" turn into "of 8". Keep the total fixed: a skipped
+    // step just moves the number on (3 -> 5).
+    const total = session.steps.length;
+    const position = session.index + 1;
     const isLast = session.index === session.steps.length - 1;
     const isDo = step.kind === "do";
     // Already done when it appears (e.g. the announcement is already on):
@@ -1401,7 +1404,8 @@
     session.readyAtArrival = ready;
 
     const buttons = [];
-    if (position > 1) {
+    // Back only when an earlier step was actually shown.
+    if (session.steps.slice(0, session.index).some((s) => !session.skipped.has(s.key))) {
       buttons.push(button(UI.back, "btn-secondary tour-back", () => goTo(session, session.index - 1, -1)));
     }
     if (step.showMe && !ready) {
@@ -1679,14 +1683,42 @@
   }
 
   // ---------- first sign-in offer ----------
+  // Waits for a quiet moment: the owner may already be tapping around, and
+  // the offer takes focus. Marked as offered only once it is shown.
+  const OFFER_DELAY_MS = 1400;
+  const OFFER_IDLE_MS = 2000;
+  const OFFER_GIVE_UP_MS = 60000;
   function offerOnce() {
-    const progress = readProgress();
-    if (progress.offered) return;
-    progress.offered = true;
-    writeProgress(progress);
-    global.setTimeout(() => {
+    if (readProgress().offered) return;
+    const startedAt = Date.now();
+    let lastInput = 0;
+    const onInput = () => {
+      lastInput = Date.now();
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"];
+    events.forEach((name) => doc.addEventListener(name, onInput, { capture: true, passive: true }));
+    const stopListening = () =>
+      events.forEach((name) => doc.removeEventListener(name, onInput, { capture: true }));
+    const attempt = () => {
       const dashboard = $("#admin-dashboard");
-      if (!dashboard || dashboard.style.display === "none" || S.session || S.layer) return;
+      if (!dashboard || dashboard.style.display === "none" || S.session || S.layer) {
+        stopListening();
+        return;
+      }
+      const quietFor = Date.now() - lastInput;
+      if (quietFor < OFFER_IDLE_MS) {
+        if (Date.now() - startedAt > OFFER_GIVE_UP_MS) {
+          stopListening(); // busy owner: offer again next sign-in
+          return;
+        }
+        global.setTimeout(attempt, OFFER_IDLE_MS - quietFor + 50);
+        return;
+      }
+      stopListening();
+      const progress = readProgress();
+      if (progress.offered) return;
+      progress.offered = true;
+      writeProgress(progress);
       showNotice({
         title: UI.offerTitle,
         body: UI.offerText,
@@ -1702,7 +1734,8 @@
           }),
         ],
       });
-    }, 1400);
+    };
+    global.setTimeout(attempt, OFFER_DELAY_MS);
   }
 
   // ---------- wiring ----------

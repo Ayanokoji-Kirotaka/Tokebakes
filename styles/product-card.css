@@ -414,14 +414,26 @@ html:root .product-card-snippet {
 .tb-skel {
   display: block;
   border-radius: var(--radius-md);
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+/* The sweep is a pseudo-element moved by transform (composited on the GPU),
+   not an animated background-position, which repaints every frame. */
+.tb-skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
   background: linear-gradient(
     90deg,
-    var(--surface-2) 0%,
+    transparent 0%,
     color-mix(in srgb, var(--surface-2) 45%, var(--border)) 50%,
-    var(--surface-2) 100%
+    transparent 100%
   );
-  background-size: 200% 100%;
+  transform: translateX(-100%);
   animation: tbSkelShimmer 1.4s ease-in-out infinite;
+  will-change: transform;
 }
 
 .tb-skel--media {
@@ -446,10 +458,10 @@ html:root .product-card-snippet {
 
 @keyframes tbSkelShimmer {
   from {
-    background-position: 100% 0;
+    transform: translateX(-100%);
   }
   to {
-    background-position: -100% 0;
+    transform: translateX(100%);
   }
 }
 
@@ -474,8 +486,8 @@ html:root .product-card-snippet {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tb-skel {
+  .tb-skel::after {
     animation: none;
-    background: var(--surface-2);
+    display: none;
   }
 }

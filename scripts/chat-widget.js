@@ -283,7 +283,8 @@
         outline: none;
       }
       .tb-chat-widget-root.is-launcher-hidden:not(.is-open) .tb-chat-widget-button,
-      html.tb-cart-card-open .tb-chat-widget-root:not(.is-open) .tb-chat-widget-button {
+      html.tb-cart-card-open .tb-chat-widget-root:not(.is-open) .tb-chat-widget-button,
+      html.tb-toast-open .tb-chat-widget-root:not(.is-open) .tb-chat-widget-button {
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
