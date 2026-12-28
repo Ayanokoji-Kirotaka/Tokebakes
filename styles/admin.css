@@ -4888,7 +4888,7 @@ html[data-overlay-ready="0"] .confirmation-dialog {
     height: 9px;
     border-radius: 50%;
     border: 2px solid var(--surface);
-    background: var(--success, #2ea043);
+    background: var(--toast-success);
   }
 
   .admin-menu-toggle[data-sync="syncing"] .admin-menu-toggle__dot {
@@ -4896,7 +4896,7 @@ html[data-overlay-ready="0"] .confirmation-dialog {
   }
 
   .admin-menu-toggle[data-sync="error"] .admin-menu-toggle__dot {
-    background: var(--danger, #dc3545);
+    background: var(--danger);
   }
 
   /* Closed: links gone, badge visually hidden but still announced. */

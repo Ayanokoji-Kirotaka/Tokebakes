@@ -27,7 +27,8 @@
   const HOME_LIMIT = 12;
   const PRODUCT_LIMIT = 3;
   const DEFAULT_HOME_TITLE = "Sweet words from sweet people";
-  const FALLBACK_WA = "2347063466822";
+  // The shop's number: config.js (TB_CONTACT), loaded on every page.
+  const FALLBACK_WA = (global.TB_CONTACT && global.TB_CONTACT.WHATSAPP) || "";
   const AVATAR_TONES = 4;
   let cardCounter = 0;
 

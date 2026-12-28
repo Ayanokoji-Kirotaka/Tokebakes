@@ -594,7 +594,7 @@ function ensureAdminCrudProgressUi() {
         transform: translate3d(-50%, 0, 0);
       }
       .tb-admin-progress-card {
-        background: color-mix(in srgb, var(--surface, #faf7f5) 94%, #fff);
+        background: color-mix(in srgb, var(--surface, #faf7f5) 94%, white);
         border: 1px solid var(--border, rgba(0, 0, 0, 0.08));
         border-radius: 12px;
         box-shadow: 0 18px 38px rgba(0, 0, 0, 0.18);
@@ -638,7 +638,7 @@ function ensureAdminCrudProgressUi() {
         color: var(--text-light, #666);
       }
       .tb-admin-progress.is-success .tb-admin-progress-fill {
-        background: linear-gradient(90deg, #2fa66a, #1d9458);
+        background: linear-gradient(90deg, var(--toast-success), var(--toast-success-deep));
       }
       .tb-admin-progress.is-error .tb-admin-progress-fill {
         background: linear-gradient(90deg, #da4a4a, #bf3030);
@@ -6935,7 +6935,7 @@ function ensureToastUi() {
         pointer-events: none;
       }
       .tb-toast {
-        --tb-toast-accent: #2fa66a;
+        --tb-toast-accent: var(--toast-success);
         pointer-events: auto;
         display: grid;
         grid-template-columns: auto 1fr auto;
@@ -6944,7 +6944,7 @@ function ensureToastUi() {
         padding: 0.72rem 0.8rem;
         border-radius: 12px;
         border: 1px solid color-mix(in srgb, var(--tb-toast-accent) 28%, transparent);
-        background: color-mix(in srgb, var(--surface, #faf7f5) 94%, #fff);
+        background: color-mix(in srgb, var(--surface, #faf7f5) 94%, white);
         color: var(--text, #222);
         box-shadow: 0 16px 32px rgba(0, 0, 0, 0.16);
         transform: translate3d(0, -8px, 0);
@@ -6994,10 +6994,10 @@ function ensureToastUi() {
         background: color-mix(in srgb, var(--tb-toast-accent) 10%, transparent);
         color: var(--text, #222);
       }
-      .tb-toast-success { --tb-toast-accent: #2fa66a; }
-      .tb-toast-error { --tb-toast-accent: #d84343; }
-      .tb-toast-info { --tb-toast-accent: #2f7ae0; }
-      .tb-toast-warning { --tb-toast-accent: #e58a13; }
+      .tb-toast-success { --tb-toast-accent: var(--toast-success); }
+      .tb-toast-error { --tb-toast-accent: var(--toast-error); }
+      .tb-toast-info { --tb-toast-accent: var(--toast-info); }
+      .tb-toast-warning { --tb-toast-accent: var(--toast-warning); }
       /* Phones: at the bottom, off the slim header's Help and menu
          buttons; above the new-deploy reload bar when it shows. */
       @media (max-width: 640px) {

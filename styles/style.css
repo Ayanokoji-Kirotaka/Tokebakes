@@ -78,6 +78,20 @@
   --danger: #b42318;
   --danger-strong: #8a1a12;
   --on-danger: #ffffff;
+  /* WhatsApp greens (audit C14, 2026-12-28): the chat widget's launcher and
+     Send button. WhatsApp's own brand colour, so the same in every theme.
+     Toast accents: the coloured edge of storefront and admin toasts. */
+  --wa-green-light: #33de78;
+  --wa-green: #25d366;
+  --wa-green-mid: #12b95a;
+  --wa-green-strong: #13b85b;
+  --wa-green-deep: #0e9548;
+  --on-wa-green: #ffffff;
+  --toast-success: #2fa66a;
+  --toast-success-deep: #1d9458;
+  --toast-error: #d84343;
+  --toast-info: #2f7ae0;
+  --toast-warning: #e58a13;
   /* Contrast tokens (loose end 9, 2026-12-21). Each seasonal theme sets its
      own; these are the default theme's. Text on a filled control is
      measured against the fill's worst gradient stop (bar 4.5).

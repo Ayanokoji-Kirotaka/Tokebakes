@@ -8068,8 +8068,26 @@ const THEME_KEY = "toke_bakes_theme";
 const CART_ROW_PLACEHOLDER_IMAGE =
   "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iODAiIGhlaWdodD0iODAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0iI2ZmZTVjYyIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTIiIGZpbGw9IiMzMzMiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj5DYXJ0PC90ZXh0Pjwvc3ZnPg==";
 
-/* Business info */
-const BUSINESS_PHONE_WAME = "2347063466822";
+/* Business info: the number lives in config.js (TB_CONTACT). */
+const BUSINESS_PHONE_WAME = TB_CONTACT.WHATSAPP;
+
+// Footer phone links: the static pages carry a copy for first paint; set
+// them from TB_CONTACT on load and after each SPA swap (new footer markup).
+function applyContactLinks(root = document) {
+  root.querySelectorAll("a.phone-link[href^='tel:']").forEach((link) => {
+    link.setAttribute("href", `tel:${TB_CONTACT.PHONE_LOCAL}`);
+    const label = link.querySelector("span");
+    if (label && label.textContent !== TB_CONTACT.PHONE_LOCAL) {
+      label.textContent = TB_CONTACT.PHONE_LOCAL;
+    }
+  });
+}
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", () => applyContactLinks(), { once: true });
+} else {
+  applyContactLinks();
+}
+window.addEventListener("spa:navigated", () => applyContactLinks());
 const ORDER_PREFILL_CACHE_LIMIT = 24;
 const orderPrefillCache = new Map();
 const orderSummaryState = {
@@ -8666,7 +8684,7 @@ function ensureToastUi() {
         pointer-events: none;
       }
       .tb-toast {
-        --tb-toast-accent: #2fa66a;
+        --tb-toast-accent: var(--toast-success);
         pointer-events: auto;
         display: grid;
         grid-template-columns: auto 1fr auto;
@@ -8739,10 +8757,10 @@ function ensureToastUi() {
         outline: 2px solid var(--text);
         outline-offset: 2px;
       }
-      .tb-toast-success { --tb-toast-accent: #2fa66a; }
-      .tb-toast-error { --tb-toast-accent: #d84343; }
-      .tb-toast-info { --tb-toast-accent: #2f7ae0; }
-      .tb-toast-warning { --tb-toast-accent: #e58a13; }
+      .tb-toast-success { --tb-toast-accent: var(--toast-success); }
+      .tb-toast-error { --tb-toast-accent: var(--toast-error); }
+      .tb-toast-info { --tb-toast-accent: var(--toast-info); }
+      .tb-toast-warning { --tb-toast-accent: var(--toast-warning); }
       /* Phones: at the bottom, clear of the header's cart icon, stacked
          above the add-to-cart card when it shows (--tb-toast-lift). With the
          order sheet open they go back to the top, off its send button. */

@@ -33,6 +33,23 @@ const API_ENDPOINTS = {
   PRODUCT_CATEGORIES: "/rest/v1/product_categories",
 };
 
+// The shop's phone number: the one setting every WhatsApp link (orders,
+// chat widget, pre-footer, reviews, tracking) and the footer phone link use.
+// International format, digits only (wa.me). Every page loads this file
+// first. Copies that must exist before any script runs, for first paint,
+// crawlers and no-JS (script.js rewrites the footer links on load):
+//   footer "tel:" links in index, order, product, track, privacy and
+//   terms-of-use .html; index.html JSON-LD "telephone" and pre-footer href;
+//   track.html <noscript>. Change the number there too.
+const TB_CONTACT = {
+  WHATSAPP: "2347063466822",
+};
+// Nigerian numbers dial locally as 0 + the rest ("07063466822").
+TB_CONTACT.PHONE_LOCAL = TB_CONTACT.WHATSAPP.startsWith("234")
+  ? `0${TB_CONTACT.WHATSAPP.slice(3)}`
+  : `+${TB_CONTACT.WHATSAPP}`;
+
+window.TB_CONTACT = TB_CONTACT;
 window.SUPABASE_CONFIG = SUPABASE_CONFIG;
 window.API_ENDPOINTS = API_ENDPOINTS;
 window.supabaseHeaders = supabaseHeaders;

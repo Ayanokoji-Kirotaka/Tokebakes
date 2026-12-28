@@ -28,7 +28,8 @@
   const REVIEW_CONSENT = "Toke Bakes can show my first name, area and review on the website";
   const POLL_MS = 30000;
   const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
-  const FALLBACK_WA = "2347063466822";
+  // The shop's number: config.js (TB_CONTACT), loaded on every page.
+  const FALLBACK_WA = (global.TB_CONTACT && global.TB_CONTACT.WHATSAPP) || "";
   const STAGES = {
     paid: { label: "Paid", mascot: "cheer", line: "Payment received, thank you! Your order is in our queue 🎉" },
     baking: { label: "Baking", mascot: "bake", line: "Your treats are in the oven right now 🧁" },

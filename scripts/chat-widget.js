@@ -4,11 +4,12 @@
   global.__TB_CHAT_WIDGET_BOOTSTRAPPED__ = true;
 
   const DEFAULT_CONFIG = {
-    whatsappPhoneNumber: "2347063466822",
+    // config.js (TB_CONTACT) holds the shop's number for every page.
+    whatsappPhoneNumber: (global.TB_CONTACT && global.TB_CONTACT.WHATSAPP) || "",
     storeName: "Toke Bakes",
     replyTimeText: "Typically replies within 10 minutes",
     welcomeMessage: "Hi there. Tell us what you'd like to order.",
-    avatarUrl: "images/logos/logo.webp",
+    avatarUrl: "images/logos/logo-avatar.webp",
     defaultPrefillTemplate:
       "Hello Toke Bakes, I would like to place an order. Please assist.",
   };
@@ -93,8 +94,8 @@
         justify-content: center;
         background:
           radial-gradient(circle at top, rgba(255, 255, 255, 0.28), transparent 54%),
-          linear-gradient(145deg, #33de78, #12b95a 68%, #0e9548);
-        color: #fff;
+          linear-gradient(145deg, var(--wa-green-light), var(--wa-green-mid) 68%, var(--wa-green-deep));
+        color: var(--on-wa-green);
         box-shadow: var(--tb-chat-shadow);
         cursor: pointer;
         transition:
@@ -157,7 +158,7 @@
         background:
           linear-gradient(
             135deg,
-            rgba(37, 211, 102, 0.18),
+            color-mix(in srgb, var(--wa-green) 18%, transparent),
             color-mix(in srgb, var(--tb-chat-card) 84%, transparent)
           ),
           var(--tb-chat-card-strong);
@@ -256,7 +257,7 @@
       .tb-chat-widget-input:focus {
         outline: none;
         border-color: color-mix(in srgb, var(--tb-chat-primary) 44%, var(--tb-chat-border));
-        box-shadow: 0 0 0 3px rgba(37, 211, 102, 0.16);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--wa-green) 16%, transparent);
       }
       .tb-chat-widget-send {
         display: inline-flex;
@@ -270,10 +271,10 @@
         padding: 0 0.95rem;
         font-size: 0.84rem;
         font-weight: 700;
-        background: linear-gradient(135deg, #25d366, #13b85b);
-        color: #fff;
+        background: linear-gradient(135deg, var(--wa-green), var(--wa-green-strong));
+        color: var(--on-wa-green);
         cursor: pointer;
-        box-shadow: 0 12px 22px rgba(17, 180, 83, 0.24);
+        box-shadow: 0 12px 22px color-mix(in srgb, var(--wa-green-strong) 24%, transparent);
       }
       .tb-chat-widget-root.is-open .tb-chat-widget-button {
         opacity: 0;
