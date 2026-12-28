@@ -422,6 +422,11 @@
         </div>
       </section>
 
+      <!-- Customer reviews ("Sweet words from sweet people"): empty until
+           scripts/reviews-wall.js loads (within 800px of the screen) and
+           finds published reviews; otherwise it stays empty / hidden. -->
+      <section class="reviews-home" data-reviews-home></section>
+
       <!-- Pre-footer "How ordering works" (admin Content tab > Pre-footer,
            site_settings.prefooter). Ships with the default copy so the first
            paint has its final size; script.js renderPrefooter only swaps text

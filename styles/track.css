@@ -316,6 +316,191 @@
   outline-offset: 3px;
 }
 
+/* Review form ("How was it?", delivered orders) */
+.track-review {
+  scroll-margin-top: calc(var(--site-header-h, 64px) + 12px);
+}
+
+.track-review-intro {
+  margin: -0.3rem 0 0.9rem;
+  color: var(--text);
+}
+
+.track-review-form {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.track-field-row {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.track-field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.track-label {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.track-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0.6rem 0.8rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--background);
+  font: inherit;
+  font-size: 1rem; /* 16px: no zoom on focus in phone browsers */
+  color: var(--text);
+}
+
+.track-textarea {
+  min-height: 7.5rem;
+  resize: vertical;
+}
+
+.track-input:focus-visible,
+.track-heart input:focus-visible + .track-heart-glyph,
+.track-consent input:focus-visible,
+.track-heart-clear:focus-visible,
+.track-send:focus-visible {
+  outline: 3px solid var(--accent-text) !important;
+  outline-offset: 2px;
+}
+
+.track-counter,
+.track-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-light);
+}
+
+.track-counter {
+  text-align: right;
+}
+
+.track-hearts {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.track-heart-row {
+  display: flex;
+  gap: 0.15rem;
+  margin-top: 0.2rem;
+}
+
+.track-heart {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+}
+
+.track-heart input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.track-heart-glyph {
+  border-radius: 8px;
+  font-size: 1.7rem;
+  line-height: 1;
+  color: var(--border-strong);
+  transition: color var(--motion-fast, 0.15s) ease, transform var(--motion-fast, 0.15s) ease;
+}
+
+.track-heart.is-on .track-heart-glyph {
+  color: var(--accent-text);
+}
+
+.track-heart input:checked + .track-heart-glyph {
+  transform: scale(1.12);
+}
+
+.track-heart-clear {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-light);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.track-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.track-consent input {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  margin: 0.1rem 0 0;
+  accent-color: var(--primary-strong);
+}
+
+.track-trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.track-send {
+  width: 100%;
+  min-height: 52px;
+  border-radius: 999px;
+  font-weight: 800;
+}
+
+.track-form-status {
+  margin: 0;
+  min-height: 1.4em;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.track-form-status.is-error {
+  color: var(--danger-strong, var(--text));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track-heart-glyph {
+    transition: none;
+  }
+
+  .track-heart input:checked + .track-heart-glyph {
+    transform: none;
+  }
+}
+
+@media (min-width: 600px) {
+  .track-field-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 @media (min-width: 600px) {
   .track-page {
     padding-top: 2rem;

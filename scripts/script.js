@@ -214,6 +214,9 @@ class WebsiteAutoUpdater {
       // site_settings changes arrive as 'all' (8c-2): the flash bar lives
       // outside the page loaders, so refresh it here.
       await refreshSiteSettings(true);
+      // A review approved / hidden / reordered (reviews triggers send 'all').
+      // Never awaited: a reviews hiccup must not make the sync retry.
+      if (window.TBReviews) window.TBReviews.refresh();
     } else {
       types.forEach((type) => clearContentCachesForChange(type));
       requestDynamicCacheClearFromServiceWorker();
@@ -2028,7 +2031,7 @@ function flashBarEndOfLagosDay(ms) {
 // products a row shows stays automatic (popularity / category / on sale),
 // so no surface holds its own product list. null = today's default layout.
 // Shape: { v: 1, sections: [{ key, visible, title, limit }] } where key is
-// "most-loved", "deals" or "category:<folded category>".
+// "most-loved", "deals", "reviews" or "category:<folded category>".
 const HOME_SECTION_LIMIT_MIN = 4;
 const HOME_SECTION_LIMIT_MAX = 12;
 const HOME_SECTION_LIMIT_DEFAULT = 8;
@@ -2042,9 +2045,12 @@ function normalizeHomeSections(raw) {
   raw.sections.slice(0, 100).forEach((section) => {
     if (!section || typeof section !== "object") return;
     const key = toSafeString(section.key).trim().slice(0, 120);
+    // "reviews": the reviews section's heading and on/off. It always sits
+    // above the pre-footer (reviews-wall.js), so renderHome skips it.
     const valid =
       key === "most-loved" ||
       key === "deals" ||
+      key === "reviews" ||
       (key.startsWith("category:") && key.length > 9);
     if (!valid || seen.has(key)) return;
     seen.add(key);
@@ -7661,6 +7667,11 @@ window.TBProductPage = (function createProductPage() {
       },
     });
     activateConfigurator(dom, item, groups);
+    // Up to 3 published reviews of this product (reviews-wall.js, on demand).
+    const reviewsSlot = el("section", "pdp-reviews");
+    reviewsSlot.dataset.reviewsProduct = itemId;
+    root.appendChild(reviewsSlot);
+    watchReviewsTarget(reviewsSlot);
     updateRelated(root, item, token, force);
     setPageTitle(item.title);
     trackView({
@@ -10498,6 +10509,52 @@ function closeBottomSheet(sheet) {
   sheet.__tbHideTimer = setTimeout(hideNow, 420);
 }
 
+/* ---------- Reviews (scripts/reviews-wall.js, loaded on demand) ----------
+   The home "Sweet words" section ([data-reviews-home], index.html) and the
+   product page's reviews ([data-reviews-product]) load their files and
+   data only when they come within 800px of the screen, so first paint
+   never pays for them. Nothing shows until a published review exists. */
+const REVIEWS_ASSETS = [
+  { tag: "link", url: "styles/mascot.css" },
+  { tag: "link", url: "styles/reviews.css" },
+  { tag: "script", url: "scripts/mascot.js", skip: () => Boolean(window.TBMascot) },
+  { tag: "script", url: "scripts/reviews-wall.js", skip: () => Boolean(window.TBReviews) },
+];
+
+function watchReviewsTarget(target) {
+  if (!target || target.dataset.reviewsWatched === "true") return;
+  target.dataset.reviewsWatched = "true";
+  const start = () => {
+    Promise.all(REVIEWS_ASSETS.map(ensureOrderFormAsset))
+      .then(() => {
+        if (!target.isConnected || !window.TBReviews) return;
+        target.dataset.reviewsMounted = "true";
+        return window.TBReviews.mount(target);
+      })
+      .catch(() => {});
+  };
+  if (!("IntersectionObserver" in window)) {
+    start();
+    return;
+  }
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      start();
+    },
+    { rootMargin: "800px 0px" },
+  );
+  // The slot starts empty (zero height, not hidden: a hidden box is never
+  // seen by the observer); reviews-wall.js fills it or hides it.
+  observer.observe(target);
+}
+
+function initReviewsLazy() {
+  document.querySelectorAll("[data-reviews-home]").forEach(watchReviewsTarget);
+}
+window.addEventListener("spa:navigated", () => initReviewsLazy());
+
 /* ---------- Order form (scripts/order-form.js, loaded on demand) ----------
    The form's files load when the sheet first opens (or when a customer
    points at an order button), never on first paint. Until the form has
@@ -11364,6 +11421,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initProductCardQuickAdd();
   initOrderFunctionality();
   initOrderFormWarmup();
+  initReviewsLazy();
   // R-1: no service worker any more; clean up after the old one.
   tbCleanupRetiredServiceWorker();
 

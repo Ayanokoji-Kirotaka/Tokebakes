@@ -1,0 +1,321 @@
+/* ================== reviews.css ==================
+   Customer review "note cards" (scripts/reviews-wall.js): home section,
+   product page, and the admin preview. Loaded on demand with the script.
+   Theme colours only (all 6 themes recolour it). */
+
+/* ---------- home section (index.html [data-reviews-home]) ---------- */
+.reviews-home[hidden],
+html[data-shop-view="list"] .reviews-home {
+  display: none !important;
+}
+
+.reviews-home:not(:empty) {
+  margin-top: 2.5rem;
+  margin-bottom: 1rem;
+}
+
+/* The note cards want more room than product tiles: 3 across on desktop,
+   2 on tablets, 1 (with the row arrows) on phones. */
+.reviews-row .reviews-track {
+  grid-auto-columns: calc((100% - 2 * 24px) / 3);
+  align-items: stretch;
+  /* Room for the tilt and shadow (overflow-x clips the rest). */
+  padding-block: 18px 2.25rem;
+}
+
+@media (max-width: 1023px) {
+  .reviews-row .reviews-track {
+    grid-auto-columns: calc((100% - 24px) / 2);
+  }
+}
+
+@media (max-width: 768px) {
+  .reviews-row .reviews-track {
+    grid-auto-columns: calc(100% - 8px);
+  }
+}
+
+/* ---------- the card ---------- */
+.rv-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+  padding: 1.6rem 1.15rem 1.1rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px 20px 8px 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  transform: rotate(-1.25deg);
+  transition: transform var(--motion-medium, 0.25s) var(--ease-soft, ease);
+}
+
+.rv-card:nth-child(even) {
+  transform: rotate(1.25deg);
+}
+
+.rv-card:hover,
+.rv-card:focus-within,
+.rv-card--preview {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv-card,
+  .rv-card:nth-child(even) {
+    transform: none;
+    transition: none;
+  }
+}
+
+.rv-mark {
+  position: absolute;
+  top: -0.5rem;
+  left: 0.7rem;
+  font-family: var(--font-display);
+  font-size: 4.6rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--primary);
+  pointer-events: none;
+}
+
+.rv-sprinkles {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.7rem;
+  width: 54px;
+  height: 36px;
+  pointer-events: none;
+}
+
+.rv-sprinkle--1 {
+  fill: var(--primary);
+}
+
+.rv-sprinkle--2 {
+  fill: var(--accent-text);
+}
+
+.rv-sprinkle--3 {
+  fill: var(--brand-deep);
+  opacity: 0.55;
+}
+
+.rv-quote {
+  margin: 1.2rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.rv-quote-text {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  line-height: 1.55;
+  font-size: 1rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.rv-card.is-expanded .rv-quote-text,
+.rv-card.rv-measure .rv-quote-text {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+}
+
+.rv-more {
+  align-self: flex-start;
+  min-height: 44px;
+  margin: -0.4rem 0 -0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.rv-more[hidden] {
+  display: none;
+}
+
+.rv-hearts {
+  margin: 0;
+  font-size: 1.15rem;
+  letter-spacing: 0.12em;
+  color: var(--accent-text);
+}
+
+.rv-photo {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.rv-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-top: auto;
+  padding-top: 0.3rem;
+}
+
+.rv-avatar {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Warm tones from the theme, each a text/background pair the themes keep
+   readable (checked at 4.5:1 or more in all 6 themes). */
+.rv-avatar--0 {
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+.rv-avatar--1 {
+  background: var(--brand-deep);
+  color: var(--on-brand-deep);
+}
+
+.rv-avatar--2 {
+  background: var(--text);
+  color: var(--surface);
+}
+
+.rv-avatar--3 {
+  background: var(--surface-2);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1.5px var(--accent-text);
+}
+
+.rv-who {
+  min-width: 0;
+}
+
+.rv-name {
+  margin: 0;
+  font-weight: 800;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.rv-had {
+  margin: 0.1rem 0 0;
+  font-size: 0.9rem;
+  color: var(--text-light);
+}
+
+.rv-had-link {
+  font-weight: 700;
+  color: var(--accent-text);
+  text-underline-offset: 2px;
+}
+
+.rv-had-link:focus-visible,
+.rv-more:focus-visible,
+.rv-invite-link:focus-visible {
+  outline: 3px solid var(--accent-text);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.rv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.rv-tag {
+  display: inline-block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.rv-tag--verified {
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent-text);
+}
+
+.rv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Sprinkle's invitation (last card on the home row). */
+.rv-card--invite {
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  text-align: center;
+  background: var(--surface-2);
+}
+
+.rv-invite-mascot {
+  width: 84px;
+}
+
+.rv-invite-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.55rem 1rem;
+  border-radius: 999px;
+  background: var(--brand-deep);
+  font-weight: 800;
+  color: var(--on-brand-deep);
+  text-decoration: none;
+}
+
+/* ---------- product page ---------- */
+.pdp-reviews:not(:empty) {
+  margin-top: 2.5rem;
+}
+
+.pdp-reviews[hidden] {
+  display: none;
+}
+
+.pdp-reviews-title {
+  margin: 0 0 1rem;
+  font-size: 1.35rem;
+  color: var(--text);
+}
+
+.pdp-reviews-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1.5rem;
+  padding: 0.5rem 0.25rem 1rem;
+}

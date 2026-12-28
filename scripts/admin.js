@@ -1222,6 +1222,12 @@ async function loadAdminTabData(tabId, force = false) {
     return;
   }
 
+  // Reviews (scripts/admin-reviews.js). Reloaded on every visit.
+  if (tabId === "reviews") {
+    await window.TBAdminReviews?.loadTab(force);
+    return;
+  }
+
   if (tabId === "carousel") {
     await renderCarouselItems();
     loadedAdminTabs.add(tabId);
@@ -1702,6 +1708,9 @@ const HOME_SECTIONS_MISSING_MESSAGE =
   "The home page layout isn't set up yet. Run supabase/supabase-home-sections.sql in Supabase, then reload this page.";
 // Rows currently in the editor: { key, defaultTitle, visible, title, limit }.
 let homeSectionsRows = [];
+// Customer reviews (reviews-wall.js): heading + on/off only. It always sits
+// just above "How ordering works", so it stays last and can't be moved.
+const HOME_REVIEWS_SECTION = { key: "reviews", defaultTitle: "Sweet words from sweet people" };
 
 function setHomeSectionsStatus(message) {
   const status = document.getElementById("home-sections-status");
@@ -1738,6 +1747,7 @@ function buildDefaultHomeSections(menuItems, categoryState = null) {
       { key: "most-loved", defaultTitle: "Most loved" },
       ...categoryState.rows.map((c) => ({ key: `category:${c.id}`, defaultTitle: c.name })),
       { key: "deals", defaultTitle: "Deals" },
+      HOME_REVIEWS_SECTION,
     ];
   }
   const byKey = new Map();
@@ -1756,6 +1766,7 @@ function buildDefaultHomeSections(menuItems, categoryState = null) {
     { key: "most-loved", defaultTitle: "Most loved" },
     ...categories.map((c) => ({ key: `category:${c.key}`, defaultTitle: c.label })),
     { key: "deals", defaultTitle: "Deals" },
+    HOME_REVIEWS_SECTION,
   ];
 }
 
@@ -1835,12 +1846,15 @@ function renderHomeSectionsEditor(focusKey, focusDirection) {
     const strong = document.createElement("strong");
     strong.textContent = row.defaultTitle;
     const kind = document.createElement("small");
+    const isReviews = row.key === "reviews";
     kind.textContent =
       row.key === "most-loved"
         ? "Most popular products"
         : row.key === "deals"
           ? "Products on sale"
-          : "Category";
+          : isReviews
+            ? "Customer reviews · always just above \"How ordering works\" · shows only when a review is on the site"
+            : "Category";
     name.append(strong, kind);
 
     const visibleLabel = document.createElement("label");
@@ -1884,6 +1898,8 @@ function renderHomeSectionsEditor(focusKey, focusDirection) {
       limit.appendChild(option);
     }
     limitWrap.append(limitLabel, limit);
+    // Reviews: up to 12 approved reviews, in the Reviews tab's order.
+    if (isReviews) limitWrap.hidden = true;
 
     const moves = document.createElement("div");
     moves.className = "home-section-moves";
@@ -1901,7 +1917,11 @@ function renderHomeSectionsEditor(focusKey, focusDirection) {
       i.setAttribute("aria-hidden", "true");
       button.appendChild(i);
       const target = index + step;
-      button.disabled = target < 0 || target >= homeSectionsRows.length;
+      button.disabled =
+        isReviews ||
+        target < 0 ||
+        target >= homeSectionsRows.length ||
+        homeSectionsRows[target].key === "reviews";
       button.addEventListener("click", () => {
         readHomeSectionsEditor();
         const [moved] = homeSectionsRows.splice(index, 1);
@@ -1963,6 +1983,7 @@ async function loadHomeSectionsPanel() {
     row.home_sections,
     buildHomeSectionAliases(categoryState),
   );
+  homeSectionsRows.sort((a, b) => (a.key === "reviews") - (b.key === "reviews"));
   renderHomeSectionsEditor();
   markAdminAreaClean("home");
   return true;
@@ -3703,6 +3724,7 @@ async function backfillMenuThumbs() {
 function preloadAdminTabsInBackground() {
   // Orders: new-request badge + the privacy clean-up (scripts/admin-orders.js).
   Promise.resolve(window.TBAdminOrders?.onAdminReady()).catch(() => {});
+  Promise.resolve(window.TBAdminReviews?.onAdminReady()).catch(() => {});
   const run = () => {
     Promise.allSettled([
       loadAdminTabData("menu"),

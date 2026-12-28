@@ -11,6 +11,11 @@
    when hidden or when the page is left (SPA swap). The site's global
    content signal is not used, so shoppers' tabs never refresh for this.
 
+   Reviews (supabase-orders-3-reviews.sql): once the order is delivered the
+   page shows "How was it?" (submit_review(token, ...)): saved as pending
+   for the owner to approve, one per order. track.html?t=...#review scrolls
+   to it. If a review exists (has_review) the page thanks them instead.
+
    createElement + textContent only. No storage keys.
    ============================================== */
 (function initTbTrack(global) {
@@ -18,6 +23,9 @@
   const doc = global.document;
 
   const RPC = "/rest/v1/rpc/get_order_tracking";
+  const REVIEW_RPC = "/rest/v1/rpc/submit_review";
+  const REVIEW_LIMITS = { name: 30, area: 40, quote: 400 };
+  const REVIEW_CONSENT = "Toke Bakes can show my first name, area and review on the website";
   const POLL_MS = 30000;
   const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
   const FALLBACK_WA = "2347063466822";
@@ -38,7 +46,9 @@
     root: null,
     inFlight: false,
     listening: false,
-    extensions: [], // Part 3 (reviews) adds a section here
+    extensions: [], // sections added with api.addSection
+    reviewDone: false, // sent from this page (before the next poll says so)
+    reviewScrolled: false, // #review handled once
   };
 
   function el(tag, className, text) {
@@ -115,19 +125,23 @@
     }
   }
 
-  async function fetchTracking() {
+  function postRpc(path, body) {
     const cfg = global.SUPABASE_CONFIG;
-    if (!cfg?.URL || !cfg?.ANON_KEY) throw new Error("config");
-    const response = await fetch(`${cfg.URL}${RPC}`, {
+    if (!cfg?.URL || !cfg?.ANON_KEY) return Promise.reject(new Error("config"));
+    return fetch(`${cfg.URL}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         apikey: cfg.ANON_KEY,
         Authorization: `Bearer ${cfg.ANON_KEY}`,
       },
-      body: JSON.stringify({ p_token: state.token }),
+      body: JSON.stringify(body),
       cache: "no-store",
     });
+  }
+
+  async function fetchTracking() {
+    const response = await postRpc(RPC, { p_token: state.token });
     // The RPC doesn't exist yet (SQL not run) = the order can't be found.
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -291,6 +305,249 @@
     return frag;
   }
 
+
+  // ---------- review ("How was it?") ----------
+  function reviewThanks() {
+    const card = el("section", "track-card track-review track-review--thanks");
+    card.id = "review";
+    card.dataset.reviewState = "thanks";
+    card.setAttribute("aria-labelledby", "track-review-title");
+    const head = el("div", "track-hero");
+    head.appendChild(mascot("love"));
+    const text = el("div", "track-hero-text");
+    const h2 = el("h2", "track-h2", "Thank you for your review! 💛");
+    h2.id = "track-review-title";
+    h2.tabIndex = -1;
+    text.append(h2, el("p", "track-line", "It means the world to us. We read every one before it goes on the website."));
+    head.appendChild(text);
+    card.appendChild(head);
+    return card;
+  }
+
+  function reviewField(id, label, input, hint) {
+    const wrap = el("div", "track-field");
+    const lab = el("label", "track-label", label);
+    lab.htmlFor = id;
+    input.id = id;
+    wrap.append(lab, input);
+    if (hint) {
+      const help = el("p", "track-hint", hint);
+      help.id = `${id}-hint`;
+      input.setAttribute("aria-describedby", help.id);
+      wrap.appendChild(help);
+    }
+    return wrap;
+  }
+
+  const charCount = (value) => Array.from(str(value)).length;
+
+  function reviewForm(data) {
+    const card = el("section", "track-card track-review");
+    card.id = "review";
+    card.dataset.reviewState = "form";
+    card.setAttribute("aria-labelledby", "track-review-title");
+    const h2 = el("h2", "track-h2", "How was it? 🍰");
+    h2.id = "track-review-title";
+    h2.tabIndex = -1;
+    card.append(h2, el("p", "track-review-intro", "Tell us in your own words. It takes 30 seconds."));
+
+    const form = el("form", "track-review-form");
+    form.noValidate = true;
+
+    const name = el("input", "track-input");
+    name.type = "text";
+    name.maxLength = REVIEW_LIMITS.name;
+    name.autocomplete = "given-name";
+    name.value = str(data.first_name).slice(0, REVIEW_LIMITS.name);
+    name.required = true;
+    const area = el("input", "track-input");
+    area.type = "text";
+    area.maxLength = REVIEW_LIMITS.area;
+    area.value = str(data.area).slice(0, REVIEW_LIMITS.area);
+    area.placeholder = "e.g. Yaba";
+    const row = el("div", "track-field-row");
+    row.append(
+      reviewField("track-review-name", "First name", name),
+      reviewField("track-review-area", "Area (optional)", area),
+    );
+    form.appendChild(row);
+
+    // The product, preselected: the first item that is still on the menu.
+    const products = (Array.isArray(data.items) ? data.items : []).filter((item) => item && item.name);
+    const select = el("select", "track-input");
+    let preselected = false;
+    products.forEach((item) => {
+      const option = el("option", null, str(item.name));
+      option.value = str(item.menu_item_id);
+      if (!preselected && item.menu_item_id) {
+        option.selected = true;
+        preselected = true;
+      }
+      select.appendChild(option);
+    });
+    const other = el("option", null, "Something else");
+    other.value = "";
+    select.appendChild(other);
+    if (products.length) form.appendChild(reviewField("track-review-item", "What did you have?", select));
+
+    const quote = el("textarea", "track-input track-textarea");
+    quote.rows = 4;
+    quote.maxLength = REVIEW_LIMITS.quote;
+    quote.required = true;
+    quote.placeholder = "What did you love?";
+    const quoteField = reviewField("track-review-quote", "Your review", quote);
+    const counter = el("p", "track-counter", `0 / ${REVIEW_LIMITS.quote}`);
+    counter.setAttribute("aria-live", "polite");
+    counter.id = "track-review-count";
+    quote.setAttribute("aria-describedby", counter.id);
+    quote.addEventListener("input", () => {
+      counter.textContent = `${charCount(quote.value)} / ${REVIEW_LIMITS.quote}`;
+    });
+    quoteField.appendChild(counter);
+    form.appendChild(quoteField);
+
+    // Hearts: optional, real radio buttons (keyboard + screen readers).
+    const hearts = el("fieldset", "track-hearts");
+    hearts.appendChild(el("legend", "track-label", "Hearts (optional)"));
+    const heartRow = el("div", "track-heart-row");
+    for (let n = 1; n <= 5; n += 1) {
+      const label = el("label", "track-heart");
+      const radio = el("input");
+      radio.type = "radio";
+      radio.name = "track-review-rating";
+      radio.value = String(n);
+      const glyph = el("span", "track-heart-glyph", "♥");
+      glyph.setAttribute("aria-hidden", "true");
+      label.append(radio, glyph, el("span", "track-sr", `${n} heart${n > 1 ? "s" : ""}`));
+      heartRow.appendChild(label);
+    }
+    const clear = el("button", "track-heart-clear", "No hearts");
+    clear.type = "button";
+    clear.addEventListener("click", () => {
+      heartRow.querySelectorAll("input").forEach((r) => {
+        r.checked = false;
+      });
+      paintHearts();
+    });
+    const paintHearts = () => {
+      const value = Number(heartRow.querySelector("input:checked")?.value) || 0;
+      heartRow.querySelectorAll(".track-heart").forEach((label, index) => label.classList.toggle("is-on", index < value));
+    };
+    heartRow.addEventListener("change", paintHearts);
+    hearts.append(heartRow, clear);
+    form.appendChild(hearts);
+
+    const consentWrap = el("label", "track-consent");
+    const consent = el("input");
+    consent.type = "checkbox";
+    consent.required = true;
+    consent.id = "track-review-consent";
+    consentWrap.append(consent, el("span", null, REVIEW_CONSENT));
+    form.appendChild(consentWrap);
+
+    // Honeypot (bots fill every field; people never see it).
+    const trap = el("input", "track-trap");
+    trap.type = "text";
+    trap.name = "website";
+    trap.tabIndex = -1;
+    trap.autocomplete = "off";
+    trap.setAttribute("aria-hidden", "true");
+    form.appendChild(trap);
+
+    const status = el("p", "track-form-status");
+    status.setAttribute("role", "status");
+    const send = el("button", "btn track-send", "Send my review");
+    send.type = "submit";
+    form.append(send, status);
+
+    const fail = (message, field) => {
+      status.textContent = message;
+      status.classList.add("is-error");
+      if (field) field.focus();
+    };
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      status.classList.remove("is-error");
+      status.textContent = "";
+      const nameValue = name.value.trim();
+      const quoteValue = quote.value.trim();
+      if (!nameValue) return fail("Please add your first name.", name);
+      if (!quoteValue) return fail("Please write a few words about your order.", quote);
+      if (charCount(quoteValue) > REVIEW_LIMITS.quote) return fail(`Please keep it under ${REVIEW_LIMITS.quote} characters.`, quote);
+      if (!consent.checked) return fail("Please tick the box so we can show your review.", consent);
+      send.disabled = true;
+      status.textContent = "Sending…";
+      let result = null;
+      try {
+        const response = await postRpc(REVIEW_RPC, {
+          p_token: state.token,
+          p_name: nameValue,
+          p_area: area.value.trim() || null,
+          p_menu_item_id: products.length ? select.value || null : null,
+          p_quote: quoteValue,
+          p_rating: Number(heartRow.querySelector("input:checked")?.value) || null,
+          p_consent: true,
+          p_website: trap.value || null,
+        });
+        if (response.status === 404) result = { ok: false, error: "closed" };
+        else if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        else result = await response.json();
+      } catch {
+        send.disabled = false;
+        return fail("We couldn't send it. Please check your connection and try again.");
+      }
+      send.disabled = false;
+      if (result && result.ok) {
+        state.reviewDone = true;
+        const thanks = reviewThanks();
+        thanks.dataset.trackKeep = "review";
+        card.replaceWith(thanks);
+        thanks.querySelector("h2")?.focus();
+        return;
+      }
+      const messages = {
+        consent: "Please tick the box so we can show your review.",
+        name: "Please add your first name.",
+        quote: "Please write a few words about your order.",
+        busy: "Lots of reviews are arriving right now. Please try again in a few minutes.",
+        not_delivered: "You can leave a review once your order has arrived.",
+        not_found: "We couldn't find this order. Message us and we'll help.",
+        closed: "Reviews aren't open just yet. Please message us on WhatsApp instead 💛",
+      };
+      fail(messages[result?.error] || "Something went wrong. Please try again.");
+    });
+
+    card.appendChild(form);
+    return card;
+  }
+
+  function reviewSection(data, kept) {
+    if (!data || data.stage !== "delivered") return null;
+    const wantThanks = Boolean(data.has_review) || state.reviewDone;
+    if (kept && kept.dataset.reviewState === (wantThanks ? "thanks" : "form")) return kept;
+    return wantThanks ? reviewThanks() : reviewForm(data);
+  }
+  reviewSection.key = "review";
+  state.extensions.push(reviewSection);
+
+  // track.html?t=...#review (the "Delivered" message): open at the form.
+  function scrollToReviewOnce() {
+    if (state.reviewScrolled) return;
+    if (global.location.hash !== "#review") return;
+    const card = doc.getElementById("review");
+    if (!card) return;
+    state.reviewScrolled = true;
+    const reduce = global.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    card.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    const target = card.querySelector("textarea") || card.querySelector("h2");
+    try {
+      target?.focus({ preventScroll: true });
+    } catch {
+      target?.focus();
+    }
+  }
+
   // Sections (the review form) survive re-renders so typing is never lost.
   function render(data) {
     const root = state.root;
@@ -322,13 +579,24 @@
         }
       });
     }
+    // Moving a kept section blurs it: give the focus (and caret) back.
+    const active = doc.activeElement;
+    const keepFocus = active && active !== doc.body && root.contains(active) && active.closest("[data-track-keep]") ? active : null;
+    const caret = keepFocus && typeof keepFocus.selectionStart === "number" ? [keepFocus.selectionStart, keepFocus.selectionEnd] : null;
     root.replaceChildren(main);
+    if (keepFocus && keepFocus.isConnected) {
+      try {
+        keepFocus.focus({ preventScroll: true });
+        if (caret) keepFocus.setSelectionRange(caret[0], caret[1]);
+      } catch {}
+    }
     // Announce a stage change (not the first load).
     const live = doc.getElementById("track-live");
     if (live && data && state.data && state.data.stage !== data.stage) {
       live.textContent = `Update: ${STAGES[data.stage]?.label || data.stage}.`;
     }
     state.data = data;
+    if (data) scrollToReviewOnce();
     root.dispatchEvent(new CustomEvent("track:rendered", { detail: data }));
   }
 
