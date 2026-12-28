@@ -292,6 +292,39 @@ input[type="date"].of-input {
   display: none;
 }
 
+/* Sprinkle's note above the send button */
+.of-send-note {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+}
+
+.of-send-note-mascot {
+  flex: 0 0 auto;
+  width: 34px;
+}
+
+.of-send-note-text {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* Honeypot: off screen, never focusable, never read out. */
+.of-trap {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
 .of-hidden-submit {
   position: absolute;
   width: 1px;

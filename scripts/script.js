@@ -1075,6 +1075,57 @@ function trackSiteEvent(eventName, options = {}) {
   }).catch(() => {});
 }
 
+// Order requests: the order form's details, saved in the background when the
+// customer taps "Send my order on WhatsApp" (submit_order_request, see
+// supabase/supabase-orders-1-requests.sql). WhatsApp has already opened by
+// then; nothing here can stop or delay it. keepalive lets the call outlive
+// the page; one retry on a network error or a server error; any other
+// failure is ignored (the owner can make the order by hand from the code in
+// the message). Nothing is kept on the device for a later retry (privacy).
+const ORDER_REQUEST_ENDPOINT = "/rest/v1/rpc/submit_order_request";
+const ORDER_REQUEST_RETRY_MS = 1500;
+
+function submitOrderRequestInBackground(request) {
+  if (!request || typeof request !== "object") return;
+  if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) return;
+  let body;
+  try {
+    body = JSON.stringify({
+      ...request,
+      p_session_id: getSiteEventSessionId(),
+      // Devices left out of the stats still save the request; they just
+      // don't count in the daily numbers.
+      p_counted: !isSiteEventLoggingOff(),
+    });
+  } catch {
+    return;
+  }
+  const send = () =>
+    fetch(`${SUPABASE_CONFIG.URL}${ORDER_REQUEST_ENDPOINT}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_CONFIG.ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_CONFIG.ANON_KEY}`,
+      },
+      body,
+      keepalive: true,
+    });
+  const retry = () =>
+    setTimeout(() => {
+      send().catch(() => {});
+    }, ORDER_REQUEST_RETRY_MS);
+  try {
+    send()
+      .then((response) => {
+        if (response.status >= 500) retry();
+      })
+      .catch(retry);
+  } catch {
+    retry();
+  }
+}
+
 function trackCurrentPageView(force = false) {
   const path = toSafeString(window.location.pathname, "/") || "/";
   if (!force && lastTrackedPagePath === path) return;
@@ -10601,6 +10652,7 @@ function mountOrderFormInSheet(sheet, prepared) {
     noticeDays: getOrderNoticeDays(),
     formatPrice,
     itemMessageLines: getOrderItemMessageLines,
+    itemOptionLines: getOrderItemOptionLines,
     waPhone: BUSINESS_PHONE_WAME,
     requestSend: () => sheet.querySelector("#order-via-whatsapp")?.click(),
   });
@@ -10755,6 +10807,7 @@ function initBottomSheet() {
       // set here, inside the click, so the browser follows it with the
       // user's gesture (mobile browsers don't treat it as a popup).
       const withForm = sheet.dataset.formState === "ready" && window.TBOrderForm;
+      let orderRequest = null;
       if (withForm && prepared) {
         let result = null;
         try {
@@ -10776,6 +10829,7 @@ function initBottomSheet() {
           return;
         }
         waBtn.setAttribute("href", result.url);
+        orderRequest = result.request || null;
       }
 
       // WhatsApp is a real <a>; let the browser follow it. Never
@@ -10806,6 +10860,9 @@ function initBottomSheet() {
           ),
         },
       });
+
+      // After the browser has the link: saving never delays WhatsApp.
+      if (orderRequest) submitOrderRequestInBackground(orderRequest);
 
       if (withForm) window.TBOrderForm.celebrate(waBtn);
 

@@ -4,21 +4,32 @@
    (or warmed up when a customer points at an order button), never on first
    paint, so the home page doesn't pay for it.
 
-   PRIVACY: what the customer types goes ONLY into the wa.me message they
-   send, and, if they tick "Remember my details", into ONE localStorage key
-   on their own device:
+   PRIVACY: what the customer types goes into the wa.me message they send,
+   and, when they tap send, into a REQUEST saved in the background by
+   script.js (submitOrderRequestInBackground -> submit_order_request RPC,
+   admin-only table, deleted after 7 days unless it becomes an order; see
+   privacy.html). If they tick "Remember my details", name, phone and
+   address also go into ONE localStorage key on their own device:
      toke_bakes_order_details_v1  {"v":1,"name","phone","address","area"}
-   Nothing here calls Supabase or trackSiteEvent. script.js keeps logging
+   Nothing here calls Supabase itself, apart from reading the fully booked
+   dates (ctx.loadUnavailableDates). script.js keeps logging
    order_submitted exactly as before (order_key from the item-only message).
+
+   REQUEST CODE: prepareSend makes a short code on the device, at once
+   (R-4K7P: 4 characters, no 0/O/1/I/L), puts "Request R-4K7P" in the
+   message and returns the request payload. Sending the same details again
+   reuses the code and client id, so the database stores it once.
 
    Built with createElement + textContent only (no innerHTML).
 
    API (window.TBOrderForm):
      mount(panel, prepared, ctx)  build the form in panel's .order-form-slot,
                                   or reuse it (typed values survive a close)
-     prepareSend() -> {ok:false} after showing errors, or {ok:true, url}
+     prepareSend() -> {ok:false} after showing errors, or
+                      {ok:true, url, request}  (request = RPC payload)
      celebrate(fromEl)            sprinkle burst + cheering mascot
-   ctx: { noticeDays, formatPrice, itemMessageLines, waPhone, requestSend }
+   ctx: { noticeDays, formatPrice, itemMessageLines, itemOptionLines,
+          waPhone, requestSend }
    ==================================================== */
 (function initTbOrderForm(global) {
   if (!global || global.TBOrderForm) return;
@@ -28,6 +39,8 @@
   const URL_BUDGET = 4000;
   const LAGOS_OFFSET_MS = 60 * 60 * 1000; // UTC+1, no daylight saving
   const LIMITS = { name: 60, phone: 24, address: 160, area: 80, cake: 80, notes: 300 };
+  // Request codes: no 0/O, 1/I/L (easy to misread in a chat).
+  const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
   const TIMES = [
     { value: "", label: "Any time" },
     { value: "Morning", label: "Morning" },
@@ -45,6 +58,8 @@
     expression: "",
     minDate: "",
     maxDate: "",
+    // The last request sent: same details again = same code + client id.
+    lastSend: null,
   };
 
   // ---------- small helpers ----------
@@ -86,6 +101,38 @@
 
   function motionAllowed() {
     return !(global.matchMedia && global.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  // ---------- request code ----------
+  function randomIndex(max) {
+    const cryptoObj = global.crypto;
+    if (cryptoObj && typeof cryptoObj.getRandomValues === "function") {
+      // Rejection sampling keeps every character equally likely.
+      const limit = 256 - (256 % max);
+      const buf = new Uint8Array(1);
+      for (let guard = 0; guard < 64; guard++) {
+        cryptoObj.getRandomValues(buf);
+        if (buf[0] < limit) return buf[0] % max;
+      }
+    }
+    return Math.floor(Math.random() * max);
+  }
+
+  function makeRequestCode() {
+    let code = "R-";
+    for (let i = 0; i < 4; i++) code += CODE_ALPHABET[randomIndex(CODE_ALPHABET.length)];
+    return code;
+  }
+
+  function makeClientId() {
+    const cryptoObj = global.crypto;
+    if (cryptoObj && typeof cryptoObj.randomUUID === "function") return cryptoObj.randomUUID();
+    const hex = [];
+    for (let i = 0; i < 16; i++) hex.push(randomIndex(256));
+    hex[6] = (hex[6] & 0x0f) | 0x40;
+    hex[8] = (hex[8] & 0x3f) | 0x80;
+    const h = hex.map((b) => b.toString(16).padStart(2, "0")).join("");
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
   }
 
   // ---------- phone ----------
@@ -381,13 +428,39 @@
     status.setAttribute("aria-live", "polite");
     state.els.status = status;
 
+    // Sprinkle's line, right above the send button: what happens next.
+    const sendNote = el("div", "of-send-note");
+    const sendMascot = el("span", "of-send-note-mascot");
+    sendMascot.setAttribute("aria-hidden", "true");
+    if (global.TBMascot) sendMascot.appendChild(global.TBMascot.draw("wave"));
+    sendNote.append(
+      sendMascot,
+      el(
+        "p",
+        "of-send-note-text",
+        "Tap send and your order goes to us on WhatsApp. We'll reply to confirm the details and price 💛",
+      ),
+    );
+
+    // Honeypot: people never see or fill it; bots that fill every field
+    // send it along and the database quietly stores nothing.
+    const trapWrap = el("div", "of-trap");
+    trapWrap.setAttribute("aria-hidden", "true");
+    const trap = el("input");
+    trap.type = "text";
+    trap.name = "website";
+    trap.tabIndex = -1;
+    trap.autocomplete = "off";
+    trapWrap.appendChild(trap);
+    state.els.trap = trap;
+
     // An invisible submit so Enter in a field sends (handled in onSubmit).
     const hiddenSubmit = el("button", "of-hidden-submit");
     hiddenSubmit.type = "submit";
     hiddenSubmit.tabIndex = -1;
     hiddenSubmit.setAttribute("aria-hidden", "true");
 
-    form.append(saved, grid, method, delivery, whenGrid, extras, remember, rememberHint, paymentSlot, status, hiddenSubmit);
+    form.append(saved, grid, method, delivery, whenGrid, extras, remember, rememberHint, paymentSlot, status, sendNote, trapWrap, hiddenSubmit);
     wireForm(form);
     return form;
   }
@@ -594,10 +667,12 @@
   }
 
   // ---------- message ----------
-  function buildMessage(prepared, data, phone, notes, cake) {
+  function buildMessage(prepared, data, phone, notes, cake, code) {
     const ctx = state.ctx;
     const money = (value) => `₦${ctx.formatPrice(value)}`;
-    const lines = ["Hello Toke Bakes! 🎂", "I'd love to place this order:"];
+    const lines = ["Hello Toke Bakes! 🎂"];
+    if (code) lines.push(`Request ${code}`);
+    lines.push("I'd love to place this order:");
     (prepared.items || []).forEach((item) => {
       lines.push("", ...ctx.itemMessageLines(item));
     });
@@ -622,11 +697,11 @@
     return lines.join("\n");
   }
 
-  function buildUrl(prepared, data, phone) {
+  function buildUrl(prepared, data, phone, code) {
     const toUrl = (text) => `https://wa.me/${state.ctx.waPhone}?text=${encodeURIComponent(text)}`;
     let notes = data.notes;
     let cake = data.cake;
-    let url = toUrl(buildMessage(prepared, data, phone, notes, cake));
+    let url = toUrl(buildMessage(prepared, data, phone, notes, cake, code));
     // Over budget: shorten the notes first, then the cake message.
     const shorten = (text) => {
       const over = url.length - URL_BUDGET;
@@ -640,11 +715,11 @@
     const LATER = "(I'll send this in my next message)";
     for (let guard = 0; url.length > URL_BUDGET && notes && notes !== LATER && guard < 40; guard++) {
       notes = shorten(notes) || LATER;
-      url = toUrl(buildMessage(prepared, data, phone, notes, cake));
+      url = toUrl(buildMessage(prepared, data, phone, notes, cake, code));
     }
     for (let guard = 0; url.length > URL_BUDGET && cake && cake !== LATER && guard < 40; guard++) {
       cake = shorten(cake) || LATER;
-      url = toUrl(buildMessage(prepared, data, phone, notes, cake));
+      url = toUrl(buildMessage(prepared, data, phone, notes, cake, code));
     }
     return url;
   }
@@ -711,8 +786,50 @@
       forgetRemembered();
       state.els.saved.hidden = true;
     }
-    state.els.status.textContent = "Opening WhatsApp with your order…";
-    return { ok: true, url: buildUrl(state.prepared, data, phone) };
+    // No "opening WhatsApp" line: the customer is in WhatsApp by then.
+    state.els.status.textContent = "";
+    const request = buildRequest(state.prepared, data, phone);
+    return { ok: true, url: buildUrl(state.prepared, data, phone, request.p_code), request };
+  }
+
+  // The payload for submit_order_request (script.js adds the session id,
+  // whether this device is counted in the stats, and sends it).
+  function buildRequest(prepared, data, phone) {
+    const optionLines =
+      typeof state.ctx?.itemOptionLines === "function" ? state.ctx.itemOptionLines : () => [];
+    const items = (prepared.items || []).map((item) => ({
+      name: oneLine(item?.name, 80) || "Item",
+      qty: Math.max(1, Math.min(99, Math.floor(Number(item?.qty) || 1))),
+      price: Math.max(0, Number(item?.price) || 0),
+      options: optionLines(item)
+        .filter((line) => !/^Custom message:/.test(line))
+        .slice(0, 10)
+        .map((line) => oneLine(line, 120)),
+      message: oneLine(item?.custom_message, 80) || undefined,
+    }));
+    const fields = {
+      p_items: items,
+      p_total: Math.max(0, Number(prepared.orderTotal) || 0),
+      p_name: data.name,
+      p_phone: phone,
+      p_method: data.method,
+      p_address: data.method === "delivery" ? data.address : null,
+      p_area: data.method === "delivery" ? data.area || null : null,
+      p_date: data.date,
+      p_time: data.time || null,
+      p_cake: data.cake || null,
+      p_notes: data.notes || null,
+    };
+    const signature = JSON.stringify(fields);
+    if (!state.lastSend || state.lastSend.signature !== signature) {
+      state.lastSend = { signature, code: makeRequestCode(), clientId: makeClientId() };
+    }
+    return {
+      p_code: state.lastSend.code,
+      p_client_id: state.lastSend.clientId,
+      ...fields,
+      p_website: oneLine(state.els.trap?.value, 100) || null,
+    };
   }
 
   function celebrate(fromEl) {
@@ -743,5 +860,5 @@
     global.setTimeout(() => burst.remove(), 900);
   }
 
-  global.TBOrderForm = Object.freeze({ mount, prepareSend, celebrate, normalizePhone });
+  global.TBOrderForm = Object.freeze({ mount, prepareSend, celebrate, normalizePhone, makeRequestCode });
 })(typeof window !== "undefined" ? window : null);
