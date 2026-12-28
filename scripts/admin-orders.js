@@ -419,9 +419,59 @@
     return state.root;
   }
 
+  // A live update (a change anywhere on the site arrives over Realtime)
+  // reloads this tab. Keep what the owner was typing: fields she changed
+  // (marked by her own input events) are put back, then focus and caret.
+  function watchDrafts(root) {
+    if (root.dataset.draftWatch) return;
+    root.dataset.draftWatch = "1";
+    const mark = (event) => {
+      if (event.isTrusted && event.target && event.target.id) event.target.dataset.draft = "1";
+    };
+    root.addEventListener("input", mark);
+    root.addEventListener("change", mark);
+  }
+  function snapshotDrafts(root) {
+    const drafts = new Map();
+    root.querySelectorAll("input[id][data-draft], textarea[id][data-draft], select[id][data-draft]").forEach((c) => {
+      if (c.type === "file") return;
+      drafts.set(c.id, c.type === "checkbox" || c.type === "radio" ? { checked: c.checked } : { value: c.value });
+    });
+    const active = doc.activeElement;
+    let focus = null;
+    if (active && active.id && root.contains(active)) {
+      focus = { id: active.id, start: null, end: null };
+      try {
+        focus.start = active.selectionStart;
+        focus.end = active.selectionEnd;
+      } catch {}
+    }
+    return { drafts, focus };
+  }
+  function restoreDrafts(root, snap) {
+    snap.drafts.forEach((draft, id) => {
+      const c = doc.getElementById(id);
+      if (!c || !root.contains(c)) return;
+      if ("checked" in draft) c.checked = draft.checked;
+      else c.value = draft.value;
+      c.dataset.draft = "1";
+      // Totals, balances and previews follow the field.
+      c.dispatchEvent(new Event(c.tagName === "SELECT" || "checked" in draft ? "change" : "input", { bubbles: true }));
+    });
+    const c = snap.focus && doc.getElementById(snap.focus.id);
+    if (c && root.contains(c)) {
+      c.focus({ preventScroll: true });
+      try {
+        if (snap.focus.start !== null) c.setSelectionRange(snap.focus.start, snap.focus.end);
+      } catch {}
+    }
+  }
+
   function render() {
     const root = getRoot();
     if (!root) return;
+    watchDrafts(root);
+    const snap = snapshotDrafts(root);
     updateBadge();
     if (state.supported === false) {
       root.replaceChildren(el("p", "orders-missing", MISSING_SQL_MESSAGE));
@@ -442,6 +492,7 @@
     else body.appendChild(el("p", "orders-empty", "Coming soon."));
     wrap.appendChild(body);
     root.replaceChildren(wrap);
+    restoreDrafts(root, snap);
   }
 
   function renderToolbar() {

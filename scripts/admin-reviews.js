@@ -619,11 +619,39 @@
     });
     bar.appendChild(addBtn);
     frag.appendChild(bar);
-    if (state.editing) frag.appendChild(renderForm(state.editing));
+    // The open form is built once per opening and kept across re-renders
+    // (a live update reloads this tab while she types): text, the chosen
+    // photo and the preview all stay.
+    let focus = null;
+    if (state.editing) {
+      if (!state.formNode || state.formFor !== state.editing) {
+        state.formNode = renderForm(state.editing);
+        state.formFor = state.editing;
+      } else {
+        const active = doc.activeElement;
+        if (active && state.formNode.contains(active)) {
+          focus = { node: active, start: null, end: null };
+          try {
+            focus.start = active.selectionStart;
+            focus.end = active.selectionEnd;
+          } catch {}
+        }
+      }
+      frag.appendChild(state.formNode);
+    } else {
+      state.formNode = null;
+      state.formFor = null;
+    }
     frag.appendChild(renderSection("Waiting", "pending", "No new reviews waiting.", "From customers' tracking pages. Read it, then Approve to put it on the website."));
     frag.appendChild(renderSection("On the site", "published", "Nothing on the website yet. The home page section stays hidden until there's one.", "In this order on the home page (up to 12) and on each product's page (up to 3)."));
     frag.appendChild(renderSection("Hidden", "hidden", "Nothing hidden."));
     root.replaceChildren(frag);
+    if (focus) {
+      focus.node.focus({ preventScroll: true });
+      try {
+        if (focus.start !== null) focus.node.setSelectionRange(focus.start, focus.end);
+      } catch {}
+    }
     if (global.TBReviews) global.requestAnimationFrame(() => global.TBReviews.syncReadMore(root));
   }
 
