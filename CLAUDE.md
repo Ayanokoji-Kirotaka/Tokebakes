@@ -1,7 +1,9 @@
 # Toke Bakes
 
 Static site: vanilla HTML/CSS/JS, no build step, no framework, no package.json.
-Supabase accessed directly from the browser with the anon key; security is RLS.
+Supabase accessed directly from the browser with the publishable key
+(SUPABASE_CONFIG.PUBLISHABLE_KEY in scripts/config.js; api/p.js has the one
+other copy); security is RLS. Build headers with supabaseHeaders(token?).
 Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
 
 ## Never
@@ -13,7 +15,10 @@ Orders are pre-filled wa.me WhatsApp links. No payments, no orders table.
 - Rename or remove any localStorage/sessionStorage key, the cart entry shape,
   configuration_key, or the content_version sync (site_metadata,
   get_update_signal, bump_update_signal).
-- Loosen an RLS policy or is_admin(). Never put a service_role key in frontend code.
+- Loosen an RLS policy or is_admin(). Never put a secret key (sb_secret_...,
+  service_role) in frontend code.
+- Send the publishable key as `Authorization: Bearer`. It is not a JWT: it goes
+  in `apikey` only. Authorization carries only a signed-in user's access token.
 - Decide rights with current_user inside a SECURITY DEFINER function: there it is
   always the owner (postgres). Use auth.uid() / auth.role() / app_admins.
 - innerHTML with database values. Use createElement + textContent, or escapeHtml.

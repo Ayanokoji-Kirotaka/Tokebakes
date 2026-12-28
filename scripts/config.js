@@ -1,9 +1,24 @@
-// config.js - WORKING VERSION (FIXED)
+// config.js - the one place the Supabase project URL and key live.
+//
+// PUBLISHABLE_KEY is public by design (every visitor's browser has it);
+// Row Level Security protects the data. It is NOT a JWT: send it only in
+// the `apikey` header, never as `Authorization: Bearer`. Only a signed-in
+// user's access token goes in Authorization. Never put a secret key
+// (sb_secret_... / service_role) in this file or any frontend code.
+// api/p.js (server side) keeps the one other copy.
 const SUPABASE_CONFIG = {
   URL: "https://pxegqpnugoygqccpvdqf.supabase.co",
-  ANON_KEY:
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB4ZWdxcG51Z295Z3FjY3B2ZHFmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ5MjI5NzgsImV4cCI6MjEwMDQ5ODk3OH0.yAQ4jDh1HoyFAbHck66H2vD2U7JEv-cEKzd6XB3gOCc",
+  PUBLISHABLE_KEY: "sb_publishable_PYhuhWTd9GtJCRX1SgtEUA_2wUMpRNL",
 };
+
+// Headers for a Supabase request: the publishable key in `apikey`, plus
+// `Authorization: Bearer <token>` only when a signed-in user's access token
+// is given. extra headers are added last.
+function supabaseHeaders(accessToken, extra) {
+  const headers = { apikey: SUPABASE_CONFIG.PUBLISHABLE_KEY };
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  return Object.assign(headers, extra || {});
+}
 
 const API_ENDPOINTS = {
   SPECIALS: "/rest/v1/specials",
@@ -20,3 +35,4 @@ const API_ENDPOINTS = {
 
 window.SUPABASE_CONFIG = SUPABASE_CONFIG;
 window.API_ENDPOINTS = API_ENDPOINTS;
+window.supabaseHeaders = supabaseHeaders;

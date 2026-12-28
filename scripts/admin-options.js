@@ -110,7 +110,7 @@
     if (state.supported === true) return true;
     const config = global.SUPABASE_CONFIG || {};
     const response = await fetch(`${config.URL}${ENDPOINTS.sets}?select=id&limit=1`, {
-      headers: { apikey: config.ANON_KEY, Authorization: `Bearer ${config.ANON_KEY}` },
+      headers: supabaseHeaders(),
     });
     if (response.ok) {
       state.supported = true;

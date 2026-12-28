@@ -180,7 +180,7 @@
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            apikey: global.SUPABASE_CONFIG.ANON_KEY,
+            ...supabaseHeaders(),
           },
           body: JSON.stringify({ refresh_token: session.refresh_token }),
         },
@@ -249,7 +249,7 @@
     if (
       !global.SUPABASE_CONFIG ||
       !global.SUPABASE_CONFIG.URL ||
-      !global.SUPABASE_CONFIG.ANON_KEY
+      !global.SUPABASE_CONFIG.PUBLISHABLE_KEY
     ) {
       throw new Error("Supabase configuration missing. Check config.js");
     }
@@ -270,10 +270,7 @@
     }
 
     const baseHeaders = {
-      apikey: global.SUPABASE_CONFIG.ANON_KEY,
-      Authorization: `Bearer ${
-        session?.access_token || global.SUPABASE_CONFIG.ANON_KEY
-      }`,
+      ...supabaseHeaders(session?.access_token),
       Prefer: "return=representation",
       "Cache-Control": "no-store",
       Pragma: "no-cache",
@@ -513,8 +510,7 @@
       await fetch(`${global.SUPABASE_CONFIG.URL}/auth/v1/logout${query}`, {
         method: "POST",
         headers: {
-          apikey: global.SUPABASE_CONFIG.ANON_KEY,
-          Authorization: `Bearer ${session.access_token}`,
+          ...supabaseHeaders(session.access_token),
         },
       });
     } catch (error) {

@@ -865,8 +865,7 @@ class HeroCarousel {
           {
             cache: "no-store",
             headers: {
-              apikey: SUPABASE_CONFIG.ANON_KEY,
-              Authorization: `Bearer ${SUPABASE_CONFIG.ANON_KEY}`,
+              ...supabaseHeaders(),
               "Content-Type": "application/json",
               Accept: "application/json",
               Pragma: "no-cache",

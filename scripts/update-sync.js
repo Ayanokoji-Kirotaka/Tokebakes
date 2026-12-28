@@ -1205,9 +1205,9 @@
 
     realtimeUrl() {
       const cfg = global.SUPABASE_CONFIG;
-      if (!cfg?.URL || !cfg?.ANON_KEY) return "";
+      if (!cfg?.URL || !cfg?.PUBLISHABLE_KEY) return "";
       const base = String(cfg.URL).replace(/^http/i, "ws").replace(/\/+$/, "");
-      return `${base}/realtime/v1/websocket?apikey=${encodeURIComponent(cfg.ANON_KEY)}&vsn=1.0.0`;
+      return `${base}/realtime/v1/websocket?apikey=${encodeURIComponent(cfg.PUBLISHABLE_KEY)}&vsn=1.0.0`;
     }
 
     setRealtimeHealthy(healthy) {
@@ -1269,7 +1269,8 @@
               ],
               private: false,
             },
-            access_token: global.SUPABASE_CONFIG.ANON_KEY,
+            // No access_token: the publishable key (URL apikey) makes this
+            // an anonymous connection. It is not a JWT, so it never goes here.
           },
           ref: this.rtJoinRef,
           join_ref: this.rtJoinRef,
@@ -1425,6 +1426,10 @@
     }
 
     // failed: count towards the backoff (a drop after being live doesn't).
+    // Supabase ends public (no signed-in user) Realtime connections after
+    // 24 hours: that arrives here as a close / phx_close / system error on a
+    // live socket, and the backoff opens a fresh one in 1-2 s; going live
+    // again re-checks the server, and the 3-5 min poll runs meanwhile.
     dropRealtime(socket, failed) {
       if (socket && this.rtSocket !== socket) return;
       this.teardownRealtimeSocket();
@@ -1489,7 +1494,7 @@
     }
 
     async fetchServerUpdateSignal() {
-      if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) {
+      if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.PUBLISHABLE_KEY) {
         return null;
       }
 
@@ -1505,8 +1510,7 @@
           {
             method: "POST",
             headers: {
-              apikey: window.SUPABASE_CONFIG.ANON_KEY,
-              Authorization: `Bearer ${window.SUPABASE_CONFIG.ANON_KEY}`,
+              ...supabaseHeaders(),
               "Content-Type": "application/json",
               Pragma: "no-cache",
               "Cache-Control": "no-store",
@@ -1522,8 +1526,7 @@
             {
               method: "POST",
               headers: {
-                apikey: window.SUPABASE_CONFIG.ANON_KEY,
-                Authorization: `Bearer ${window.SUPABASE_CONFIG.ANON_KEY}`,
+                ...supabaseHeaders(),
                 "Content-Type": "application/json",
                 Pragma: "no-cache",
                 "Cache-Control": "no-store",

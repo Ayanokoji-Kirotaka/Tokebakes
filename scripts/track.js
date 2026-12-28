@@ -127,13 +127,12 @@
 
   function postRpc(path, body) {
     const cfg = global.SUPABASE_CONFIG;
-    if (!cfg?.URL || !cfg?.ANON_KEY) return Promise.reject(new Error("config"));
+    if (!cfg?.URL || !cfg?.PUBLISHABLE_KEY) return Promise.reject(new Error("config"));
     return fetch(`${cfg.URL}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        apikey: cfg.ANON_KEY,
-        Authorization: `Bearer ${cfg.ANON_KEY}`,
+        ...supabaseHeaders(),
       },
       body: JSON.stringify(body),
       cache: "no-store",

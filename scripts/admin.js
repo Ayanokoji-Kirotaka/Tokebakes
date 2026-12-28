@@ -6661,8 +6661,7 @@ async function uploadToStorage(bucket, path, blob) {
     {
       method: "POST",
       headers: {
-        apikey: SUPABASE_CONFIG.ANON_KEY,
-        Authorization: `Bearer ${session.access_token}`,
+        ...supabaseHeaders(session.access_token),
         "Content-Type": blob.type || "application/octet-stream",
         "x-upsert": "true",
       },
@@ -6698,8 +6697,7 @@ async function deleteFromStorage(bucket, path) {
   await fetch(`${SUPABASE_CONFIG.URL}/storage/v1/object/${bucket}/${path}`, {
     method: "DELETE",
     headers: {
-      apikey: SUPABASE_CONFIG.ANON_KEY,
-      Authorization: `Bearer ${session.access_token}`,
+      ...supabaseHeaders(session.access_token),
     },
   });
 }
@@ -7359,7 +7357,7 @@ async function requestAuthSession(email, password) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          apikey: SUPABASE_CONFIG.ANON_KEY,
+          ...supabaseHeaders(),
         },
         body: JSON.stringify({ email: sanitizedEmail, password }),
         signal: controller ? controller.signal : undefined,
@@ -7659,8 +7657,7 @@ async function changePassword(currentPass, newPass, confirmPass) {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
-        apikey: SUPABASE_CONFIG.ANON_KEY,
-        Authorization: `Bearer ${verify.session.access_token}`,
+        ...supabaseHeaders(verify.session.access_token),
       },
       body: JSON.stringify({ password: newPass }),
     });
@@ -9221,8 +9218,7 @@ async function getBucketUsage(bucket, prefix = "", depth = 0) {
       {
         method: "POST",
         headers: {
-          apikey: SUPABASE_CONFIG.ANON_KEY,
-          Authorization: `Bearer ${session.access_token}`,
+          ...supabaseHeaders(session.access_token),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
@@ -9914,7 +9910,7 @@ async function handleAdminLogin(event) {
     event.preventDefault();
   }
 
-  if (!SUPABASE_CONFIG || !SUPABASE_CONFIG.URL || !SUPABASE_CONFIG.ANON_KEY) {
+  if (!SUPABASE_CONFIG || !SUPABASE_CONFIG.URL || !SUPABASE_CONFIG.PUBLISHABLE_KEY) {
     const message = "Supabase configuration is missing. Please check config.js.";
     warnAdminLogin("Login blocked because Supabase is not configured");
     setLoginFeedback(message, "error");
@@ -10027,7 +10023,7 @@ async function initAdminPanel() {
     // No customer WhatsApp chat widget in the admin: it floated over the
     // login and the forms (ensureChatWidgetScriptLoaded removed 2026-12-20).
 
-    if (!SUPABASE_CONFIG || !SUPABASE_CONFIG.URL || !SUPABASE_CONFIG.ANON_KEY) {
+    if (!SUPABASE_CONFIG || !SUPABASE_CONFIG.URL || !SUPABASE_CONFIG.PUBLISHABLE_KEY) {
       const warning = document.createElement("div");
       warning.style.cssText = `
         position: fixed;

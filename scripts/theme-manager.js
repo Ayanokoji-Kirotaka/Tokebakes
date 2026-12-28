@@ -785,7 +785,7 @@ const ThemeManager = {
   },
 
   async persistThemeToDatabase(cssFile, logoFile) {
-    if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) {
+    if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.PUBLISHABLE_KEY) {
       return false;
     }
 
@@ -802,8 +802,7 @@ const ThemeManager = {
     }
 
     const baseHeaders = {
-      apikey: SUPABASE_CONFIG.ANON_KEY,
-      Authorization: `Bearer ${accessToken}`,
+      ...supabaseHeaders(accessToken),
       "Content-Type": "application/json",
     };
     const baselineVersion = await this.fetchThemeSignalVersion(baseHeaders);
@@ -1007,7 +1006,7 @@ const ThemeManager = {
   },
 
   async fetchActiveThemeFromDatabase(force = false, { reportErrors = false } = {}) {
-    if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) {
+    if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.PUBLISHABLE_KEY) {
       return null;
     }
 
@@ -1067,7 +1066,7 @@ const ThemeManager = {
     selectClause = "css_file,logo_file,theme_name,updated_at",
     orderClause = "updated_at.desc,created_at.desc"
   ) {
-    if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) {
+    if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.PUBLISHABLE_KEY) {
       return null;
     }
 
@@ -1080,8 +1079,7 @@ const ThemeManager = {
     const url = `${SUPABASE_CONFIG.URL}/rest/v1/website_themes?${params.toString()}`;
     const response = await fetch(url, {
       headers: {
-        apikey: SUPABASE_CONFIG.ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_CONFIG.ANON_KEY}`,
+        ...supabaseHeaders(),
         Pragma: "no-cache",
         "Cache-Control": "no-store",
       },

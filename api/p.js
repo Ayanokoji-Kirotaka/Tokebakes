@@ -11,16 +11,19 @@
 // item's og: tags and redirects people straight on to the real page.
 //
 // Vercel Node function: no dependencies, no vercel.json. It uses the PUBLIC
-// anon key (the same one scripts/config.js ships to every browser), so RLS
-// applies exactly as on the site. Never put a service_role key here.
+// publishable key (the same one scripts/config.js ships to every browser; a
+// server function can't read that file, so this is the one other copy), so
+// RLS applies exactly as on the site. The key is not a JWT: it goes in the
+// apikey header only, never as Authorization: Bearer. Never put a secret key
+// (sb_secret_... / service_role) here.
 
 const crypto = require("crypto");
 
 const SUPABASE_URL =
   process.env.SUPABASE_URL || "https://pxegqpnugoygqccpvdqf.supabase.co";
-const SUPABASE_ANON_KEY =
-  process.env.SUPABASE_ANON_KEY ||
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB4ZWdxcG51Z295Z3FjY3B2ZHFmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ5MjI5NzgsImV4cCI6MjEwMDQ5ODk3OH0.yAQ4jDh1HoyFAbHck66H2vD2U7JEv-cEKzd6XB3gOCc";
+const SUPABASE_PUBLISHABLE_KEY =
+  process.env.SUPABASE_PUBLISHABLE_KEY ||
+  "sb_publishable_PYhuhWTd9GtJCRX1SgtEUA_2wUMpRNL";
 
 const SITE_NAME = "Toke Bakes";
 const DEFAULT_ORIGIN = "https://tokebakes-ten.vercel.app";
@@ -105,8 +108,7 @@ async function fetchRow(table, id) {
   try {
     const response = await fetch(url, {
       headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        apikey: SUPABASE_PUBLISHABLE_KEY,
         Accept: "application/json",
       },
       signal: controller.signal,

@@ -1041,7 +1041,7 @@ function getSiteEventSessionId() {
 }
 
 function trackSiteEvent(eventName, options = {}) {
-  if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) return;
+  if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.PUBLISHABLE_KEY) return;
   if (isSiteEventLoggingOff()) return;
 
   const normalizedName = toSafeString(eventName).trim().toLowerCase();
@@ -1070,8 +1070,7 @@ function trackSiteEvent(eventName, options = {}) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      apikey: SUPABASE_CONFIG.ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_CONFIG.ANON_KEY}`,
+      ...supabaseHeaders(),
     },
     body: JSON.stringify(payload),
     keepalive: true,
@@ -1090,7 +1089,7 @@ const ORDER_REQUEST_RETRY_MS = 1500;
 
 function submitOrderRequestInBackground(request) {
   if (!request || typeof request !== "object") return;
-  if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) return;
+  if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.PUBLISHABLE_KEY) return;
   let body;
   try {
     body = JSON.stringify({
@@ -1108,8 +1107,7 @@ function submitOrderRequestInBackground(request) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        apikey: SUPABASE_CONFIG.ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_CONFIG.ANON_KEY}`,
+        ...supabaseHeaders(),
       },
       body,
       keepalive: true,
@@ -1840,7 +1838,7 @@ async function loadFromSupabase(endpoint, query = "", options = {}) {
   if (
     !window.SUPABASE_CONFIG ||
     !window.SUPABASE_CONFIG.URL ||
-    !window.SUPABASE_CONFIG.ANON_KEY
+    !window.SUPABASE_CONFIG.PUBLISHABLE_KEY
   ) {
     throw new Error("Supabase configuration not found");
   }
@@ -1856,8 +1854,7 @@ async function loadFromSupabase(endpoint, query = "", options = {}) {
       requestUrl,
       {
         headers: {
-          apikey: SUPABASE_CONFIG.ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_CONFIG.ANON_KEY}`,
+          ...supabaseHeaders(),
           "Content-Type": "application/json",
           Pragma: "no-cache",
           "Cache-Control": "no-store",
@@ -3821,13 +3818,12 @@ window.TBPopular = (function createPopular() {
 
   async function fetchRanking() {
     const config = window.SUPABASE_CONFIG;
-    if (!config?.URL || !config?.ANON_KEY) return null;
+    if (!config?.URL || !config?.PUBLISHABLE_KEY) return null;
     const response = await fetch(`${config.URL}${ENDPOINT}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        apikey: config.ANON_KEY,
-        Authorization: `Bearer ${config.ANON_KEY}`,
+        ...supabaseHeaders(),
       },
       body: "{}",
     });
@@ -10905,13 +10901,12 @@ function loadUnavailableDates() {
   if (unavailableDatesCache.promise && now - unavailableDatesCache.at < UNAVAILABLE_DATES_TTL_MS) {
     return unavailableDatesCache.promise;
   }
-  if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.ANON_KEY) return Promise.resolve([]);
+  if (!window.SUPABASE_CONFIG?.URL || !window.SUPABASE_CONFIG?.PUBLISHABLE_KEY) return Promise.resolve([]);
   const promise = fetch(`${SUPABASE_CONFIG.URL}${UNAVAILABLE_DATES_ENDPOINT}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      apikey: SUPABASE_CONFIG.ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_CONFIG.ANON_KEY}`,
+      ...supabaseHeaders(),
     },
     body: "{}",
   })

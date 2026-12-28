@@ -107,7 +107,7 @@ sells cakes, cupcakes and pastries. It has two parts:
 - Static HTML/CSS/JS files are served by Vercel. There is no application
   server of our own and no build step.
 - The browser talks directly to Supabase:
-    * Public pages use the anon key (read-only access to active content,
+    * Public pages use the publishable key (read-only access to active content,
       enforced by Row Level Security in the database).
     * The admin panel logs in with Supabase Auth (email and password). It then
       sends the user's access token, and database policies only allow writes
@@ -187,7 +187,7 @@ Not used (despite what some code suggests):
    |  localStorage: cart, content caches, theme, versions      |
    |  service-worker.js: Cache Storage                         |
    +------------------------+----------------------------------+
-                            | HTTPS (fetch, anon key)
+                            | HTTPS (fetch, publishable key)
                             v
    +--------------------- Supabase ----------------------------+
    |  PostgREST  /rest/v1/menu_items, featured_items, specials,|
@@ -274,7 +274,7 @@ exist.
 4. Each loader first renders the localStorage cache if it is under 60 s old,
    then fetches fresh data:
    GET {URL}/rest/v1/menu_items?select=*&order=display_order.asc,created_at.desc
-   with headers apikey and "Authorization: Bearer <anon key>".
+   with the header apikey: <publishable key> (no Authorization header).
    Row Level Security filters to is_available = true (or is_active = true).
 5. The rows are normalised (normalizeMenuItem and similar), filtered,
    rendered as <article class="product-card"> using DOM APIs (textContent,
@@ -383,7 +383,8 @@ Tracked files (as of c2439ce). Line counts are approximate.
   test.txt                1  Contains "test". Leftover, no purpose.
 
 scripts/
-  config.js              19  SUPABASE_CONFIG {URL, ANON_KEY} and
+  config.js              19  SUPABASE_CONFIG {URL, PUBLISHABLE_KEY},
+                             supabaseHeaders(token?) and
                              API_ENDPOINTS {SPECIALS, FEATURED, MENU,
                              MENU_OPTION_GROUPS, MENU_OPTION_VALUES, THEMES,
                              CAROUSEL}. Exposed on window. The single source
@@ -457,9 +458,13 @@ Entry points:
 
 5.1 scripts/config.js
 ---------------------
-Hardcodes the Supabase project URL and the anon public JWT (role "anon",
-expires in 2100). The anon key is designed to be public; security relies on
-RLS. API_ENDPOINTS maps logical names to PostgREST paths. Every other script
+Hardcodes the Supabase project URL and the publishable key
+(sb_publishable_..., requests made with it run as the "anon" role). The key
+is designed to be public; security relies on RLS. It is not a JWT: it goes in
+the apikey header only. supabaseHeaders(accessToken, extra) builds the
+headers: apikey always, Authorization: Bearer only with a signed-in user's
+access token. api/p.js keeps the one other copy (a server function can't read
+config.js; env override SUPABASE_PUBLISHABLE_KEY). API_ENDPOINTS maps logical names to PostgREST paths. Every other script
 reads window.SUPABASE_CONFIG and window.API_ENDPOINTS. Changing the Supabase
 project means editing only this file, plus the preconnect and dns-prefetch
 <link> tags that hardcode the host in the HTML heads.
@@ -482,7 +487,9 @@ Mechanisms:
     If that fails, it falls back to rpc/get_content_version.
   - Realtime (ensureRealtime / openRealtime / handleRealtimeMessage): the
     leader joins "realtime:tb-content-version" with postgres_changes UPDATE
-    on public.site_metadata (key=eq.content_version), anon key, heartbeat
+    on public.site_metadata (key=eq.content_version), publishable key in the
+    URL (?apikey=, no access_token: anonymous; Supabase ends such
+    connections after 24 h and the backoff reconnects), heartbeat
     25 s. Live only after the server's "system" ok. Backoff 1/2/5/15/60 s;
     after 5 failures it waits 5 min. The lock JSON carries hidden and rt
     flags. A burst is published with changeTypes + coveredFrom, so a tab
@@ -627,7 +634,7 @@ on page-specific <script> tags.
            Map<productId, [{group..., values:[...]}]>. Sorted by created_at.
            getMenuOptionMap (60 s cache with a localStorage fallback).
   1359-1440 loadFromSupabase(endpoint, query, {forceRefresh}): GET with the
-           anon key, a 60 s in-memory cache, de-duplication of in-flight
+           publishable key, a 60 s in-memory cache, de-duplication of in-flight
            requests, no-store.
   1442-1496 getMenuItems.
   1499-1985 loadFeaturedItems / loadMenuItems / loadSpecialItems. They share
@@ -758,7 +765,8 @@ can keep old copies (stale-while-revalidate).
   refresh_token within 60 s of expiry.
 - secureRequest(endpoint, method, data, {retries=3, timeout, authRequired,
   headers, suppressNotifications}): calls the Supabase API with
-  Bearer <user token or anon key> and Prefer: return=representation.
+  apikey (publishable key), Authorization: Bearer <user token> only when
+  signed in, and Prefer: return=representation.
   Retries with backoff on 408/425/429/5xx and on network errors. 401 clears
   the session and calls the onUnauthorized hook. 403, 413 and other errors
   produce notifications through hooks set by admin.js.
@@ -1388,7 +1396,7 @@ Deploy checklist:
 11.1 Verified protections (from the code and SQL)
 -------------------------------------------------
 - Authorisation is in the database: RLS is enabled on all tables. Writes
-  require is_admin() (membership in app_admins). The public anon key can only
+  require is_admin() (membership in app_admins). The public publishable key can only
   read active content and call the whitelisted RPCs.
 - Admin stats and diagnostic RPCs check is_admin and raise 42501
   otherwise.
@@ -1404,9 +1412,9 @@ Deploy checklist:
 
 11.2 Weaknesses and risks
 -------------------------
-- The anon key is public by design. That is fine ONLY while RLS stays
-  correct. Never disable RLS or add broad grants. NEVER put a service_role
-  key in any frontend file.
+- The publishable key is public by design. That is fine ONLY while RLS stays
+  correct. Never disable RLS or add broad grants. NEVER put a secret key
+  (sb_secret_..., service_role) in any frontend file.
 - The admin session is base64 in sessionStorage ("secure_" prefix is
   misleading). Any XSS on the admin origin could steal it.
 - The client-side login rate limit can be bypassed by clearing
@@ -1435,7 +1443,7 @@ Deploy checklist:
 - Do not loosen RLS policies or grants. Add new tables with RLS enabled and
   explicit policies, mirroring the existing *_public_read / *_admin_all
   pattern.
-- Do not commit secrets. config.js must only ever hold the anon key.
+- Do not commit secrets. config.js must only ever hold the publishable key.
 - Remember that the local dev site writes to production data.
 - Do not delete or rename localStorage keys without migration code, because
   visitors' existing caches and carts depend on them (Appendix A).

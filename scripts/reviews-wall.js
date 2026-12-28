@@ -49,10 +49,10 @@
 
   async function fetchJson(path) {
     const cfg = global.SUPABASE_CONFIG;
-    if (!cfg?.URL || !cfg?.ANON_KEY) return [];
+    if (!cfg?.URL || !cfg?.PUBLISHABLE_KEY) return [];
     try {
       const response = await fetch(`${cfg.URL}${path}`, {
-        headers: { apikey: cfg.ANON_KEY, Authorization: `Bearer ${cfg.ANON_KEY}` },
+        headers: supabaseHeaders(),
       });
       // 404: the reviews SQL hasn't run yet. Anything else: show nothing.
       if (!response.ok) return [];

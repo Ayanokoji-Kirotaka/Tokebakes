@@ -8,7 +8,8 @@ Project: an artisan bakery storefront in Nigeria, with prices in NGN.
 Repo: github.com/ayanokoji-kirotaka/Tokebakes, branch main. Hosted on Vercel
 (static, auto-deploys from main, no vercel.json). Static HTML/CSS/vanilla JS:
 no build step, no framework, no package.json. Supabase (PostgREST, Auth,
-Storage) is called from the browser with the public anon key; security is RLS.
+Storage) is called from the browser with the public publishable key (apikey
+header only); security is RLS.
 Orders are pre-filled wa.me WhatsApp messages. There are no payments and no
 orders table, and that stays for the whole refactor (see D6 for what comes
 after).
@@ -3202,8 +3203,8 @@ What was built:
   open the modal again and specials cards order on tap.
 - SW: `product.html` precached; offline navigations to `/product.html?…`
   fall back to it, not index.html.
-- `api/p.js`: CommonJS, no deps, anon key (env `SUPABASE_URL` /
-  `SUPABASE_ANON_KEY` override, fallback = the public values in config.js).
+- `api/p.js`: CommonJS, no deps, publishable key (env `SUPABASE_URL` /
+  `SUPABASE_PUBLISHABLE_KEY` override, fallback = the public values in config.js).
   Bad id → 302 /index.html. Fetch failure → generic preview, `no-store`.
   Host header validated (else production origin). **Owner: check WhatsApp
   previews on a Vercel preview deploy before merging to main.**
