@@ -6716,7 +6716,8 @@ main .prefooter-title {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--text-light);
+  color: var(--text);
+  font-size: 1.1rem;
   cursor: pointer;
 }
 
