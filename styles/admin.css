@@ -444,11 +444,6 @@
   font-weight: 800;
 }
 
-#storage-source {
-  color: var(--text-light);
-  line-height: 1.4;
-}
-
 .storage-bar {
   flex: 1;
   max-width: 300px;
@@ -1632,7 +1627,9 @@ html[data-overlay-ready="0"] .confirmation-dialog {
     padding: 1rem;
   }
 
+  /* In the column layout flex: 1 (basis 0) squashed the bar to 0 px. */
   .storage-bar {
+    flex: none;
     max-width: 100%;
     width: 100%;
   }

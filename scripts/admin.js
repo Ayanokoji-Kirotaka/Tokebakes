@@ -9450,14 +9450,17 @@ function renderStorageUsage(usage) {
   const storageUsedEl = document.getElementById("storage-used");
   const storageLimitEl = document.getElementById("storage-limit");
   const storagePercentEl = document.getElementById("storage-percent");
-  const storageSourceEl = document.getElementById("storage-source");
   const storageFillEl = document.getElementById("storage-fill");
   const storageBarEl = document.querySelector(".storage-bar");
   const storageInfoEl = document.getElementById("storage-info");
 
+  // The card shows only the total. The Stats tab has the per-folder
+  // breakdown and how it was measured.
+  const failed = usage?.source === "error";
   if (storageUsedEl) storageUsedEl.textContent = usedText;
   if (storageLimitEl) storageLimitEl.textContent = limitText;
-  if (storagePercentEl) storagePercentEl.textContent = `${percentageText}%`;
+  if (storagePercentEl)
+    storagePercentEl.textContent = failed ? "\u2014" : `${percentageText}%`;
 
   if (storageFillEl) {
     storageFillEl.style.width = `${percentage}%`;
@@ -9466,28 +9469,17 @@ function renderStorageUsage(usage) {
 
   if (storageBarEl) {
     storageBarEl.setAttribute("aria-valuenow", percentageText);
-    storageBarEl.setAttribute(
-      "aria-valuetext",
-      `${usedText} of ${limitText} used, ${leftText} left`,
-    );
-    storageBarEl.title = `${usedText} of ${limitText} used`;
+    const barText = failed
+      ? "Couldn't check storage usage."
+      : `${usedText} of ${limitText} used, ${leftText} left`;
+    storageBarEl.setAttribute("aria-valuetext", barText);
+    storageBarEl.title = failed
+      ? barText
+      : `${usedText} of ${limitText} used`;
   }
 
   const unmeasuredNote =
     unknownCount > 0 ? ` ${unknownCount} file(s) have no size recorded.` : "";
-  const files = `${formatStatsCount(usage?.objectCount || 0)} file(s)`;
-  let sourceText;
-  if (usage?.source === "database") {
-    sourceText = `${files}, measured in Supabase Storage. ${leftText} left.${unmeasuredNote}`;
-  } else if (usage?.source === "bucket") {
-    sourceText = `${files}, counted by listing the folders. ${leftText} left.${unmeasuredNote}`;
-  } else if (usage?.source === "estimate") {
-    sourceText = `Estimate from ${files} the shop uses (old files not included).${unmeasuredNote}`;
-  } else {
-    sourceText = "Couldn't check storage usage.";
-  }
-
-  if (storageSourceEl) storageSourceEl.textContent = sourceText;
   if (storageInfoEl) {
     storageInfoEl.textContent =
       `${usedText} used of ${limitText} (${leftText} left, ${percentageText}%)${unmeasuredNote}`;
