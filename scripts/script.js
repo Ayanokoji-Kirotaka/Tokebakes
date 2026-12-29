@@ -278,7 +278,7 @@ class WebsiteAutoUpdater {
       const now = Date.now();
       if (now - (this.lastLiveToastAt || 0) > 10000) {
         this.lastLiveToastAt = now;
-        showNotification("New updates are now live.", "info");
+        showNotification("Fresh updates just landed.", "info");
       }
     }
   }
@@ -510,6 +510,47 @@ function cartPlusIcon() {
 
 function tbIconMarkup(name, extraClass = "") {
   return `<svg class="${tbIconClassName(name, extraClass)}" aria-hidden="true" focusable="false"><use href="#tb-i-${name}"></use></svg>`;
+}
+
+// Small line icons for the toasts and the add-to-cart card badge (24x24,
+// stroke in currentColor). Drawn inline because pages carry different
+// sprites and none has these. kind is always a literal from this file.
+const TB_BADGE_ICON_PATHS = {
+  check: ["M5 12.5l4.5 4.5L19 7.5"],
+  trash: [
+    "M4 7h16",
+    "M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2",
+    "M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12",
+    "M10 11v6",
+    "M14 11v6",
+  ],
+  info: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z", "M12 11v5", "M12 8h.01"],
+  warning: [
+    "M10.3 4.3L2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z",
+    "M12 9.5v4",
+    "M12 17h.01",
+  ],
+  bag: ["M6 8h12l-1 12H7L6 8z", "M9 8V6a3 3 0 0 1 6 0v2"],
+};
+
+function tbBadgeIcon(kind) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "tb-badge-icon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  (TB_BADGE_ICON_PATHS[kind] || TB_BADGE_ICON_PATHS.info).forEach((d) => {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.appendChild(path);
+  });
+  return svg;
 }
 
 // ================== DATA LOADING FUNCTIONS ==================
@@ -3541,16 +3582,19 @@ function enhanceProductRow(section) {
 // ---- Phone row slider (≤768px) ----
 // Product rows (and the reviews row) on phones: two cards per page (one
 // note card for reviews; style.css / reviews.css), a swipe snaps exactly one
-// page, 44px ← → buttons at the row's edges, and the row moves on by itself
-// every ROW_AUTO_ADVANCE_MS, back to the start after the last page.
-// It waits while the row is touched (and ROW_PAUSE_AFTER_TOUCH_MS after),
-// while focus is inside it, while it's off screen, while the tab is hidden
-// and while the order sheet, the menu or search is open. With reduced
-// motion it never moves by itself (snapping and the buttons still work).
-// Desktop is unchanged (head prev/next above). One timer per visible row.
-const ROW_AUTO_ADVANCE_MS = 3000;
-const ROW_PAUSE_AFTER_TOUCH_MS = 6000;
+// page, 44px ← → buttons at the row's edges.
+// A row never moves by itself on load, when it scrolls into view or while
+// the page scrolls. A sideways swipe or an arrow tap moves one page and then
+// starts auto-advance for that row: one page every ROW_AUTO_ADVANCE_MS,
+// back to the first pair after the last. It stops (and stays stopped until
+// the next swipe or arrow tap) when the row is touched, held or tapped, when
+// focus moves into its cards, when it leaves the screen, when the tab is
+// hidden and when the order sheet, the menu or search opens. Only one row
+// runs at a time. With reduced motion it never runs (snapping and the
+// buttons still work). Desktop is unchanged (head prev/next above).
+const ROW_AUTO_ADVANCE_MS = 2000;
 const ROW_SLIDER_PHONE_QUERY = "(max-width: 768px)";
+const ROW_SWIPE_MIN_PX = 24;
 
 // Live row sliders. One set of page-level listeners (tab visibility, phone
 // and reduced-motion media changes) serves them all; a row re-rendered by a
@@ -3558,6 +3602,8 @@ const ROW_SLIDER_PHONE_QUERY = "(max-width: 768px)";
 // piles up over a long visit.
 const tbRowSliders = new Set();
 let tbRowSliderGlobalsBound = false;
+// The one row that is auto-advancing now (its slider entry), or null.
+let tbActiveRowSlider = null;
 function forEachLiveRowSlider(fn) {
   tbRowSliders.forEach((slider) => {
     if (!slider.section.isConnected) {
@@ -3611,8 +3657,8 @@ function tbRowSlider(section, track, label = "products") {
     );
     button.appendChild(tbIcon("chevron"));
     button.addEventListener("click", () => {
-      pauseFor(ROW_PAUSE_AFTER_TOUCH_MS);
       page(direction === "prev" ? -1 : 1);
+      arm();
     });
     frame.appendChild(button);
     return button;
@@ -3620,8 +3666,7 @@ function tbRowSlider(section, track, label = "products") {
   const prevBtn = makeEdge("prev");
   const nextBtn = makeEdge("next");
 
-  let pausedUntil = 0;
-  let touching = false;
+  let armed = false;
   let visible = false;
   let timer = 0;
 
@@ -3646,9 +3691,6 @@ function tbRowSlider(section, track, label = "products") {
     prevBtn.disabled = !overflow || track.scrollLeft <= 4;
     nextBtn.disabled = !overflow || atEnd();
   }
-  function pauseFor(ms) {
-    pausedUntil = Math.max(pausedUntil, Date.now() + ms);
-  }
   function overlayOpen() {
     const body = document.body.classList;
     return (
@@ -3657,66 +3699,116 @@ function tbRowSlider(section, track, label = "products") {
       body.contains("tb-search-open")
     );
   }
-  function canAdvance() {
+  // May this row run at all right now (phone, motion allowed, has pages)?
+  function canRun() {
     return (
       section.isConnected &&
-      visible &&
-      !touching &&
-      Date.now() >= pausedUntil &&
       document.visibilityState !== "hidden" &&
       !(reduce && reduce.matches) &&
       !(phone && !phone.matches) &&
       !overlayOpen() &&
-      !section.contains(document.activeElement) &&
       maxScroll() > 1
     );
   }
-  function tick() {
+  function disarm() {
+    armed = false;
+    clearTimeout(timer);
     timer = 0;
-    if (!section.isConnected) {
-      stop();
+    if (tbActiveRowSlider === sliderEntry) tbActiveRowSlider = null;
+  }
+  function arm() {
+    if (!canRun()) {
+      disarm();
       return;
     }
-    if (canAdvance()) {
-      if (atEnd()) track.scrollTo({ left: 0, behavior: smooth() });
-      else page(1);
+    if (tbActiveRowSlider && tbActiveRowSlider !== sliderEntry) {
+      tbActiveRowSlider.disarm();
     }
+    tbActiveRowSlider = sliderEntry;
+    armed = true;
     schedule();
   }
   function schedule() {
     clearTimeout(timer);
+    timer = armed ? setTimeout(tick, ROW_AUTO_ADVANCE_MS) : 0;
+  }
+  function tick() {
     timer = 0;
-    if (!visible || !section.isConnected) return;
-    if (phone && !phone.matches) return;
-    if (reduce && reduce.matches) return;
-    timer = setTimeout(tick, ROW_AUTO_ADVANCE_MS);
+    if (!armed) return;
+    // Off screen, an overlay open, no longer a phone: stop until the next
+    // swipe or arrow tap.
+    if (!canRun() || (observer && !visible)) {
+      disarm();
+      return;
+    }
+    if (atEnd()) track.scrollTo({ left: 0, behavior: smooth() });
+    else page(1);
+    schedule();
   }
   function stop() {
-    clearTimeout(timer);
-    timer = 0;
+    disarm();
     if (observer) observer.disconnect();
     if (resizeObserver) resizeObserver.disconnect();
   }
 
-  // Touch / mouse / wheel / keyboard inside the row: wait, then carry on
-  // from wherever the customer left it.
-  const hold = () => {
-    touching = true;
-    pauseFor(ROW_PAUSE_AFTER_TOUCH_MS);
-  };
-  const release = () => {
-    touching = false;
-    pauseFor(ROW_PAUSE_AFTER_TOUCH_MS);
-  };
-  track.addEventListener("touchstart", hold, { passive: true });
-  track.addEventListener("pointerdown", hold, { passive: true });
-  track.addEventListener("touchend", release, { passive: true });
-  track.addEventListener("touchcancel", release, { passive: true });
-  track.addEventListener("pointerup", release, { passive: true });
-  track.addEventListener("pointercancel", release, { passive: true });
-  track.addEventListener("wheel", () => pauseFor(ROW_PAUSE_AFTER_TOUCH_MS), { passive: true });
-  section.addEventListener("focusin", () => pauseFor(ROW_PAUSE_AFTER_TOUCH_MS));
-  section.addEventListener("focusout", () => pauseFor(ROW_PAUSE_AFTER_TOUCH_MS));
+  // Touching or holding the row stops it; a sideways swipe starts it again
+  // when the finger lifts. A tap (card, link, add button) stops it.
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchTracking = false;
+  track.addEventListener(
+    "touchstart",
+    (event) => {
+      disarm();
+      const touch = event.touches && event.touches[0];
+      touchTracking = Boolean(touch) && event.touches.length === 1;
+      if (touch) {
+        touchStartX = touch.clientX;
+        touchStartY = touch.clientY;
+      }
+    },
+    { passive: true },
+  );
+  track.addEventListener(
+    "touchend",
+    (event) => {
+      if (!touchTracking) return;
+      touchTracking = false;
+      const touch = event.changedTouches && event.changedTouches[0];
+      if (!touch) return;
+      const dx = touch.clientX - touchStartX;
+      const dy = touch.clientY - touchStartY;
+      if (Math.abs(dx) >= ROW_SWIPE_MIN_PX && Math.abs(dx) > Math.abs(dy)) arm();
+    },
+    { passive: true },
+  );
+  track.addEventListener(
+    "touchcancel",
+    () => {
+      touchTracking = false;
+    },
+    { passive: true },
+  );
+  track.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.pointerType !== "touch") disarm();
+    },
+    { passive: true },
+  );
+  track.addEventListener("click", disarm);
+  track.addEventListener("wheel", disarm, { passive: true });
+  section.addEventListener("focusin", (event) => {
+    const target = event.target;
+    if (
+      target &&
+      target.closest &&
+      target.closest(".row-slider-btn, .product-row-nav-btn")
+    ) {
+      return;
+    }
+    disarm();
+  });
 
   let edgeFrame = 0;
   track.addEventListener(
@@ -3736,14 +3828,13 @@ function tbRowSlider(section, track, label = "products") {
     typeof ResizeObserver === "function" ? new ResizeObserver(updateEdges) : null;
   if (resizeObserver) resizeObserver.observe(track);
 
-  // Runs only while at least half the row is on screen.
+  // Leaving the screen (less than half the row showing) stops it.
   const observer =
     typeof IntersectionObserver === "function"
       ? new IntersectionObserver(
           (entries) => {
             visible = entries.some((entry) => entry.isIntersecting);
-            if (visible) schedule();
-            else clearTimeout(timer);
+            if (!visible) disarm();
           },
           { threshold: 0.5 },
         )
@@ -3751,11 +3842,10 @@ function tbRowSlider(section, track, label = "products") {
   if (observer) observer.observe(track);
   const onChange = () => {
     updateEdges();
-    schedule();
+    if (armed && !canRun()) disarm();
   };
   const onVisibility = () => {
-    if (document.visibilityState === "hidden") clearTimeout(timer);
-    else schedule();
+    if (document.visibilityState === "hidden") disarm();
   };
   bindRowSliderGlobals();
   forEachLiveRowSlider(() => {}); // drop rows a re-render took away
@@ -3764,6 +3854,7 @@ function tbRowSlider(section, track, label = "products") {
     onChange,
     onVisibility,
     stop,
+    disarm,
     wasConnected: section.isConnected,
   };
   tbRowSliders.add(sliderEntry);
@@ -3771,7 +3862,13 @@ function tbRowSlider(section, track, label = "products") {
   requestAnimationFrame(() => {
     if (section.isConnected) sliderEntry.wasConnected = true;
   });
-  track.__tbRowSlider = { page, canAdvance, pauseFor, updateEdges };
+  track.__tbRowSlider = {
+    page,
+    arm,
+    disarm,
+    isArmed: () => armed,
+    updateEdges,
+  };
   updateEdges();
 }
 
@@ -7705,7 +7802,7 @@ window.TBProductPage = (function createProductPage() {
     }
     const ok = await copyText(url);
     showNotification(
-      ok ? "Link copied" : "Couldn't copy the link",
+      ok ? "Link copied." : "Couldn't copy the link. Please try again.",
       ok ? "success" : "warning",
     );
   }
@@ -8668,6 +8765,15 @@ function getOrderItemMessageLines(item) {
 }
 
 /* ================== NOTIFICATION FUNCTION ================== */
+// Storefront toasts, the same family as the add-to-cart card: an opaque
+// surface (--background), a soft shadow, a line icon in a round badge and
+// the shared close icon. Where they sit (B3, extended):
+// - Phones (<=768px): just below the header, every time, so they never
+//   cover the header or its cart icon. When the add-to-cart card shows
+//   (also below the header) they stack under it (--tb-toast-lift).
+// - Desktop: bottom right above the chat launcher, stacked above the card.
+// - With the order sheet open (phones) they sit at the top of the screen,
+//   off the sheet's send button; the sheet covers the header then.
 function ensureToastUi() {
   if (!document.getElementById("tb-toast-style")) {
     const style = document.createElement("style");
@@ -8675,12 +8781,12 @@ function ensureToastUi() {
     style.textContent = `
       .tb-toast-wrap {
         position: fixed;
-        top: 1rem;
-        right: 1rem;
+        right: 1.1rem;
+        bottom: calc(1.1rem + 3.7rem + 0.75rem + var(--tb-toast-lift, 0px));
         z-index: 12000;
         display: grid;
         gap: 0.55rem;
-        width: min(360px, calc(100vw - 1.5rem));
+        width: min(22rem, calc(100vw - 1.5rem));
         pointer-events: none;
       }
       .tb-toast {
@@ -8689,36 +8795,42 @@ function ensureToastUi() {
         display: grid;
         grid-template-columns: auto 1fr auto;
         align-items: center;
-        gap: 0.65rem;
-        padding: 0.72rem 0.78rem;
-        border-radius: 12px;
-        border: 1px solid color-mix(in srgb, var(--tb-toast-accent) 28%, transparent);
-        background: color-mix(in srgb, var(--surface, #faf7f5) 92%, white);
-        color: var(--text, #222);
-        box-shadow: 0 14px 30px rgba(0, 0, 0, 0.14);
-        transform: translate3d(0, -6px, 0);
+        gap: 0.7rem;
+        padding: 0.7rem 0.6rem 0.7rem 0.75rem;
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        background: var(--background);
+        color: var(--text);
+        box-shadow: var(--shadow-md);
+        transform: translate3d(0, 8px, 0);
         opacity: 0;
-        transition: transform 180ms ease, opacity 180ms ease;
+        transition: transform 200ms var(--ease-soft, ease), opacity 180ms ease;
       }
       .tb-toast.is-visible {
         transform: translate3d(0, 0, 0);
         opacity: 1;
       }
       .tb-toast-icon {
-        width: 1.35rem;
-        height: 1.35rem;
+        width: 2rem;
+        height: 2rem;
         border-radius: 999px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 0.75rem;
-        font-weight: 700;
+        flex-shrink: 0;
         color: var(--tb-toast-accent);
-        background: color-mix(in srgb, var(--tb-toast-accent) 14%, transparent);
+        background: color-mix(in srgb, var(--tb-toast-accent) 14%, var(--background));
+      }
+      .tb-toast-icon .tb-badge-icon {
+        width: 1.1rem;
+        height: 1.1rem;
       }
       .tb-toast-body {
-        font-size: 0.88rem;
+        font-size: 0.9rem;
+        font-weight: 600;
         line-height: 1.35;
+        min-width: 0;
+        overflow-wrap: anywhere;
       }
       .tb-toast-close {
         display: inline-flex;
@@ -8727,17 +8839,21 @@ function ensureToastUi() {
         border: none;
         width: 44px;
         height: 44px;
-        margin: -0.6rem -0.55rem -0.6rem 0;
+        margin: -0.6rem -0.3rem -0.6rem 0;
         padding: 0;
         border-radius: 999px;
         background: transparent;
-        color: var(--text-light, #666);
+        color: var(--text-light);
         cursor: pointer;
         font-size: 1.05rem;
       }
       .tb-toast-close:hover {
-        background: color-mix(in srgb, var(--tb-toast-accent) 10%, transparent);
-        color: var(--text, #222);
+        background: var(--primary-soft);
+        color: var(--text);
+      }
+      .tb-toast-close:focus-visible {
+        outline: 2px solid var(--primary-strong);
+        outline-offset: -2px;
       }
       .tb-toast.has-action {
         grid-template-columns: auto 1fr auto auto;
@@ -8761,33 +8877,31 @@ function ensureToastUi() {
       .tb-toast-error { --tb-toast-accent: var(--toast-error); }
       .tb-toast-info { --tb-toast-accent: var(--toast-info); }
       .tb-toast-warning { --tb-toast-accent: var(--toast-warning); }
-      /* Phones: at the bottom, clear of the header's cart icon, stacked
-         above the add-to-cart card when it shows (--tb-toast-lift). With the
-         order sheet open they go back to the top, off its send button. */
-      @media (max-width: 640px) {
+      @media (max-width: 768px) {
         .tb-toast-wrap {
-          top: auto;
-          bottom: calc(
-            0.75rem + env(safe-area-inset-bottom, 0px) + var(--tb-toast-lift, 0px)
+          top: calc(
+            var(--site-header-h) + 0.5rem + env(safe-area-inset-top, 0px) +
+              var(--tb-toast-lift, 0px)
           );
+          bottom: auto;
           left: 0.75rem;
           right: 0.75rem;
           width: auto;
         }
         .tb-toast {
-          transform: translate3d(0, 6px, 0);
+          transform: translate3d(0, -8px, 0);
         }
         .tb-toast.is-visible {
           transform: translate3d(0, 0, 0);
         }
         body.tb-order-sheet-open .tb-toast-wrap {
-          top: 0.8rem;
-          bottom: auto;
+          top: calc(0.8rem + env(safe-area-inset-top, 0px));
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        .tb-toast {
-          transition: none;
+        .tb-toast,
+        .tb-toast.is-visible {
+          transition: opacity 160ms ease;
           transform: none;
         }
       }
@@ -8807,30 +8921,36 @@ function ensureToastUi() {
   return wrap;
 }
 
-// options (optional): { actionLabel, onAction, duration }. An action adds a
-// button after the message (used by the service worker update toast) and,
-// unless duration says otherwise, keeps the toast up until dismissed or used.
+// options (optional): { actionLabel, onAction, duration, icon }. An action
+// adds a button after the message (used by the update toast) and, unless
+// duration says otherwise, keeps the toast up until dismissed or used.
+// icon picks the badge ("check", "trash", "info", "warning"); by default it
+// follows the type.
 function showNotification(message, type = "success", options = null) {
   const wrap = ensureToastUi();
   const normalizedType = ["success", "error", "info", "warning"].includes(type)
     ? type
     : "info";
   const iconMap = {
-    success: "✓",
-    error: "!",
-    info: "i",
-    warning: "!",
+    success: "check",
+    error: "warning",
+    info: "info",
+    warning: "warning",
   };
+  const iconKind =
+    options && Object.prototype.hasOwnProperty.call(TB_BADGE_ICON_PATHS, options.icon)
+      ? options.icon
+      : iconMap[normalizedType];
   const toast = document.createElement("article");
   toast.className = `tb-toast tb-toast-${normalizedType}`;
   toast.setAttribute("role", normalizedType === "error" ? "alert" : "status");
   const toastIcon = document.createElement("span");
   toastIcon.className = "tb-toast-icon";
   toastIcon.setAttribute("aria-hidden", "true");
-  toastIcon.textContent = iconMap[normalizedType];
+  toastIcon.appendChild(tbBadgeIcon(iconKind));
   const toastBody = document.createElement("div");
   toastBody.className = "tb-toast-body";
-  toastBody.textContent = toSafeString(message, "Action completed.");
+  toastBody.textContent = toSafeString(message, "Done.");
   const toastClose = document.createElement("button");
   toastClose.type = "button";
   toastClose.className = "tb-toast-close";
@@ -8854,10 +8974,10 @@ function showNotification(message, type = "success", options = null) {
     toast.insertBefore(actionBtn, toast.querySelector(".tb-toast-close"));
   }
   wrap.appendChild(toast);
-  // Phones: toasts sit at the bottom right where the chat launcher is.
+  // B3: the chat launcher steps aside on phones while a toast shows.
   const syncToastOpen = () => {
     const isPhone =
-      window.matchMedia && window.matchMedia("(max-width: 640px)").matches;
+      window.matchMedia && window.matchMedia("(max-width: 768px)").matches;
     document.documentElement.classList.toggle(
       "tb-toast-open",
       isPhone && Boolean(wrap.querySelector(".tb-toast")),
@@ -8865,12 +8985,15 @@ function showNotification(message, type = "success", options = null) {
   };
   syncToastOpen();
 
+  let dismissed = false;
   const dismiss = () => {
+    if (dismissed) return;
+    dismissed = true;
     toast.classList.remove("is-visible");
     setTimeout(() => {
       toast.remove();
       syncToastOpen();
-    }, 190);
+    }, 200);
   };
 
   toast.querySelector(".tb-toast-close")?.addEventListener("click", dismiss, {
@@ -8898,13 +9021,30 @@ function showNotification(message, type = "success", options = null) {
 }
 
 /* ================== ADD-TO-CART CARD ================== */
-// One small card for "it's in your cart": thumbnail, name, options and qty,
-// View cart / Keep shopping. A new add refreshes the same card (never a
-// stack). Hides after CART_CARD_MS unless hovered or focused. Screen readers
-// hear one polite line from a separate status node, not the whole card.
-// Everything from the cart entry goes in through textContent / img.src.
-const CART_CARD_MS = 4000;
-const cartCardState = { root: null, status: null, timer: 0, hideTimer: 0, hovered: false };
+// One small card for "it's in your cart": a check badge, thumbnail, name,
+// options and how many of that line are in the cart, View cart / Keep
+// shopping. A new add refreshes the same card (never a stack). Always in the
+// same place: phones just below the header, desktop bottom right. Hides
+// after CART_CARD_MS unless hovered, focused or touched; on phones a swipe
+// up or sideways flicks it away. Screen readers hear one polite line from a
+// separate status node, not the whole card. Everything from the cart entry
+// goes in through textContent / img.src.
+const CART_CARD_MS = 2500;
+const cartCardState = {
+  root: null,
+  status: null,
+  timer: 0,
+  hideTimer: 0,
+  hovered: false,
+  pressed: false,
+  imageToken: 0,
+};
+
+function cartCardReducedMotion() {
+  return Boolean(
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+}
 
 function ensureCartCard() {
   if (cartCardState.root && document.body.contains(cartCardState.root)) {
@@ -8917,23 +9057,37 @@ function ensureCartCard() {
   root.setAttribute("aria-label", "Added to your cart");
   root.hidden = true;
 
+  // Fixed-size box: the placeholder shows until the new photo has loaded.
+  const media = document.createElement("div");
+  media.className = "tb-cart-card__media is-loading";
   const thumb = document.createElement("img");
   thumb.className = "tb-cart-card__thumb";
   thumb.alt = "";
   thumb.width = 56;
   thumb.height = 56;
   thumb.decoding = "async";
+  media.appendChild(thumb);
 
   const text = document.createElement("div");
   text.className = "tb-cart-card__text";
   const line = document.createElement("p");
   line.className = "tb-cart-card__line";
-  line.textContent = "Added to your cart 🧁";
+  const badge = document.createElement("span");
+  badge.className = "tb-cart-card__badge";
+  badge.setAttribute("aria-hidden", "true");
+  badge.appendChild(tbBadgeIcon("check"));
+  line.append(badge, "Added to your cart");
   const name = document.createElement("p");
   name.className = "tb-cart-card__name";
   const meta = document.createElement("p");
   meta.className = "tb-cart-card__meta";
   text.append(line, name, meta);
+
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "tb-cart-card__close";
+  close.setAttribute("aria-label", "Dismiss");
+  close.appendChild(tbIcon("xmark"));
 
   const actions = document.createElement("div");
   actions.className = "tb-cart-card__actions";
@@ -8947,11 +9101,27 @@ function ensureCartCard() {
   keep.textContent = "Keep shopping";
   actions.append(view, keep);
 
-  root.append(thumb, text, actions);
+  root.append(media, text, close, actions);
   document.body.appendChild(root);
+
+  const settleImage = (token) => {
+    if (token !== cartCardState.imageToken) return;
+    media.classList.remove("is-loading");
+  };
+  thumb.addEventListener("load", () => settleImage(Number(thumb.dataset.token)));
+  thumb.addEventListener("error", () => {
+    const token = Number(thumb.dataset.token);
+    if (token !== cartCardState.imageToken) return;
+    if (thumb.getAttribute("src") !== CART_ROW_PLACEHOLDER_IMAGE) {
+      thumb.src = CART_ROW_PLACEHOLDER_IMAGE;
+    } else {
+      settleImage(token);
+    }
+  });
 
   view.addEventListener("click", () => hideCartCard());
   keep.addEventListener("click", () => hideCartCard());
+  close.addEventListener("click", () => hideCartCard());
   root.addEventListener("keydown", (event) => {
     if (event.key === "Escape") hideCartCard();
   });
@@ -8961,13 +9131,15 @@ function ensureCartCard() {
   });
   root.addEventListener("mouseleave", () => {
     cartCardState.hovered = false;
-    if (!root.contains(document.activeElement)) startCartCardTimer();
+    resumeCartCardTimer();
   });
   root.addEventListener("focusin", () => clearTimeout(cartCardState.timer));
   root.addEventListener("focusout", (event) => {
     if (root.contains(event.relatedTarget)) return;
-    if (!cartCardState.hovered) startCartCardTimer();
+    // Focus leaves after the card closes too; only a visible card restarts.
+    setTimeout(resumeCartCardTimer, 0);
   });
+  bindCartCardSwipe(root);
 
   if (!cartCardState.status || !document.body.contains(cartCardState.status)) {
     const status = document.createElement("p");
@@ -8981,12 +9153,118 @@ function ensureCartCard() {
   return root;
 }
 
+// Restart the hide timer unless the card is hovered, pressed or focused.
+function resumeCartCardTimer() {
+  const root = cartCardState.root;
+  if (!root || root.hidden || !root.classList.contains("is-visible")) return;
+  if (cartCardState.hovered || cartCardState.pressed) return;
+  if (root.contains(document.activeElement)) return;
+  startCartCardTimer();
+}
+
+// Phones: press pauses the timer; a drag up or sideways follows the finger
+// and flicks the card away past a threshold (or on a quick flick), else it
+// springs back. A press that barely moves is a tap and changes nothing, so
+// View cart / Keep shopping / close still work. Reduced motion: no follow,
+// a swipe past the threshold just fades it out.
+function bindCartCardSwipe(root) {
+  const phoneQuery = window.matchMedia
+    ? window.matchMedia("(max-width: 768px)")
+    : null;
+  let drag = null;
+
+  const reset = () => {
+    root.classList.remove("is-dragging");
+    root.style.removeProperty("transform");
+    root.style.removeProperty("opacity");
+  };
+
+  root.addEventListener("pointerdown", (event) => {
+    cartCardState.pressed = true;
+    clearTimeout(cartCardState.timer);
+    if (event.pointerType === "mouse" || !(phoneQuery && phoneQuery.matches)) return;
+    drag = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      t: performance.now(),
+      dx: 0,
+      dy: 0,
+      moving: false,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      lastT: performance.now(),
+      vx: 0,
+      vy: 0,
+    };
+  });
+
+  root.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const now = performance.now();
+    drag.dx = event.clientX - drag.x;
+    drag.dy = Math.min(0, event.clientY - drag.y);
+    const dt = Math.max(1, now - drag.lastT);
+    drag.vx = (event.clientX - drag.lastX) / dt;
+    drag.vy = (event.clientY - drag.lastY) / dt;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    drag.lastT = now;
+    if (!drag.moving && Math.hypot(drag.dx, drag.dy) < 8) return;
+    if (!drag.moving) {
+      drag.moving = true;
+      try {
+        root.setPointerCapture(drag.id);
+      } catch {}
+    }
+    if (cartCardReducedMotion()) return;
+    root.classList.add("is-dragging");
+    const travel = Math.max(Math.abs(drag.dx), Math.abs(drag.dy) * 1.6);
+    root.style.transform = `translate3d(${drag.dx}px, ${drag.dy}px, 0)`;
+    root.style.opacity = String(Math.max(0.2, 1 - travel / 220));
+  });
+
+  const finish = (event) => {
+    cartCardState.pressed = false;
+    const current = drag;
+    drag = null;
+    if (!current || event.pointerId !== current.id || !current.moving) {
+      resumeCartCardTimer();
+      return;
+    }
+    const flickX = Math.abs(current.vx) > 0.5 && Math.abs(current.dx) > 16;
+    const flickUp = current.vy < -0.5 && current.dy < -12;
+    const sideways = Math.abs(current.dx) >= 60 || flickX;
+    const upward = current.dy <= -40 || flickUp;
+    if (event.type !== "pointercancel" && (sideways || upward)) {
+      if (cartCardReducedMotion()) {
+        reset();
+        hideCartCard();
+        return;
+      }
+      root.classList.remove("is-dragging");
+      const width = window.innerWidth || 400;
+      const toX = sideways ? Math.sign(current.dx || current.vx || 1) * width : current.dx;
+      const toY = sideways && !upward ? current.dy : -(root.offsetHeight + 120);
+      root.style.transform = `translate3d(${toX}px, ${toY}px, 0)`;
+      root.style.opacity = "0";
+      hideCartCard({ swiped: true });
+      return;
+    }
+    // Spring back.
+    reset();
+    resumeCartCardTimer();
+  };
+  root.addEventListener("pointerup", finish);
+  root.addEventListener("pointercancel", finish);
+}
+
 function startCartCardTimer() {
   clearTimeout(cartCardState.timer);
   cartCardState.timer = setTimeout(hideCartCard, CART_CARD_MS);
 }
 
-function hideCartCard() {
+function hideCartCard(options = null) {
   const root = cartCardState.root;
   clearTimeout(cartCardState.timer);
   if (!root || root.hidden) return;
@@ -8996,13 +9274,23 @@ function hideCartCard() {
       document.activeElement.blur();
     } catch {}
   }
+  cartCardState.hovered = false;
+  cartCardState.pressed = false;
   root.classList.remove("is-visible");
   document.documentElement.classList.remove("tb-cart-card-open");
   document.documentElement.style.removeProperty("--tb-toast-lift");
   clearTimeout(cartCardState.hideTimer);
-  cartCardState.hideTimer = setTimeout(() => {
-    if (!root.classList.contains("is-visible")) root.hidden = true;
-  }, 220);
+  cartCardState.hideTimer = setTimeout(
+    () => {
+      if (!root.classList.contains("is-visible")) {
+        root.hidden = true;
+        root.classList.remove("is-dragging");
+        root.style.removeProperty("transform");
+        root.style.removeProperty("opacity");
+      }
+    },
+    options && options.swiped ? 260 : 220,
+  );
 }
 
 function describeCartEntryOptions(entry) {
@@ -9015,58 +9303,53 @@ function describeCartEntryOptions(entry) {
   return parts;
 }
 
-// trigger (optional): the button that was tapped. On a phone the card sits
-// at the bottom; if that would cover the trigger it moves under the header.
+// How many of this line (same configuration_key) the cart holds now, so the
+// card says what the cart says.
+function cartLineQuantity(entry) {
+  const key = toSafeString(entry?.configuration_key);
+  const line = key ? readCart().find((item) => item.configuration_key === key) : null;
+  return Math.max(1, Math.trunc(parseNumber(line ? line.quantity : entry?.quantity, 1)));
+}
+
+// trigger (optional, unused since the card always sits in one place) kept
+// so callers need not change.
 function showCartAddedCard(entry, trigger = null) {
   if (!entry) return;
   const root = ensureCartCard();
   const name = toSafeString(entry.name, "Your treat");
-  const qty = Math.max(1, Math.trunc(parseNumber(entry.quantity, 1)));
+  const added = Math.max(1, Math.trunc(parseNumber(entry.quantity, 1)));
+  const inCart = cartLineQuantity(entry);
   const options = describeCartEntryOptions(entry);
 
+  // Hide the old photo before the new one: placeholder until it loads.
+  const media = root.querySelector(".tb-cart-card__media");
   const thumb = root.querySelector(".tb-cart-card__thumb");
+  cartCardState.imageToken += 1;
+  const token = cartCardState.imageToken;
+  media.classList.add("is-loading");
+  thumb.removeAttribute("src");
+  thumb.dataset.token = String(token);
   thumb.src = resolveImageForDisplay(entry.image, CART_ROW_PLACEHOLDER_IMAGE);
+  if (thumb.complete && thumb.naturalWidth > 0) media.classList.remove("is-loading");
+
   root.querySelector(".tb-cart-card__name").textContent = name;
   root.querySelector(".tb-cart-card__meta").textContent = [
     ...options,
-    `Qty ${qty}`,
+    `${inCart} in your cart`,
   ].join(" · ");
 
   clearTimeout(cartCardState.hideTimer);
-  root.classList.remove("is-top");
-  root.style.removeProperty("--tb-cart-card-top");
+  root.classList.remove("is-dragging");
+  root.style.removeProperty("transform");
+  root.style.removeProperty("opacity");
   root.hidden = false;
-  document.documentElement.classList.add("tb-cart-card-open");
-
-  if (trigger && typeof trigger.getBoundingClientRect === "function") {
-    const card = root.getBoundingClientRect();
-    const btn = trigger.getBoundingClientRect();
-    const overlaps =
-      btn.width > 0 &&
-      btn.bottom > card.top &&
-      btn.top < card.bottom &&
-      btn.right > card.left &&
-      btn.left < card.right;
-    if (overlaps) {
-      const header = document.querySelector("#site-header .header-inner");
-      const headerBottom = header
-        ? Math.max(0, header.getBoundingClientRect().bottom)
-        : 0;
-      root.style.setProperty("--tb-cart-card-top", `${Math.round(headerBottom)}px`);
-      root.classList.add("is-top");
-    }
-  }
-
-  // Phone toasts sit at the bottom too: lift them above the card.
   const html = document.documentElement;
-  if (root.classList.contains("is-top")) {
-    html.style.removeProperty("--tb-toast-lift");
-  } else {
-    html.style.setProperty(
-      "--tb-toast-lift",
-      `${Math.ceil(root.getBoundingClientRect().height) + 8}px`,
-    );
-  }
+  html.classList.add("tb-cart-card-open");
+  // Toasts stack past the card (under it on phones, above it on desktop).
+  html.style.setProperty(
+    "--tb-toast-lift",
+    `${Math.ceil(root.getBoundingClientRect().height) + 8}px`,
+  );
 
   requestAnimationFrame(() => root.classList.add("is-visible"));
 
@@ -9074,13 +9357,13 @@ function showCartAddedCard(entry, trigger = null) {
   const status = cartCardState.status;
   if (status) {
     status.textContent = "";
-    const qtyText = qty > 1 ? `${qty} of ` : "";
+    const qtyText = added > 1 ? `${added} of ` : "";
     setTimeout(() => {
       status.textContent = `Added ${qtyText}${name} to your cart.`;
     }, 60);
   }
 
-  if (!cartCardState.hovered && !root.contains(document.activeElement)) {
+  if (!cartCardState.hovered && !cartCardState.pressed && !root.contains(document.activeElement)) {
     startCartCardTimer();
   }
 }
@@ -11244,7 +11527,7 @@ function showPreparedOrderOptions(prepared) {
   const sheet = ensureBottomSheet();
   if (!sheet) return;
   if (!prepared) {
-    showNotification("Unable to prepare order details right now.", "error");
+    showNotification("Sorry, we couldn't get your order ready. Please try again.", "error");
     return;
   }
 
@@ -11292,7 +11575,7 @@ function showPreparedOrderOptions(prepared) {
 
 function showOrderOptions(orderData) {
   if (!orderData) {
-    showNotification("No order details available yet.", "warning");
+    showNotification("Add a treat to your cart first.", "warning");
     return;
   }
   const prepared = getPreparedOrderPayload(orderData);
@@ -11418,7 +11701,7 @@ function initBottomSheet() {
       if (!prepared || !waBtn.getAttribute("href")) {
         e.preventDefault();
         showNotification(
-          "Unable to build the order message. Please try again.",
+          "Sorry, your order message didn't come together. Please try again.",
           "error",
         );
         return;
@@ -11541,7 +11824,7 @@ async function renderCartOnOrderPage(shouldValidate = true) {
         e.preventDefault();
         saveCart([]);
         renderCartOnOrderPage(false);
-        showNotification("All clear. Your cart is empty.", "success");
+        showNotification("All clear. Your cart is empty.", "success", { icon: "trash" });
       });
     }
 
@@ -11605,14 +11888,18 @@ async function renderCartOnOrderPage(shouldValidate = true) {
       qty.className = "qty-controls";
       const decrease = document.createElement("button");
       decrease.className = "qty-btn decrease";
-      decrease.textContent = "-";
+      decrease.type = "button";
+      decrease.textContent = "−";
+      decrease.setAttribute("aria-label", "Decrease quantity");
       decrease.disabled = Boolean(isUnavailable) || quantity <= 1;
       const qtyDisplay = document.createElement("span");
       qtyDisplay.className = "qty-display";
       qtyDisplay.textContent = String(quantity);
       const increase = document.createElement("button");
       increase.className = "qty-btn increase";
+      increase.type = "button";
       increase.textContent = "+";
+      increase.setAttribute("aria-label", "Increase quantity");
       increase.disabled = Boolean(isUnavailable);
       const total = document.createElement("div");
       total.className = "cart-row-total";
@@ -11866,7 +12153,7 @@ function setupCartEventListeners() {
       cart.splice(index, 1);
       saveCart(cart);
       renderCartOnOrderPage(false);
-      showNotification("Removed from your cart.", "success");
+      showNotification("Removed from your cart.", "success", { icon: "trash" });
     }
   });
 }

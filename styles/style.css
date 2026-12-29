@@ -6212,6 +6212,58 @@ body.tb-search-open #tb-chat-widget-root {
   height: 2.25rem;
 }
 
+/* Cart line on narrow phones (320-400px): nothing may push past the card.
+   The name wraps, Remove keeps its size, and when the stepper and the line
+   price don't fit on one line the price drops to its own line, right. */
+.cart-page .cart-row {
+  min-width: 0;
+}
+
+.cart-page .cart-row-name {
+  min-width: 0;
+}
+
+.cart-page .cart-row-head .remove-item {
+  flex-shrink: 0;
+}
+
+.cart-page .qty-controls {
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+  min-width: 0;
+}
+
+.cart-page .cart-row-total {
+  margin-left: auto;
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* "−" at qty 1: plainly off (flat, no fill) but still readable. */
+.cart-page .qty-controls .qty-btn:disabled {
+  opacity: 1;
+  background: var(--surface-2);
+  color: var(--text-light);
+  border: 1px solid var(--border-strong);
+  box-shadow: none;
+}
+
+@media (max-width: 400px) {
+  .cart-page .cart-row {
+    gap: 0.75rem;
+    padding: 0.75rem;
+  }
+
+  .cart-page .cart-row img {
+    width: 60px;
+    height: 60px;
+  }
+
+  .cart-page .qty-controls {
+    gap: 0.5rem;
+  }
+}
+
 .cart-page .order-actions {
   max-width: 44rem;
   margin: 1.5rem auto 0;
@@ -6539,10 +6591,11 @@ main .prefooter-title {
 }
 
 /* ================== ADD-TO-CART CARD (showCartAddedCard) ==================
-   Desktop: bottom right, above the chat launcher. Phones: across the
-   bottom (the launcher hides meanwhile, html.tb-cart-card-open), or under
-   the header (.is-top) when the bottom would cover the button just tapped.
-   Never at the top edge, where the header's cart icon is. */
+   Always the same place: desktop bottom right, above the chat launcher;
+   phones (<=768px) just below the header, never over the header or its
+   cart icon. Toasts stack past it (--tb-toast-lift). An opaque surface, a
+   check badge, a fixed-size photo box (placeholder until the photo loads),
+   a close button. Phones: swipe up or sideways to flick it away. */
 .tb-cart-card {
   position: fixed;
   right: 1.1rem;
@@ -6550,10 +6603,10 @@ main .prefooter-title {
   z-index: 12500;
   width: min(22rem, calc(100vw - 1.5rem));
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0.6rem 0.8rem;
   align-items: center;
-  padding: 0.85rem 0.9rem 0.9rem;
+  padding: 0.85rem 0.6rem 0.9rem 0.9rem;
   border-radius: 18px;
   border: 1px solid var(--border);
   background: var(--background);
@@ -6575,12 +6628,30 @@ main .prefooter-title {
   transform: none;
 }
 
-.tb-cart-card__thumb {
+.tb-cart-card.is-dragging {
+  transition: none;
+}
+
+.tb-cart-card__media {
   width: 56px;
   height: 56px;
+  flex-shrink: 0;
   border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.tb-cart-card__thumb {
+  display: block;
+  width: 56px;
+  height: 56px;
   object-fit: cover;
-  background: var(--surface);
+  transition: opacity 0.16s ease;
+}
+
+.tb-cart-card__media.is-loading .tb-cart-card__thumb {
+  opacity: 0;
+  transition: none;
 }
 
 .tb-cart-card__text {
@@ -6592,9 +6663,30 @@ main .prefooter-title {
 }
 
 .tb-cart-card__line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--primary-strong);
+}
+
+.tb-cart-card__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  color: var(--toast-success);
+  background: color-mix(in srgb, var(--toast-success) 14%, var(--background));
+}
+
+.tb-cart-card__badge .tb-badge-icon {
+  width: 0.8rem;
+  height: 0.8rem;
+  stroke-width: 2.6;
 }
 
 .tb-cart-card__name {
@@ -6612,11 +6704,33 @@ main .prefooter-title {
   overflow-wrap: anywhere;
 }
 
+.tb-cart-card__close {
+  align-self: start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -0.6rem 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-light);
+  cursor: pointer;
+}
+
+.tb-cart-card__close:hover {
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
 .tb-cart-card__actions {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.5rem;
+  padding-right: 0.3rem;
 }
 
 .tb-cart-card__view,
@@ -6651,34 +6765,33 @@ main .prefooter-title {
 }
 
 .tb-cart-card__view:focus-visible,
-.tb-cart-card__keep:focus-visible {
+.tb-cart-card__keep:focus-visible,
+.tb-cart-card__close:focus-visible {
   outline: 2px solid var(--primary-strong);
   outline-offset: 2px;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 768px) {
   .tb-cart-card {
+    top: calc(var(--site-header-h) + 0.5rem + env(safe-area-inset-top, 0px));
+    bottom: auto;
     left: 0.75rem;
     right: 0.75rem;
-    bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
     width: auto;
-  }
-
-  .tb-cart-card.is-top {
-    top: calc(var(--tb-cart-card-top, 0px) + 0.5rem);
-    bottom: auto;
     transform: translate3d(0, -12px, 0);
+    /* The card handles its own drag (swipe to dismiss). */
+    touch-action: none;
   }
 
-  .tb-cart-card.is-top.is-visible {
+  .tb-cart-card.is-visible {
     transform: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .tb-cart-card,
-  .tb-cart-card.is-top {
-    transition: none;
+  .tb-cart-card.is-visible {
+    transition: opacity 0.16s ease;
     transform: none;
   }
 }
