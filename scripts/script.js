@@ -531,6 +531,8 @@ const TB_BADGE_ICON_PATHS = {
     "M12 17h.01",
   ],
   bag: ["M6 8h12l-1 12H7L6 8z", "M9 8V6a3 3 0 0 1 6 0v2"],
+  // A receipt with a zigzag foot (My orders: "Request R-4K7P sent").
+  receipt: ["M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z", "M9 8h6", "M9 12h6", "M9 16h3"],
 };
 
 function tbBadgeIcon(kind) {
@@ -8947,6 +8949,29 @@ function ensureToastUi() {
         outline: 2px solid var(--text);
         outline-offset: 2px;
       }
+      /* A long action (My orders' "Put these back in my cart") gets its own
+         row under the message: 44px tall, never squeezed at 320px. */
+      .tb-toast.has-wide-action {
+        grid-template-columns: auto 1fr auto;
+      }
+      .tb-toast.has-wide-action .tb-toast-action {
+        grid-column: 2 / 4;
+        grid-row: 2;
+        justify-self: start;
+        min-height: 44px;
+        padding: 0.5rem 1rem;
+      }
+      .tb-toast-link {
+        color: inherit;
+        font-weight: 700;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+      }
+      .tb-toast-link:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
       .tb-toast-success { --tb-toast-accent: var(--toast-success); }
       .tb-toast-error { --tb-toast-accent: var(--toast-error); }
       .tb-toast-info { --tb-toast-accent: var(--toast-info); }
@@ -8995,9 +9020,11 @@ function ensureToastUi() {
   return wrap;
 }
 
-// options (optional): { actionLabel, onAction, duration, icon }. An action
-// adds a button after the message (used by the update toast) and, unless
-// duration says otherwise, keeps the toast up until dismissed or used.
+// options (optional): { actionLabel, onAction, duration, icon, link,
+// onDismiss }. An action adds a button after the message (used by the
+// update toast) and, unless duration says otherwise, keeps the toast up
+// until dismissed or used. link {href, label} adds a same-site link after
+// the message; onDismiss runs once when the toast closes (any way).
 // icon picks the badge ("check", "trash", "info", "warning"); by default it
 // follows the type.
 function showNotification(message, type = "success", options = null) {
@@ -9025,6 +9052,14 @@ function showNotification(message, type = "success", options = null) {
   const toastBody = document.createElement("div");
   toastBody.className = "tb-toast-body";
   toastBody.textContent = toSafeString(message, "Done.");
+  const link = options && options.link;
+  if (link && /^[A-Za-z0-9_-]+\.html([?#][^\s]*)?$/.test(toSafeString(link.href))) {
+    const anchor = document.createElement("a");
+    anchor.className = "tb-toast-link";
+    anchor.href = link.href;
+    anchor.textContent = toSafeString(link.label, "Open");
+    toastBody.append(" ", anchor);
+  }
   const toastClose = document.createElement("button");
   toastClose.type = "button";
   toastClose.className = "tb-toast-close";
@@ -9045,6 +9080,7 @@ function showNotification(message, type = "success", options = null) {
       } catch {}
     });
     toast.classList.add("has-action");
+    if (actionLabel.length > 14) toast.classList.add("has-wide-action");
     toast.insertBefore(actionBtn, toast.querySelector(".tb-toast-close"));
   }
   wrap.appendChild(toast);
@@ -9063,6 +9099,11 @@ function showNotification(message, type = "success", options = null) {
   const dismiss = () => {
     if (dismissed) return;
     dismissed = true;
+    if (options && typeof options.onDismiss === "function") {
+      try {
+        options.onDismiss();
+      } catch {}
+    }
     toast.classList.remove("is-visible");
     setTimeout(() => {
       toast.remove();
@@ -11464,6 +11505,8 @@ const ORDER_FORM_ASSETS = [
   { tag: "link", url: "styles/order-form.css" },
   { tag: "script", url: "scripts/mascot.js", skip: () => Boolean(window.TBMascot) },
   { tag: "script", url: "scripts/order-form.js", skip: () => Boolean(window.TBOrderForm) },
+  // My orders (saves the request on this device when it is sent).
+  { tag: "script", url: "scripts/my-orders.js", skip: () => Boolean(window.TBMyOrders) },
 ];
 let orderFormAssetsPromise = null;
 
@@ -11711,6 +11754,45 @@ function showOrderOptions(orderData) {
   showPreparedOrderOptions(prepared);
 }
 
+// Called inside the send click, after WhatsApp has its link. A cart order
+// empties the cart only when the cart still holds exactly what was sent
+// (another tab may have changed it) and the request was saved on this
+// device; "Order now" never touches the cart. No name, phone or address
+// goes into My orders (scripts/my-orders.js).
+function saveSentRequestToMyOrders(sheet, prepared, request) {
+  const myOrders = window.TBMyOrders;
+  if (!myOrders || !request) return;
+  let cartSnapshot = null;
+  if (prepared?.type === "cart") {
+    const cart = readCart();
+    const key = cart.length ? createOrderPrefillCacheKey(buildOrderDataFromCart(cart)) : "";
+    if (key && key === (sheet?.dataset.order || "")) cartSnapshot = cart;
+  }
+  const entry = myOrders.addRequest({
+    code: request.p_code,
+    clientId: request.p_client_id,
+    items: toArray(request.p_items).map((item) => ({
+      name: item?.name,
+      qty: item?.qty,
+      price: item?.price,
+      options: item?.options,
+    })),
+    total: request.p_total,
+    date: request.p_date,
+    method: request.p_method,
+    cart: cartSnapshot,
+  });
+  if (!entry) return;
+  if (cartSnapshot) {
+    saveCart([]);
+    if (document.getElementById("cart-container")) {
+      Promise.resolve(renderCartOnOrderPage(false)).catch(() => {});
+    }
+  }
+  tbSyncMyOrdersHeader();
+  myOrders.showSentToast(entry);
+}
+
 // Bottom sheet functionality
 function initBottomSheet() {
   if (document.getElementById("order-bottom-sheet")) return;
@@ -11854,6 +11936,16 @@ function initBottomSheet() {
 
       // After the browser has the link: saving never delays WhatsApp.
       if (orderRequest) submitOrderRequestInBackground(orderRequest);
+
+      // My orders: the request is kept on this device and, for a cart
+      // order, the sent items leave the cart (Undo puts them back).
+      if (orderRequest) {
+        try {
+          saveSentRequestToMyOrders(sheet, prepared, orderRequest);
+        } catch (error) {
+          debugWarn("My orders could not save the request:", error?.message);
+        }
+      }
 
       if (withForm) window.TBOrderForm.celebrate(waBtn);
 
@@ -12231,6 +12323,100 @@ window.addEventListener("spa:reinitialized", () => {
   setTimeout(() => {
     schedulePostRenderEnhancements();
   }, 0);
+});
+
+/* ================== MY ORDERS (header button + lazy load) ==================
+   scripts/my-orders.js holds My orders; this is only what every page needs:
+   show the header button (and its dot) from the device's list, and load
+   my-orders.js when there is something to check, a "sent" card to show
+   again, or the My orders page is open. A device with no requests or
+   orders loads nothing extra. boot-header.js draws the button at first
+   paint; this redraws it after an SPA swap (the header is replaced) and
+   when another tab changes the list. */
+const MY_ORDERS_KEY = "toke_bakes_my_orders_v1";
+const MY_ORDERS_SCRIPT = "scripts/my-orders.js";
+const MY_ORDERS_TOAST_MS = 15 * 60 * 1000;
+let tbMyOrdersScriptPromise = null;
+
+function tbReadMyOrdersEntries() {
+  try {
+    const data = JSON.parse(localStorage.getItem(MY_ORDERS_KEY) || "null");
+    return data && Array.isArray(data.entries) ? data.entries.filter((e) => e && typeof e === "object") : [];
+  } catch {
+    return [];
+  }
+}
+
+function tbSyncMyOrdersHeader() {
+  if (window.TBMyOrders) {
+    window.TBMyOrders.syncHeader();
+    return;
+  }
+  const entries = tbReadMyOrdersEntries();
+  const unseen = entries.some((e) => typeof e.sig === "string" && e.seen !== e.sig);
+  document.querySelectorAll("[data-my-orders-link]").forEach((link) => {
+    link.hidden = entries.length === 0;
+    link.toggleAttribute("data-unseen", unseen);
+    link.setAttribute("aria-label", unseen ? "My orders, new update" : "My orders");
+  });
+}
+
+function tbLoadMyOrdersScript() {
+  if (window.TBMyOrders) return Promise.resolve();
+  if (tbMyOrdersScriptPromise) return tbMyOrdersScriptPromise;
+  tbMyOrdersScriptPromise = new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[src="${MY_ORDERS_SCRIPT}"]`);
+    const node = existing || document.createElement("script");
+    node.addEventListener("load", () => resolve(), { once: true });
+    node.addEventListener("error", () => {
+      tbMyOrdersScriptPromise = null;
+      reject(new Error("My orders did not load"));
+    }, { once: true });
+    if (!existing) {
+      node.src = MY_ORDERS_SCRIPT;
+      node.async = true;
+      document.body.appendChild(node);
+    }
+  });
+  return tbMyOrdersScriptPromise;
+}
+
+// On idle, and only when needed: a waiting request, an order still on its
+// way, or a "sent" card to show again after a reload.
+function tbMaybeLoadMyOrders() {
+  if (window.TBMyOrders) return;
+  const now = Date.now();
+  const needed = tbReadMyOrdersEntries().some(
+    (e) =>
+      (e.kind === "request" && e.status === "waiting") ||
+      (e.kind === "order" && e.stage !== "delivered" && e.stage !== "cancelled") ||
+      (e.toastPending && now - Number(e.createdAt || 0) < MY_ORDERS_TOAST_MS),
+  );
+  if (!needed) return;
+  const run = () => tbLoadMyOrdersScript().catch(() => {});
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(run, { timeout: 3000 });
+  } else {
+    setTimeout(run, 1200);
+  }
+}
+
+// The My orders page reached by an SPA swap: its own <script> didn't run.
+function tbMountMyOrdersPage() {
+  if (!document.getElementById("my-orders-root")) return;
+  tbLoadMyOrdersScript()
+    .then(() => window.TBMyOrders?.mount())
+    .catch(() => {});
+}
+
+window.addEventListener("spa:swapped", () => tbSyncMyOrdersHeader());
+window.addEventListener("spa:reinitialized", () => tbMountMyOrdersPage());
+window.addEventListener("storage", (event) => {
+  if (event.key === MY_ORDERS_KEY || event.key === null) tbSyncMyOrdersHeader();
+});
+document.addEventListener("DOMContentLoaded", () => {
+  tbSyncMyOrdersHeader();
+  tbMaybeLoadMyOrders();
 });
 
 /* The PWA install button ("Install" / "Add to home screen") was removed in

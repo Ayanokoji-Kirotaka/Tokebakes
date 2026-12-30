@@ -4638,6 +4638,7 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
    count badge). The count badge sits outside the cart box (top/right
    -6px), so these never clip: overflow stays visible. */
 #site-header .header-search-toggle,
+#site-header .myorders-link,
 #site-header .cart-link {
   position: relative;
   display: inline-flex;
@@ -4662,6 +4663,7 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 }
 
 #site-header .header-search-toggle:hover,
+#site-header .myorders-link:hover,
 #site-header .cart-link:hover {
   background: color-mix(in srgb, var(--on-brand-deep) 14%, transparent);
   border: 0;
@@ -4670,6 +4672,7 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 }
 
 #site-header .header-search-toggle:focus-visible,
+#site-header .myorders-link:focus-visible,
 #site-header .cart-link:focus-visible {
   outline: 2px solid var(--on-brand-deep);
   outline-offset: 2px;
@@ -4677,6 +4680,34 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 
 #site-header .cart-link::before {
   content: none;
+}
+
+/* My orders (scripts/my-orders.js): shown once this device has a request
+   or an order (boot-header.js). The dot = an update not seen yet, same
+   white-with-band-ring look as the cart count. */
+#site-header .myorders-link[hidden] {
+  display: none;
+}
+
+#site-header .myorders-icon {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+#site-header .myorders-dot {
+  display: none;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--on-brand-deep);
+  box-shadow: 0 0 0 2px var(--brand-deep);
+}
+
+#site-header .myorders-link[data-unseen] .myorders-dot {
+  display: block;
 }
 
 /* Count badge, header only (owner, 2026-12-15): white with a deep-green

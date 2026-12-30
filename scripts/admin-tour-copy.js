@@ -299,6 +299,10 @@ window.TB_TOUR_COPY = {
           title: "A request",
           text: "Each one has a code like R-4K7P, the same as in their WhatsApp message. Once they've paid, open it, add the final price and tap Paid. I'll have a WhatsApp message ready with their tracking link.",
         },
+        myOrders: {
+          title: "Their side",
+          text: "Customers now see My orders on the website. Once you tap Paid, their request turns into the order with its tracking link by itself.",
+        },
         calendar: {
           title: "Fully booked?",
           text: "Tap Calendar.",

@@ -677,6 +677,13 @@
         },
         target: () => $(".orders-card--request") || $("#orders-view"),
       },
+      // Looking only: what customers see on their side (My orders).
+      {
+        key: "myOrders",
+        kind: "read",
+        prepare: () => openTab("orders"),
+        target: () => $("#orders-view"),
+      },
       {
         key: "calendar",
         kind: "do",

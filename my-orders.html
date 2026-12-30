@@ -1,0 +1,299 @@
+<!-- ================== my-orders.html ==================
+     "My orders": the requests and orders kept on THIS device (no account).
+     Built by scripts/my-orders.js from localStorage toke_bakes_my_orders_v1
+     + get_my_request_status. noindex; not in the sitemap. -->
+<!DOCTYPE html>
+<html lang="en" data-page-header="band">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My orders | Toke Bakes</title>
+    <meta name="description" content="Your Toke Bakes requests and orders on this device." />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <style id="logo-critical">
+      img.logo-sm,
+      img.admin-logo {
+        display: block;
+        width: auto;
+        height: auto;
+        aspect-ratio: 1 / 1;
+        object-fit: cover;
+        border-radius: 50%;
+        background: rgba(230, 122, 0, 0.08);
+      }
+      img.logo-sm {
+        width: 48px;
+        height: 48px;
+      }
+      /* Header brand art: sized before style.css loads (no 480px flash). */
+      .brand-lockup img {
+        width: auto;
+        height: 72px;
+      }
+      @media (max-width: 768px) {
+        .brand-lockup img {
+          height: 44px;
+        }
+      }
+      /* Phones also fit the menu button (home layout round). */
+      @media (max-width: 419px) {
+        .brand-lockup img {
+          height: 40px;
+        }
+      }
+      @media (max-width: 389px) {
+        .brand-lockup img {
+          height: 35px;
+        }
+      }
+      @media (max-width: 359px) {
+        .brand-lockup img {
+          height: 28px;
+        }
+      }
+      img.admin-logo {
+        width: 100px;
+        height: 100px;
+      }
+    </style>
+    <!-- Fonts are self-hosted (styles/style.css @font-face); the two
+         latin files are preloaded so text doesn't wait for style.css. -->
+    <link rel="preload" href="styles/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="styles/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="styles/style.css" id="base-stylesheet" />
+    <script src="scripts/boot-theme.js"></script>
+    <link rel="stylesheet" href="styles/product-card.css" />
+    <link rel="stylesheet" href="styles/mascot.css" />
+    <link rel="stylesheet" href="styles/my-orders.css" />
+    <meta name="theme-color" content="#033421" />
+    <link rel="apple-touch-icon" href="images/icons/icon-192-v3.png" />
+    <link rel="icon" href="images/icons/favicon.webp" type="image/webp" />
+    <script src="scripts/config.js" defer></script>
+    <script src="scripts/update-sync.js" defer></script>
+    <script src="scripts/theme-manager.js" defer></script>
+  </head>
+  <body>
+    <!-- Icon sprite (Phase 6c): replaces Font Awesome on public pages. Outside
+         header/main/footer so SPA swaps keep it; identical on every public page.
+         Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com
+         truck and clock: Font Awesome Free 7.3.1 (8c-3), same license.
+         License - https://fontawesome.com/license/free (Icons: CC BY 4.0) -->
+    <svg class="tb-icon-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden">
+      <symbol id="tb-i-search" viewBox="0 0 512 512"><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352a144 144 0 1 0 0-288 144 144 0 1 0 0 288z"/></symbol>
+      <symbol id="tb-i-xmark" viewBox="0 0 384 512"><path d="M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z"/></symbol>
+      <symbol id="tb-i-bars" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+      <symbol id="tb-i-cart" viewBox="0 0 576 512"><path d="M0 24C0 10.7 10.7 0 24 0H69.5c22 0 41.5 12.8 50.6 32h411c26.3 0 45.5 25 38.6 50.4l-41 152.3c-8.5 31.4-37 53.3-69.5 53.3H170.7l5.4 28.5c2.2 11.3 12.1 19.5 23.6 19.5H488c13.3 0 24 10.7 24 24s-10.7 24-24 24H199.7c-34.6 0-64.3-24.6-70.7-58.5L77.4 54.5c-.7-3.8-4-6.5-7.9-6.5H24C10.7 48 0 37.3 0 24zM128 464a48 48 0 1 1 96 0 48 48 0 1 1 -96 0zm336-48a48 48 0 1 1 0 96 48 48 0 1 1 0-96z"/></symbol>
+      <symbol id="tb-i-phone" viewBox="0 0 512 512"><path d="M164.9 24.6c-7.7-18.6-28-28.5-47.4-23.2l-88 24C12.1 30.2 0 46 0 64C0 311.4 200.6 512 448 512c18 0 33.8-12.1 38.6-29.5l24-88c5.3-19.4-4.6-39.7-23.2-47.4l-96-40c-16.3-6.8-35.2-2.1-46.3 11.6L304.7 368C234.3 334.7 177.3 277.7 144 207.3L193.3 167c13.7-11.2 18.4-30 11.6-46.3l-40-96z"/></symbol>
+      <symbol id="tb-i-instagram" viewBox="0 0 448 512"><path d="M224.1 141c-63.6 0-114.9 51.3-114.9 114.9s51.3 114.9 114.9 114.9S339 319.5 339 255.9 287.7 141 224.1 141zm0 189.6c-41.1 0-74.7-33.5-74.7-74.7s33.5-74.7 74.7-74.7 74.7 33.5 74.7 74.7-33.6 74.7-74.7 74.7zm146.4-194.3c0 14.9-12 26.8-26.8 26.8-14.9 0-26.8-12-26.8-26.8s12-26.8 26.8-26.8 26.8 12 26.8 26.8zm76.1 27.2c-1.7-35.9-9.9-67.7-36.2-93.9-26.2-26.2-58-34.4-93.9-36.2-37-2.1-147.9-2.1-184.9 0-35.8 1.7-67.6 9.9-93.9 36.1s-34.4 58-36.2 93.9c-2.1 37-2.1 147.9 0 184.9 1.7 35.9 9.9 67.7 36.2 93.9s58 34.4 93.9 36.2c37 2.1 147.9 2.1 184.9 0 35.9-1.7 67.7-9.9 93.9-36.2 26.2-26.2 34.4-58 36.2-93.9 2.1-37 2.1-147.8 0-184.8zM398.8 388c-7.8 19.6-22.9 34.7-42.6 42.6-29.5 11.7-99.5 9-132.1 9s-102.7 2.6-132.1-9c-19.6-7.8-34.7-22.9-42.6-42.6-11.7-29.5-9-99.5-9-132.1s-2.6-102.7 9-132.1c7.8-19.6 22.9-34.7 42.6-42.6 29.5-11.7 99.5-9 132.1-9s102.7-2.6 132.1 9c19.6 7.8 34.7 22.9 42.6 42.6 11.7 29.5 9 99.5 9 132.1s2.7 102.7-9 132.1z"/></symbol>
+      <symbol id="tb-i-tiktok" viewBox="0 0 448 512"><path d="M448,209.91a210.06,210.06,0,0,1-122.77-39.25V349.38A162.55,162.55,0,1,1,185,188.31V278.2a74.62,74.62,0,1,0,52.23,71.18V0l88,0a121.18,121.18,0,0,0,1.86,22.17h0A122.18,122.18,0,0,0,381,102.39a121.43,121.43,0,0,0,67,20.14Z"/></symbol>
+      <symbol id="tb-i-warning" viewBox="0 0 512 512"><path d="M256 32c14.2 0 27.3 7.5 34.5 19.8l216 368c7.3 12.4 7.3 27.7 .2 40.1S486.3 480 472 480H40c-14.3 0-27.6-7.7-34.7-20.1s-7-27.8 .2-40.1l216-368C228.7 39.5 241.8 32 256 32zm0 128c-13.3 0-24 10.7-24 24V296c0 13.3 10.7 24 24 24s24-10.7 24-24V184c0-13.3-10.7-24-24-24zm32 224a32 32 0 1 0 -64 0 32 32 0 1 0 64 0z"/></symbol>
+      <symbol id="tb-i-alert" viewBox="0 0 512 512"><path d="M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zm0-384c13.3 0 24 10.7 24 24V264c0 13.3-10.7 24-24 24s-24-10.7-24-24V152c0-13.3 10.7-24 24-24zM224 352a32 32 0 1 1 64 0 32 32 0 1 1 -64 0z"/></symbol>
+      <symbol id="tb-i-utensils" viewBox="0 0 448 512"><path d="M416 0C400 0 288 32 288 176V288c0 35.3 28.7 64 64 64h32V480c0 17.7 14.3 32 32 32s32-14.3 32-32V352 240 32c0-17.7-14.3-32-32-32zM64 16C64 7.8 57.9 1 49.7 .1S34.2 4.6 32.4 12.5L2.1 148.8C.7 155.1 0 161.5 0 167.9c0 45.9 35.1 83.6 80 87.7V480c0 17.7 14.3 32 32 32s32-14.3 32-32V255.6c44.9-4.1 80-41.8 80-87.7c0-6.4-.7-12.8-2.1-19.1L191.6 12.5c-1.8-8-9.3-13.3-17.4-12.4S160 7.8 160 16V150.2c0 5.4-4.4 9.8-9.8 9.8c-5.1 0-9.3-3.9-9.8-9L127.9 14.6C127.2 6.3 120.3 0 112 0s-15.2 6.3-15.9 14.6L83.7 151c-.5 5.1-4.7 9-9.8 9c-5.4 0-9.8-4.4-9.8-9.8V16zm48.3 152l-.3 0-.3 0 .3-.7 .3 .7z"/></symbol>
+      <symbol id="tb-i-fire" viewBox="0 0 448 512"><path d="M159.3 5.4c7.8-7.3 19.9-7.2 27.7 .1c27.6 25.9 53.5 53.8 77.7 84c11-14.4 23.5-30.1 37-42.9c7.9-7.4 20.1-7.4 28 .1c34.6 33 63.9 76.6 84.5 118c20.3 40.8 33.8 82.5 33.8 111.9C448 404.2 348.2 512 224 512C98.4 512 0 404.1 0 276.5c0-38.4 17.8-85.3 45.4-131.7C73.3 97.7 112.7 48.6 159.3 5.4zM225.7 416c25.3 0 47.7-7 68.8-21c42.1-29.4 53.4-88.2 28.1-134.4c-4.5-9-16-9.6-22.5-2l-25.2 29.3c-6.6 7.6-18.5 7.4-24.7-.5c-16.5-21-46-58.5-62.8-79.8c-6.3-8-18.3-8.1-24.7-.1c-33.8 42.5-50.8 69.3-50.8 99.4C112 375.4 162.6 416 225.7 416z"/></symbol>
+      <symbol id="tb-i-whatsapp" viewBox="0 0 448 512"><path d="M380.9 97.1C339 55.1 283.2 32 223.9 32c-122.4 0-222 99.6-222 222 0 39.1 10.2 77.3 29.6 111L0 480l117.7-30.9c32.4 17.7 68.9 27 106.1 27h.1c122.3 0 224.1-99.6 224.1-222 0-59.3-25.2-115-67.1-157zm-157 341.6c-33.2 0-65.7-8.9-94-25.7l-6.7-4-69.8 18.3L72 359.2l-4.4-7c-18.5-29.4-28.2-63.3-28.2-98.2 0-101.7 82.8-184.5 184.6-184.5 49.3 0 95.6 19.2 130.4 54.1 34.8 34.9 56.2 81.2 56.1 130.5 0 101.8-84.9 184.6-186.6 184.6zm101.2-138.2c-5.5-2.8-32.8-16.2-37.9-18-5.1-1.9-8.8-2.8-12.5 2.8-3.7 5.6-14.3 18-17.6 21.8-3.2 3.7-6.5 4.2-12 1.4-32.6-16.3-54-29.1-75.5-66-5.7-9.8 5.7-9.1 16.3-30.3 1.8-3.7.9-6.9-.5-9.7-1.4-2.8-12.5-30.1-17.1-41.2-4.5-10.8-9.1-9.3-12.5-9.5-3.2-.2-6.9-.2-10.6-.2-3.7 0-9.7 1.4-14.8 6.9-5.1 5.6-19.4 19-19.4 46.3 0 27.3 19.9 53.7 22.6 57.4 2.8 3.7 39.1 59.7 94.8 83.8 35.2 15.2 49 16.5 66.6 13.9 10.7-1.6 32.8-13.4 37.4-26.4 4.6-13 4.6-24.1 3.2-26.4-1.3-2.5-5-3.9-10.5-6.6z"/></symbol>
+      <symbol id="tb-i-link" viewBox="0 0 640 512"><path d="M579.8 267.7c56.5-56.5 56.5-148 0-204.5c-50-50-128.8-56.5-186.3-15.4l-1.6 1.1c-14.4 10.3-17.7 30.3-7.4 44.6s30.3 17.7 44.6 7.4l1.6-1.1c32.1-22.9 76-19.3 103.8 8.6c31.5 31.5 31.5 82.5 0 114L422.3 334.8c-31.5 31.5-82.5 31.5-114 0c-27.9-27.9-31.5-71.8-8.6-103.8l1.1-1.6c10.3-14.4 6.9-34.4-7.4-44.6s-34.4-6.9-44.6 7.4l-1.1 1.6C206.5 251.2 213 330 263 380c56.5 56.5 148 56.5 204.5 0L579.8 267.7zM60.2 244.3c-56.5 56.5-56.5 148 0 204.5c50 50 128.8 56.5 186.3 15.4l1.6-1.1c14.4-10.3 17.7-30.3 7.4-44.6s-30.3-17.7-44.6-7.4l-1.6 1.1c-32.1 22.9-76 19.3-103.8-8.6C74 372 74 321 105.5 289.5L217.7 177.2c31.5-31.5 82.5-31.5 114 0c27.9 27.9 31.5 71.8 8.6 103.9l-1.1 1.6c-10.3 14.4-6.9 34.4 7.4 44.6s34.4 6.9 44.6-7.4l1.1-1.6C433.5 260.8 427 182 377 132c-56.5-56.5-148-56.5-204.5 0L60.2 244.3z"/></symbol>
+      <symbol id="tb-i-chevron" viewBox="0 0 320 512"><path d="M310.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-192 192c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L242.7 256 73.4 86.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l192 192z"/></symbol>
+      <symbol id="tb-i-truck" viewBox="0 0 640 640"><path d="M32 160C32 124.7 60.7 96 96 96L384 96C419.3 96 448 124.7 448 160L448 192L498.7 192C515.7 192 532 198.7 544 210.7L589.3 256C601.3 268 608 284.3 608 301.3L608 448C608 483.3 579.3 512 544 512L540.7 512C530.3 548.9 496.3 576 456 576C415.7 576 381.8 548.9 371.3 512L268.7 512C258.3 548.9 224.3 576 184 576C143.7 576 109.8 548.9 99.3 512L96 512C60.7 512 32 483.3 32 448L32 160zM544 352L544 301.3L498.7 256L448 256L448 352L544 352zM224 488C224 465.9 206.1 448 184 448C161.9 448 144 465.9 144 488C144 510.1 161.9 528 184 528C206.1 528 224 510.1 224 488zM456 528C478.1 528 496 510.1 496 488C496 465.9 478.1 448 456 448C433.9 448 416 465.9 416 488C416 510.1 433.9 528 456 528z"/></symbol>
+      <symbol id="tb-i-clock" viewBox="0 0 640 640"><path d="M320 64C461.4 64 576 178.6 576 320C576 461.4 461.4 576 320 576C178.6 576 64 461.4 64 320C64 178.6 178.6 64 320 64zM296 184L296 320C296 328 300 335.5 306.7 340L402.7 404C413.7 411.4 428.6 408.4 436 397.3C443.4 386.2 440.4 371.4 429.3 364L344 307.2L344 184C344 170.7 333.3 160 320 160C306.7 160 296 170.7 296 184z"/></symbol>
+      <symbol id="tb-i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+      <symbol id="tb-i-share" viewBox="0 0 24 24"><path d="M12 3v13M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    </svg>
+    <script src="scripts/boot-flash.js"></script>
+    <header id="site-header">
+      <div class="header-inner">
+        <a class="brand brand-home" href="index.html" aria-label="Toke Bakes shop home">
+          <!-- Fixed brand art (not swapped per seasonal theme). Replace the
+               files in images/brand/ to update it; see REFACTOR_PLAN "Brand assets". -->
+          <div class="brand-lockup" data-fixed-logo>
+            <!-- Visual A: the white lockup only (one-line white lockup on phones). It
+                 only ever sits on deep green or a photo, never on cream. -->
+            <picture class="brand-art">
+              <source media="(max-width: 768px)" srcset="images/brand/header-lockup-white-360.webp 360w, images/brand/header-lockup-white.webp 560w" sizes="(max-width: 389px) 140px, (max-width: 419px) 160px, 176px" width="560" height="140" />
+              <img
+                src="images/brand/header-banner-white.webp"
+                srcset="images/brand/header-banner-white-280.webp 280w, images/brand/header-banner-white.webp 480w"
+                sizes="135px"
+                alt="Toke Bakes"
+                width="480"
+                height="256"
+                decoding="async"
+              />
+            </picture>
+          </div>
+        </a>
+        <!-- Header categories (home layout round): Deals, then the shop's
+             categories, built by script.js (TBHeaderNav) from the menu data.
+             Inline between the logo and the search on PC, or a second row
+             when they don't fit; phones use the menu panel below. -->
+        <nav class="header-cats" aria-label="Shop categories" data-header-cats hidden>
+          <ul class="header-cats-list" data-header-cats-list></ul>
+        </nav>
+        <form
+          class="header-search"
+          role="search"
+          action="index.html"
+          method="get"
+          data-header-search
+        >
+          <!-- Search (search redesign): the bar, then the suggestions panel
+               (script.js, HEADER SEARCH SUGGESTIONS). PC: the panel drops
+               under the field. Phones: the form opens as a full-screen view. -->
+          <div class="header-search-bar">
+            <label class="storefront-sr-only" for="site-search">Search products</label>
+            <svg class="tb-icon header-search-icon" aria-hidden="true"><use href="#tb-i-search"></use></svg>
+            <input
+              id="site-search"
+              class="header-search-input"
+              type="search"
+              name="q"
+              placeholder="Search cakes, brownies..."
+              autocomplete="off"
+              enterkeyhint="search"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              aria-controls="site-search-listbox"
+              data-header-search-input
+            />
+            <button
+              type="button"
+              class="header-search-clear"
+              aria-label="Clear search"
+              data-header-search-clear
+              hidden
+            >
+              <svg class="tb-icon tb-icon--w75" aria-hidden="true"><use href="#tb-i-xmark"></use></svg>
+            </button>
+            <button
+              type="button"
+              class="header-search-close"
+              aria-label="Close search"
+              data-header-search-close
+            >
+              <svg class="tb-icon tb-icon--w75" aria-hidden="true"><use href="#tb-i-xmark"></use></svg>
+            </button>
+          </div>
+          <div class="header-search-panel" data-header-search-panel hidden>
+            <p class="header-search-empty" data-header-search-empty hidden></p>
+            <ul
+              class="header-search-list"
+              id="site-search-listbox"
+              role="listbox"
+              aria-label="Search suggestions"
+              data-header-search-list
+            ></ul>
+          </div>
+          <p class="storefront-sr-only" role="status" aria-live="polite" data-header-search-status></p>
+        </form>
+        <nav class="navbar" aria-label="Cart and display">
+          <button
+            type="button"
+            class="header-search-toggle"
+            aria-label="Search"
+            aria-expanded="false"
+            aria-controls="site-search"
+            data-header-search-toggle
+          >
+            <svg class="tb-icon" aria-hidden="true"><use href="#tb-i-search"></use></svg>
+          </button>
+          <a href="my-orders.html" class="myorders-link" aria-label="My orders" data-my-orders-link hidden>
+            <svg class="tb-icon myorders-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h3"/></svg>
+            <span class="myorders-dot" aria-hidden="true"></span>
+          </a>
+          <a href="order.html" class="cart-link" aria-label="Cart">
+            <svg class="tb-icon tb-icon--w1125" aria-hidden="true"><use href="#tb-i-cart"></use></svg>
+            <span id="cart-count"></span>
+          </a>
+          <button
+            type="button"
+            class="header-menu-toggle"
+            aria-label="Menu"
+            aria-expanded="false"
+            aria-controls="header-menu-panel"
+            data-header-menu-toggle
+            hidden
+          >
+            <svg class="tb-icon" aria-hidden="true"><use href="#tb-i-bars"></use></svg>
+          </button>
+        </nav>
+      </div>
+      <!-- Phone menu panel (TBHeaderNav). Outside .header-inner, whose
+           slim-bar animation would trap a fixed child. -->
+      <div class="header-menu" id="header-menu-panel" data-header-menu hidden>
+        <div class="header-menu-backdrop" data-header-menu-close></div>
+        <div
+          class="header-menu-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="header-menu-title"
+        >
+          <div class="header-menu-head">
+            <h2 id="header-menu-title" class="header-menu-title">Shop</h2>
+            <button
+              type="button"
+              class="header-menu-close"
+              aria-label="Close menu"
+              data-header-menu-close
+            >
+              <svg class="tb-icon tb-icon--w75" aria-hidden="true"><use href="#tb-i-xmark"></use></svg>
+            </button>
+          </div>
+          <nav aria-label="Shop categories">
+            <ul class="header-menu-list" data-header-menu-list></ul>
+          </nav>
+        </div>
+      </div>
+    </header>
+    <script src="scripts/boot-header.js"></script>
+
+    <main id="main-content">
+      <!-- The list is filled by scripts/my-orders.js (createElement only). -->
+      <section class="myo-page" id="my-orders-root" aria-busy="true">
+        <h1 class="myo-title">My orders</h1>
+        <p class="myo-intro">Your orders are saved on this phone. Lost one? Use the tracking link we sent on WhatsApp.</p>
+        <div class="myo-list-wrap" data-myo-list>
+          <p class="myo-loading">Getting your orders…</p>
+          <noscript><p class="myo-loading">Please turn on JavaScript to see your orders, or use the tracking link we sent you on WhatsApp.</p></noscript>
+        </div>
+      </section>
+    </main>
+
+    <footer id="site-footer" class="bakes-footer">
+      <div class="footer-content">
+        <div class="footer-brand">
+          <h3>Toke Bakes</h3>
+          <p class="tagline">Bite happiness</p>
+        </div>
+        <div class="footer-info">
+          <a href="tel:07063466822" class="phone-link">
+            <svg class="tb-icon" aria-hidden="true"><use href="#tb-i-phone"></use></svg>
+            <span>07063466822</span>
+          </a>
+          <div class="social-links" data-social-links hidden>
+            <span class="follow-text">Follow Us</span>
+            <!-- Icons are added by script.js renderFooterSocials, only with a URL. -->
+            <div class="social-icons"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <div class="legal-links">
+          <a href="privacy.html" class="legal-link">Privacy Policy</a>
+          <a href="terms-of-use.html" class="legal-link">Terms of Use</a>
+        </div>
+        <p class="copyright">
+          &copy; <span id="current-year" data-auto-year>2026</span> Toke Bakes. All rights
+          reserved.
+        </p>
+      </div>
+    </footer>
+
+    <script src="scripts/spa-manager.js" defer></script>
+    <script src="scripts/script.js" defer></script>
+    <script src="scripts/mascot.js" defer></script>
+    <script src="scripts/my-orders.js" defer></script>
+  </body>
+</html>
+

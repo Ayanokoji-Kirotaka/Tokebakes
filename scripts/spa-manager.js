@@ -240,7 +240,10 @@ class SPAManager {
       href.startsWith("mailto:") ||
       href.startsWith("tel:") ||
       link.target === "_blank" ||
-      link.hasAttribute("download")
+      link.hasAttribute("download") ||
+      // A page whose own scripts must run (track.html from My orders):
+      // load it for real.
+      link.dataset.spa === "off"
     ) {
       return false;
     }

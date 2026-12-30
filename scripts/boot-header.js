@@ -84,3 +84,28 @@
     }
   } catch (e) {}
 })();
+
+// My orders button at first paint (scripts/my-orders.js keeps the list in
+// toke_bakes_my_orders_v1): shown once this device has a request or an
+// order; the dot when one of them says something the customer hasn't
+// seen yet (entry.sig !== entry.seen). Storage blocked: stays hidden.
+(function drawMyOrdersButton() {
+  try {
+    var data = JSON.parse(localStorage.getItem("toke_bakes_my_orders_v1") || "null");
+    var entries = data && Object.prototype.toString.call(data.entries) === "[object Array]" ? data.entries : [];
+    if (!entries.length) return;
+    var unseen = false;
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      if (e && typeof e.sig === "string" && e.seen !== e.sig) unseen = true;
+    }
+    var links = document.querySelectorAll("[data-my-orders-link]");
+    for (var j = 0; j < links.length; j++) {
+      links[j].hidden = false;
+      if (unseen) {
+        links[j].setAttribute("data-unseen", "");
+        links[j].setAttribute("aria-label", "My orders, new update");
+      }
+    }
+  } catch (e) {}
+})();
