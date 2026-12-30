@@ -10159,6 +10159,22 @@ function setupEventListeners() {
     tab.addEventListener("click", async function () {
       const tabId = this.dataset.tab;
 
+      // A tab click closes the open product / slide form: ask first when
+      // it has changes. Lessons switch tabs themselves (practice data).
+      const leaving = document.querySelector(".admin-tab.active")?.dataset?.tab;
+      if (leaving && !window.TBAdminTour?.isActive?.()) {
+        let unsavedTab = null;
+        try {
+          unsavedTab = window.TBAdminTour?.unsavedTab?.() || null;
+        } catch {}
+        if (
+          unsavedTab === leaving &&
+          !window.confirm("You have changes that aren't saved yet. Leave and lose them?")
+        ) {
+          return;
+        }
+      }
+
       // Update active tab
       document
         .querySelectorAll(".admin-tab")
@@ -10752,6 +10768,15 @@ function adminHasUnsavedWork() {
     return false;
   }
 }
+
+// Closing or reloading the tab with an open form that has changes: the
+// browser asks first. Not during a lesson (practice data is thrown away).
+window.addEventListener("beforeunload", (event) => {
+  if (window.TBAdminTour?.isActive?.()) return;
+  if (!adminHasUnsavedWork()) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
 
 function showDeployReloadBar() {
   if (document.getElementById("admin-deploy-bar")) return;

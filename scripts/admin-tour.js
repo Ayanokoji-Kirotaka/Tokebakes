@@ -1774,6 +1774,9 @@
     isActive: () => Boolean(S.session),
     // Open form with changes, or a save in progress (used before a reload).
     hasUnsavedWork: () => Boolean(findUnsavedWork()) || isBusy(),
+    // The tab that holds an open form with changes, or null (admin.js asks
+    // before a tab switch closes that form).
+    unsavedTab: () => findUnsavedWork()?.tab || null,
     chapters: () => CHAPTER_ORDER.map((key) => ({ key, steps: CHAPTERS[key]().length, minutes: chapterMinutes(key) })),
   };
 
