@@ -6236,6 +6236,8 @@ body.tb-search-open #tb-chat-widget-root {
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 35%, transparent);
   margin-left: 0;
+  /* 44px tall to tap (the text keeps its size). */
+  min-height: 44px;
 }
 
 .cart-page .remove-item:hover {
@@ -6259,8 +6261,8 @@ body.tb-search-open #tb-chat-widget-root {
 }
 
 .cart-page .qty-controls button {
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
 }
 
 /* Cart line on narrow phones (320-400px): nothing may push past the card.

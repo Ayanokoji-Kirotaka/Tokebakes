@@ -306,7 +306,7 @@
 
     const saved = el("p", "of-saved");
     saved.hidden = true;
-    saved.append(el("span", null, "Saved on this phone. Not you? "));
+    saved.append(el("span", null, "Saved on this device. Not you? "));
     const clearBtn = el("button", "of-link-btn", "Clear");
     clearBtn.type = "button";
     saved.appendChild(clearBtn);
@@ -416,7 +416,7 @@
     rememberBox.id = "of-remember";
     remember.append(
       rememberBox,
-      el("span", null, "Remember my details on this phone"),
+      el("span", null, "Remember my details on this device"),
     );
     state.els.remember = rememberBox;
     const rememberHint = el("small", "of-hint of-remember-hint", "Only your name, phone and address, kept on this device.");
@@ -647,7 +647,7 @@
       });
       e.remember.checked = false;
       e.saved.hidden = true;
-      e.status.textContent = "Cleared. Nothing is saved on this phone now.";
+      e.status.textContent = "Cleared. Nothing is saved on this device now.";
       refreshMascot();
       e.name.input.focus();
     });

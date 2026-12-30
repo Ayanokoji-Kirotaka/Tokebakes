@@ -285,7 +285,8 @@
   cursor: default;
 }
 
-.product-card-add:disabled {
+.product-card-add:disabled,
+.product-card-add[aria-disabled="true"] {
   cursor: default;
 }
 

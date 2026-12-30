@@ -9100,6 +9100,7 @@ const cartCardState = {
   hovered: false,
   pressed: false,
   imageToken: 0,
+  opener: null, // what had focus when the card appeared (focus goes back)
 };
 
 function cartCardReducedMotion() {
@@ -9330,12 +9331,19 @@ function hideCartCard(options = null) {
   const root = cartCardState.root;
   clearTimeout(cartCardState.timer);
   if (!root || root.hidden) return;
-  // Focus inside a card that is going away would be lost: hand it back.
+  // Focus inside a card that is going away would be lost: hand it back to
+  // what had it before the card (the add button), else just let it go.
   if (root.contains(document.activeElement)) {
+    const opener = cartCardState.opener;
     try {
-      document.activeElement.blur();
+      if (opener && opener.isConnected && !opener.disabled) {
+        opener.focus({ preventScroll: true });
+      } else {
+        document.activeElement.blur();
+      }
     } catch {}
   }
+  cartCardState.opener = null;
   cartCardState.hovered = false;
   cartCardState.pressed = false;
   root.classList.remove("is-visible");
@@ -9378,6 +9386,12 @@ function cartLineQuantity(entry) {
 function showCartAddedCard(entry, trigger = null) {
   if (!entry) return;
   const root = ensureCartCard();
+  const focused = document.activeElement;
+  if (focused && focused !== document.body && !root.contains(focused)) {
+    cartCardState.opener = focused;
+  } else if (trigger && trigger.focus && !root.contains(trigger)) {
+    cartCardState.opener = trigger;
+  }
   const name = toSafeString(entry.name, "Your treat");
   const added = Math.max(1, Math.trunc(parseNumber(entry.quantity, 1)));
   const inCart = cartLineQuantity(entry);
@@ -10855,11 +10869,22 @@ function initProductCardQuickAdd() {
     if (!card) return;
     event.preventDefault();
     event.stopPropagation();
-    if (button.disabled) return;
-    button.disabled = true;
+    // Busy flag, not disabled: disabling the focused button threw a
+    // keyboard user's focus away on every add.
+    if (button.disabled || button.dataset.busy === "true") return;
+    const setBusy = (busy) => {
+      if (busy) {
+        button.dataset.busy = "true";
+        button.setAttribute("aria-disabled", "true");
+      } else {
+        delete button.dataset.busy;
+        button.removeAttribute("aria-disabled");
+      }
+    };
+    setBusy(true);
 
     const openProductPage = () => {
-      button.disabled = false;
+      setBusy(false);
       const link = card.querySelector(".product-card-link");
       if (link) link.click();
     };
@@ -10905,11 +10930,11 @@ function initProductCardQuickAdd() {
       button.dataset.added = "true";
       setTimeout(() => {
         delete button.dataset.added;
-        button.disabled = false;
+        setBusy(false);
       }, 1500);
     } catch (error) {
       console.error("Quick add failed:", error);
-      button.disabled = false;
+      setBusy(false);
       showNotification("Hmm, that didn't go in. Please try again.", "error");
     }
   };
@@ -11912,9 +11937,22 @@ async function renderCartOnOrderPage(shouldValidate = true) {
       const freshClearCartBtn = document.getElementById("clear-cart");
       freshClearCartBtn.addEventListener("click", (e) => {
         e.preventDefault();
+        // One tap empties it, so the toast offers Undo (the same entries
+        // go back exactly as they were).
+        const previous = readCart();
         saveCart([]);
         renderCartOnOrderPage(false);
-        showNotification("All clear. Your cart is empty.", "success", { icon: "trash" });
+        showNotification("All clear. Your cart is empty.", "success", {
+          icon: "trash",
+          actionLabel: "Undo",
+          onAction: () => {
+            if (readCart().length === 0 && previous.length) {
+              saveCart(previous);
+              renderCartOnOrderPage(false);
+              showNotification("Your cart is back.", "success");
+            }
+          },
+        });
       });
     }
 
