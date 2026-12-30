@@ -64,9 +64,20 @@
     }
   }
 
+  // The home section is mounted again on every tb:home-layout event (3x on
+  // one load): the same request within a few seconds reuses the answer.
+  // A content sync (refresh) clears this first, so it always asks again.
+  const REVIEWS_REUSE_MS = 5000;
+  const reviewsCache = new Map(); // url -> { at, promise }
   function fetchReviews({ menuItemId = "", limit = HOME_LIMIT } = {}) {
     const filter = menuItemId ? `&menu_item_id=eq.${encodeURIComponent(menuItemId)}` : "";
-    return fetchJson(`/rest/v1/reviews?select=${REVIEW_PUBLIC_COLUMNS}${filter}&order=${ORDER_BY}&limit=${limit}`);
+    const url = `/rest/v1/reviews?select=${REVIEW_PUBLIC_COLUMNS}${filter}&order=${ORDER_BY}&limit=${limit}`;
+    const hit = reviewsCache.get(url);
+    if (hit && Date.now() - hit.at < REVIEWS_REUSE_MS) return hit.promise;
+    const promise = fetchJson(url);
+    reviewsCache.set(url, { at: Date.now(), promise });
+    promise.catch(() => reviewsCache.delete(url));
+    return promise;
   }
 
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -346,6 +357,7 @@
 
   // Content sync (a review approved / hidden) and home layout changes.
   function refresh() {
+    reviewsCache.clear();
     const jobs = [];
     doc.querySelectorAll("[data-reviews-home][data-reviews-mounted], [data-reviews-product][data-reviews-mounted]").forEach((target) => {
       jobs.push(mount(target));

@@ -5340,8 +5340,13 @@ window.TBStorefront = (function createStorefront() {
     const firstNew = container.children[start] || null;
     updateFooter(filtered.length);
     // Keep keyboard users in place: the button may have just been hidden.
-    if (firstNew && typeof firstNew.focus === "function") {
-      firstNew.focus({ preventScroll: true });
+    // The card itself can't take focus; its product link can.
+    const target =
+      firstNew?.querySelector?.(".product-card-link") ||
+      firstNew?.querySelector?.("a[href], button") ||
+      null;
+    if (target && typeof target.focus === "function") {
+      target.focus({ preventScroll: true });
     }
   }
 
