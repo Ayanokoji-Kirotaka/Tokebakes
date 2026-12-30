@@ -5283,12 +5283,23 @@ function buildMenuAdminCardElement(item = {}) {
   const img = document.createElement("img");
   img.className = "item-card-img";
   img.src = imgSrc;
+  // The 480px copy when there is one (cards are about 360px wide); sharp
+  // screens can still take the full photo.
+  const thumbSrc = toSafeString(item.image_thumb).trim()
+    ? resolveImageForDisplay(item.image_thumb, "")
+    : "";
+  if (thumbSrc && imgSrc !== ADMIN_IMAGE_PLACEHOLDERS.menu) {
+    img.src = thumbSrc;
+    img.srcset = `${thumbSrc} 480w, ${imgSrc} 1000w`;
+    img.sizes = "(max-width: 768px) 92vw, 360px";
+  }
   img.alt = title;
   img.loading = "lazy";
   img.decoding = "async";
   img.addEventListener(
     "error",
     () => {
+      img.removeAttribute("srcset");
       img.src = ADMIN_IMAGE_PLACEHOLDERS.menu;
     },
     { once: true },

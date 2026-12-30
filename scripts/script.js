@@ -6526,7 +6526,9 @@ window.TBSearchSuggest = (function createSearchSuggest() {
     const placeholder = PUBLIC_IMAGE_PLACEHOLDERS.menu;
     const thumb = document.createElement("img");
     thumb.className = "header-search-thumb";
-    thumb.src = item?.image || placeholder;
+    // The 480px copy (the cards use it too, so it is often cached already),
+    // not the full photo, for a 48px square.
+    thumb.src = toSafeString(item?.image_thumb).trim() || item?.image || placeholder;
     thumb.alt = "";
     thumb.width = 48;
     thumb.height = 48;
