@@ -28,8 +28,9 @@
 --     pickup/delivery + AREA, totals, balance, stage + times. Never the
 --     phone, full address or notes.
 --  5. purge_old_orders(): PRIVACY. 90 days after an order is delivered or
---     cancelled it erases the name, phone, address, cake message and notes
---     and kills the tracking link. The anonymous row stays for the stats.
+--     cancelled it erases the name, phone, address, cake message, notes,
+--     the messages and options inside the items and any area that is not
+--     a general area, and kills the tracking link. The anonymous row stays for the stats.
 --     The admin panel runs it on load; supabase-orders-cron.sql daily.
 --
 -- Run it in the Supabase SQL editor (the whole file at once), then the
@@ -570,9 +571,24 @@ BEGIN
   IF NOT coalesce(public.is_admin(), false) THEN
     RAISE EXCEPTION 'forbidden' USING ERRCODE = '42501';
   END IF;
+  -- Kept for the stats: items as {name, qty, price}, totals, payments,
+  -- dates, stage, method and a general area. Everything typed is removed.
   UPDATE public.orders
      SET customer_name = NULL, phone = NULL, address = NULL,
          cake_message = NULL, notes = NULL, owner_notes = NULL,
+         area = public.tb_general_area(area),
+         items = coalesce((
+           SELECT jsonb_agg(
+                    CASE WHEN jsonb_typeof(e.item) = 'object'
+                         THEN jsonb_strip_nulls(jsonb_build_object(
+                                'name', e.item->'name',
+                                'qty', e.item->'qty',
+                                'price', e.item->'price'))
+                         ELSE NULL END
+                    ORDER BY e.n)
+           FROM jsonb_array_elements(CASE WHEN jsonb_typeof(items) = 'array' THEN items ELSE '[]'::jsonb END)
+                WITH ORDINALITY e(item, n)
+         ), '[]'::jsonb),
          tracking_token = NULL, personal_cleared_at = now()
    WHERE personal_cleared_at IS NULL
      AND stage IN ('delivered', 'cancelled')
@@ -581,6 +597,7 @@ BEGIN
   RETURN jsonb_build_object('cleared', v_cleared);
 END;
 $fn$;
+
 
 -- 6. get_order_stats (admin Stats tab) --------------------------------------
 CREATE OR REPLACE FUNCTION public.get_order_stats(p_days integer DEFAULT 30)

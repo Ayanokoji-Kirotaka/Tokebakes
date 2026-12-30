@@ -23,8 +23,9 @@
 --  3. public.submit_order_request(...): the ONLY way a visitor can add a
 --     request. SECURITY DEFINER, same safe pattern as log_site_event:
 --     validated + trimmed fields with length caps, links stripped from
---     free text, a honeypot, at most 5 requests per device and 60 in
---     total per 10 minutes, fixed search_path, EXECUTE for anon only.
+--     free text, a honeypot, at most 5 requests per device, 15 per
+--     connection (hashed IP, tb_request_hits) and 400 in total per
+--     10 minutes, fixed search_path, EXECUTE for anon only.
 --     A code collision is stored as R-4K7P-2, -3 ...; the same request
 --     sent twice (a retry) is stored once.
 --  4. public.purge_old_requests(): PRIVACY. Deletes requests that did
@@ -171,6 +172,68 @@ $fn$;
 
 REVOKE ALL ON FUNCTION public.tb_clean_text(text, integer, boolean) FROM PUBLIC, anon, authenticated;
 
+-- 3b. Hits per connection (hashed IP), kept one hour ---------------------
+CREATE TABLE IF NOT EXISTS public.tb_request_hits (
+  ip_hash  text        NOT NULL,
+  at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tb_request_hits_idx ON public.tb_request_hits (ip_hash, at);
+CREATE INDEX IF NOT EXISTS tb_request_hits_at_idx ON public.tb_request_hits (at);
+COMMENT ON TABLE public.tb_request_hits IS
+  'Order-request rate limit per connection: md5 of the IP + time. Rows older than 1 hour are deleted. Nobody can read it through the API.';
+ALTER TABLE public.tb_request_hits ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.tb_request_hits FROM PUBLIC, anon, authenticated;
+
+-- The caller's IP from the API gateway's headers, NULL outside a request.
+-- cf-connecting-ip is set by Cloudflare (can't be faked by the browser);
+-- then x-real-ip; then the first x-forwarded-for entry.
+CREATE OR REPLACE FUNCTION public.tb_request_ip()
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  v_headers json;
+  v_ip text;
+BEGIN
+  BEGIN
+    v_headers := nullif(current_setting('request.headers', true), '')::json;
+  EXCEPTION WHEN others THEN
+    RETURN NULL;
+  END;
+  IF v_headers IS NULL THEN
+    RETURN NULL;
+  END IF;
+  v_ip := coalesce(
+    nullif(btrim(v_headers->>'cf-connecting-ip'), ''),
+    nullif(btrim(v_headers->>'x-real-ip'), ''),
+    nullif(btrim(split_part(coalesce(v_headers->>'x-forwarded-for', ''), ',', 1)), '')
+  );
+  RETURN left(v_ip, 64);
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.tb_request_ip() FROM PUBLIC, anon, authenticated;
+
+-- A general area ("Yaba", "Lekki Phase", "Victoria Island") or NULL.
+CREATE OR REPLACE FUNCTION public.tb_general_area(p_area text)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT CASE
+    WHEN v IS NULL THEN NULL
+    WHEN char_length(v) > 30 THEN NULL
+    WHEN v ~ '[0-9,/#;:()@]' THEN NULL
+    WHEN array_length(regexp_split_to_array(v, '\s+'), 1) > 3 THEN NULL
+    WHEN lower(v) ~ '(^|\s)(behind|opposite|opp|near|beside|close|after|before|by|off|along|inside|next|junction|jct|street|st|road|rd|avenue|ave|crescent|cres|lane|ln|way|drive|dr|estate|house|flat|block|gate|plaza|mall|church|mosque|school|bus|stop|filling|station|hotel|bank|market|apartment|apt|suite|floor)(\.|\s|$)' THEN NULL
+    ELSE v
+  END
+  FROM (SELECT nullif(btrim(regexp_replace(coalesce(p_area, ''), '\s+', ' ', 'g')), '') AS v) s;
+$fn$;
+REVOKE ALL ON FUNCTION public.tb_general_area(text) FROM PUBLIC, anon, authenticated;
+
 -- 4. submit_order_request ------------------------------------------------
 CREATE OR REPLACE FUNCTION public.submit_order_request(
   p_code       text,
@@ -198,6 +261,9 @@ SET search_path = public, pg_temp
 AS $fn$
 DECLARE
   c_tz CONSTANT text := 'Africa/Lagos';
+  c_per_device CONSTANT integer := 5;
+  c_per_ip     CONSTANT integer := 15;
+  c_global     CONSTANT integer := 400;
   v_code    text := upper(btrim(coalesce(p_code, '')));
   v_session text := btrim(coalesce(p_session_id, ''));
   v_client  uuid;
@@ -210,6 +276,8 @@ DECLARE
   v_time    text := btrim(coalesce(p_time, ''));
   v_cake    text := public.tb_clean_text(p_cake, 80);
   v_notes   text := public.tb_clean_text(p_notes, 300, false);
+  v_ip      text := public.tb_request_ip();
+  v_ip_hash text;
   v_date    date;
   v_total   numeric(12,2);
   v_items   jsonb;
@@ -247,15 +315,26 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'code', v_existing);
   END IF;
 
-  -- Rate limits: 5 per device and 60 in total per 10 minutes.
+  -- Rate limits per 10 minutes: 5 per device id, 15 per connection (IP),
+  -- 400 for the whole shop. A device id is free to invent, an IP is not,
+  -- so one person can't reach the shop-wide cap from one connection.
   SELECT count(*) INTO v_recent FROM public.order_requests
   WHERE session_id = v_session AND created_at > now() - interval '10 minutes';
-  IF v_recent >= 5 THEN
+  IF v_recent >= c_per_device THEN
     RETURN jsonb_build_object('ok', false, 'error', 'rate');
+  END IF;
+  IF v_ip IS NOT NULL THEN
+    v_ip_hash := md5('tb-request-ip:' || v_ip);
+    DELETE FROM public.tb_request_hits WHERE at < now() - interval '1 hour';
+    SELECT count(*) INTO v_recent FROM public.tb_request_hits
+    WHERE ip_hash = v_ip_hash AND at > now() - interval '10 minutes';
+    IF v_recent >= c_per_ip THEN
+      RETURN jsonb_build_object('ok', false, 'error', 'rate');
+    END IF;
   END IF;
   SELECT count(*) INTO v_recent FROM public.order_requests
   WHERE created_at > now() - interval '10 minutes';
-  IF v_recent >= 60 THEN
+  IF v_recent >= c_global THEN
     RETURN jsonb_build_object('ok', false, 'error', 'busy');
   END IF;
 
@@ -359,6 +438,10 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'code_taken');
   END IF;
 
+  IF v_ip_hash IS NOT NULL THEN
+    INSERT INTO public.tb_request_hits (ip_hash) VALUES (v_ip_hash);
+  END IF;
+
   IF v_counted THEN
     INSERT INTO public.request_daily_counts AS c (day, requests)
     VALUES (v_today, 1)
@@ -370,7 +453,7 @@ END;
 $fn$;
 
 COMMENT ON FUNCTION public.submit_order_request(text, text, text, jsonb, numeric, text, text, text, text, text, text, text, text, text, boolean, text) IS
-  'Order form request (anon). Validated, capped, links stripped, honeypot, 5/device and 60/total per 10 min. Returns {ok, code}.';
+  'Order form request (anon). Validated, capped, links stripped, honeypot; per 10 min: 5/device, 15/connection (hashed IP), 400 total. Returns {ok, code}.';
 
 REVOKE ALL ON FUNCTION public.submit_order_request(text, text, text, jsonb, numeric, text, text, text, text, text, text, text, text, text, boolean, text)
   FROM PUBLIC, anon, authenticated;
@@ -399,21 +482,30 @@ BEGIN
     AND created_at < now() - interval '7 days';
   GET DIAGNOSTICS v_deleted = ROW_COUNT;
 
-  -- Safety net: a converted request never keeps personal details.
+  -- Safety net: a converted request never keeps personal details or the
+  -- cake messages typed into its items (the order holds them).
   UPDATE public.order_requests
      SET customer_name = NULL, phone = NULL, address = NULL, area = NULL,
-         cake_message = NULL, notes = NULL
+         cake_message = NULL, notes = NULL,
+         items = coalesce((
+           SELECT jsonb_agg(CASE WHEN jsonb_typeof(e.item) = 'object' THEN e.item - 'message' ELSE e.item END ORDER BY e.n)
+           FROM jsonb_array_elements(CASE WHEN jsonb_typeof(items) = 'array' THEN items ELSE '[]'::jsonb END)
+                WITH ORDINALITY e(item, n)
+         ), '[]'::jsonb)
    WHERE status = 'converted'
      AND (customer_name IS NOT NULL OR phone IS NOT NULL OR address IS NOT NULL
-          OR area IS NOT NULL OR cake_message IS NOT NULL OR notes IS NOT NULL);
+          OR area IS NOT NULL OR cake_message IS NOT NULL OR notes IS NOT NULL
+          OR jsonb_path_exists(items, '$[*].message'));
   GET DIAGNOSTICS v_cleared = ROW_COUNT;
+
+  DELETE FROM public.tb_request_hits WHERE at < now() - interval '1 hour';
 
   RETURN jsonb_build_object('deleted', v_deleted, 'cleared', v_cleared);
 END;
 $fn$;
 
 COMMENT ON FUNCTION public.purge_old_requests() IS
-  'Privacy: deletes requests not converted 7 days after creation. Admin, service_role and cron only.';
+  'Privacy: deletes requests not converted 7 days after creation; converted requests keep no personal details or item messages. Admin, service_role and cron only.';
 
 REVOKE ALL ON FUNCTION public.purge_old_requests() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.purge_old_requests() TO authenticated, service_role;
@@ -444,7 +536,7 @@ SELECT 'function', p.proname || '(' || pg_get_function_identity_arguments(p.oid)
                           'anon_execute', has_function_privilege('anon', p.oid, 'EXECUTE'),
                           'authenticated_execute', has_function_privilege('authenticated', p.oid, 'EXECUTE'))
 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'public' AND p.proname IN ('submit_order_request', 'purge_old_requests', 'tb_clean_text')
+WHERE n.nspname = 'public' AND p.proname IN ('submit_order_request', 'purge_old_requests', 'tb_clean_text', 'tb_request_ip', 'tb_general_area')
 UNION ALL
 SELECT 'policy', tablename || '.' || policyname, jsonb_build_object('roles', roles, 'cmd', cmd, 'using', qual)
 FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('order_requests', 'request_daily_counts');
