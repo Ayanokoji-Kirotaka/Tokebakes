@@ -600,6 +600,8 @@ $fn$;
 
 
 -- 6. get_order_stats (admin Stats tab) --------------------------------------
+-- A cancelled order is not a conversion (supabase-my-orders.sql holds the
+-- same version).
 CREATE OR REPLACE FUNCTION public.get_order_stats(p_days integer DEFAULT 30)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -614,6 +616,7 @@ DECLARE
   v_from timestamptz;
   v_requests integer;
   v_converted integer;
+  v_cancelled integer;
   v_out jsonb;
 BEGIN
   /* tb-admin-guard */
@@ -629,6 +632,17 @@ BEGIN
   SELECT coalesce(sum(requests), 0), coalesce(sum(converted), 0)
     INTO v_requests, v_converted
     FROM public.request_daily_counts WHERE day >= v_first;
+
+  -- Counted requests from this period whose order was then cancelled:
+  -- they were added to "converted" when the order was made; take them out
+  -- (an undone cancel is no longer 'cancelled', so it counts again).
+  SELECT count(*) INTO v_cancelled
+    FROM public.orders o
+    JOIN public.order_requests r ON r.order_id = o.id
+   WHERE o.stage = 'cancelled'
+     AND r.counted
+     AND (r.created_at AT TIME ZONE c_tz)::date >= v_first;
+  v_converted := greatest(v_converted - v_cancelled, 0);
 
   SELECT jsonb_build_object(
     'days', v_days,
