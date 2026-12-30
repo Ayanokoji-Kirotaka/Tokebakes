@@ -558,6 +558,11 @@
     state.signature = signature;
     const kept = new Map();
     root.querySelectorAll("[data-track-keep]").forEach((node) => kept.set(node.dataset.trackKeep, node));
+    // Moving a kept section blurs it: note the focus (and caret) now,
+    // before the sections move, and give them back after.
+    const active = doc.activeElement;
+    const keepFocus = active && active !== doc.body && root.contains(active) && active.closest("[data-track-keep]") ? active : null;
+    const caret = keepFocus && typeof keepFocus.selectionStart === "number" ? [keepFocus.selectionStart, keepFocus.selectionEnd] : null;
     const main = el("div", "track-main");
     if (!data) {
       main.appendChild(renderNotFound());
@@ -579,10 +584,6 @@
         }
       });
     }
-    // Moving a kept section blurs it: give the focus (and caret) back.
-    const active = doc.activeElement;
-    const keepFocus = active && active !== doc.body && root.contains(active) && active.closest("[data-track-keep]") ? active : null;
-    const caret = keepFocus && typeof keepFocus.selectionStart === "number" ? [keepFocus.selectionStart, keepFocus.selectionEnd] : null;
     root.replaceChildren(main);
     if (keepFocus && keepFocus.isConnected) {
       try {
