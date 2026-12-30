@@ -40,6 +40,27 @@ html[data-shop-view="list"] .reviews-home {
     scroll-snap-align: start;
     scroll-snap-stop: always;
   }
+
+  /* The phone slider's ← → sit over the middle of a row, which on a
+     full-width note card is the review text. Put them side by side under
+     the card instead (room made below the track). */
+  .reviews-row .row-slider.has-overflow .reviews-track {
+    padding-bottom: calc(2.25rem + 44px);
+  }
+
+  .reviews-row .row-slider.has-overflow .row-slider-btn {
+    top: auto;
+    bottom: 0.75rem;
+    transform: none;
+  }
+
+  .reviews-row .row-slider-btn--prev {
+    left: calc(50% - 52px);
+  }
+
+  .reviews-row .row-slider-btn--next {
+    right: calc(50% - 52px);
+  }
 }
 
 /* ---------- the card ---------- */
