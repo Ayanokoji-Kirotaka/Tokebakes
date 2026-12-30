@@ -619,6 +619,11 @@ class SPAManager {
     navLinks.forEach((link) => {
       const href = link.getAttribute("href");
       if (!href) return;
+      // Header category / Deals links are marked by TBHeaderNav.
+      if (link.hasAttribute("data-nav-key")) {
+        link.classList.remove("active");
+        return;
+      }
 
       const linkPage = href.split("/").pop() || "index";
 

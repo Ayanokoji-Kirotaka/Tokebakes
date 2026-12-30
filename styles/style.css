@@ -582,9 +582,9 @@ header {
 
 .carousel-dots {
   position: absolute;
-  /* R-1: each dot is a 24px tap target (Lighthouse target-size) drawn as
-     the same 10px dot; bottom and spacing keep the dots where they were. */
-  bottom: 21px;
+  /* Each dot is a 44px tap target drawn as the same 10px dot; bottom keeps
+     the dots' centre where it was (33px up). */
+  bottom: 11px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 7;
@@ -618,8 +618,8 @@ header {
 .carousel-dot {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 50%;
   border: none;
@@ -656,8 +656,8 @@ header {
 
 .carousel-nav button {
   pointer-events: auto;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   border: none;
   background: rgba(255, 255, 255, 0.2);
@@ -3094,7 +3094,8 @@ html[data-overlay-ready="0"] #order-bottom-sheet {
   }
 
   .hero .carousel-dots {
-    bottom: 1px;
+    /* Dot centre 13px up, as before (44px targets). */
+    bottom: -9px;
     gap: 0;
   }
 
@@ -4585,6 +4586,10 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 #site-header .brand-home {
   flex: 0 0 auto;
   margin-right: auto;
+  /* At least 44px tall to tap (the lockup is 28-35px). */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: inherit;
   text-decoration: none;
   border-radius: var(--radius-pill);
@@ -4739,8 +4744,8 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   top: 50%;
   transform: translateY(-50%);
   z-index: 1;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;

@@ -6592,6 +6592,15 @@ window.TBSearchSuggest = (function createSearchSuggest() {
     return li;
   }
 
+  function allProductsOption() {
+    const { li, option } = makeOption("index.html?view=all", "header-search-option--all");
+    const label = document.createElement("span");
+    label.className = "header-search-option-name";
+    label.textContent = "See all products";
+    option.appendChild(label);
+    return li;
+  }
+
   function groupLabel(text) {
     const li = document.createElement("li");
     li.setAttribute("role", "presentation");
@@ -6670,6 +6679,8 @@ window.TBSearchSuggest = (function createSearchSuggest() {
           fragment.appendChild(categoryOption(category)),
         );
       }
+      // Always a way on, even with no categories to offer.
+      fragment.appendChild(allProductsOption());
       setStatus(`No products match '${query}'`);
     } else {
       empty.hidden = true;
@@ -9443,6 +9454,13 @@ function showCartAddedCard(entry, trigger = null) {
   navLinks.forEach((link, index) => {
     const href = link.getAttribute("href");
     if (!href) return;
+    // Header category / Deals links: TBHeaderNav marks the current one
+    // (is-active + aria-current). By page alone every index.html?… link
+    // would look current here.
+    if (link.hasAttribute("data-nav-key")) {
+      link.classList.remove("active");
+      return;
+    }
 
     // Parse link page
     let linkPage = href.split("/").pop() || "index";
@@ -9497,6 +9515,16 @@ function refreshCartCount() {
       sum + Math.max(1, Math.floor(parseNumber(item?.quantity, 1))),
     0,
   );
+
+  // The link's aria-label replaces its text for screen readers, so the
+  // count goes in the label too.
+  const cartLabel =
+    totalItems > 0
+      ? `Cart, ${totalItems} ${totalItems === 1 ? "item" : "items"}`
+      : "Cart, empty";
+  document.querySelectorAll("a.cart-link").forEach((link) => {
+    link.setAttribute("aria-label", cartLabel);
+  });
 
   countEls.forEach((el) => {
     el.textContent = totalItems;
