@@ -305,7 +305,10 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'session');
   END IF;
 
-  -- The same request sent again (the site's one retry): stored once.
+  -- The same request sent again (the site's retry, or its resend as the
+  -- page is left while the first send is still on its way): stored once.
+  -- The lock makes two copies arriving together wait for each other.
+  PERFORM pg_advisory_xact_lock(hashtext('tb-request:' || v_client::text));
   SELECT r.code INTO v_existing
   FROM public.order_requests r
   WHERE r.client_id = v_client

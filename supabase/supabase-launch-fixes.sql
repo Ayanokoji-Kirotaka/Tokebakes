@@ -22,6 +22,9 @@
 --         one connection can't reach (it stops at 15).
 --     15 per connection leaves room for many customers behind one mobile
 --     network address. With no IP (the SQL editor) the IP limit is skipped.
+--     Two copies of the same request arriving at once (the site resends
+--     when the page is left before the first send was confirmed) are
+--     stored once.
 --  2. purge_old_orders (A9): 90 days after delivery or cancellation it
 --     now also removes the cake messages and options typed into the items
 --     (each item keeps only name, qty and price) and keeps the area only
@@ -178,7 +181,10 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'error', 'session');
   END IF;
 
-  -- The same request sent again (the site's one retry): stored once.
+  -- The same request sent again (the site's retry, or its resend as the
+  -- page is left while the first send is still on its way): stored once.
+  -- The lock makes two copies arriving together wait for each other.
+  PERFORM pg_advisory_xact_lock(hashtext('tb-request:' || v_client::text));
   SELECT r.code INTO v_existing
   FROM public.order_requests r
   WHERE r.client_id = v_client

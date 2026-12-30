@@ -1156,14 +1156,43 @@ function submitOrderRequestInBackground(request) {
       body,
       keepalive: true,
     });
-  const retry = () =>
-    setTimeout(() => {
+  // One retry. A timer dies when the tab leaves for WhatsApp, so the page
+  // also resends (keepalive survives the navigation) when it is hidden or
+  // left before the first send was answered. The server stores the same
+  // request once, even when two copies arrive together.
+  let settled = false;
+  let resent = false;
+  const stopWatching = () => {
+    window.removeEventListener("pagehide", resendOnLeave);
+    document.removeEventListener("visibilitychange", onHidden);
+  };
+  const resendOnce = () => {
+    if (settled || resent) return;
+    resent = true;
+    stopWatching();
+    try {
       send().catch(() => {});
-    }, ORDER_REQUEST_RETRY_MS);
+    } catch {}
+  };
+  function resendOnLeave() {
+    resendOnce();
+  }
+  function onHidden() {
+    if (document.visibilityState === "hidden") resendOnce();
+  }
+  window.addEventListener("pagehide", resendOnLeave);
+  document.addEventListener("visibilitychange", onHidden);
+  const retry = () => setTimeout(resendOnce, ORDER_REQUEST_RETRY_MS);
   try {
     send()
       .then((response) => {
-        if (response.status >= 500) retry();
+        if (response.status >= 500) {
+          retry();
+          return;
+        }
+        // Saved, or refused for good (4xx): no resend.
+        settled = true;
+        stopWatching();
       })
       .catch(retry);
   } catch {
