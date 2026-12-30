@@ -6849,3 +6849,55 @@ main .prefooter-title {
     transform: none;
   }
 }
+
+/* ================== 404 PAGE (404.html, 2026-12-30) ================== */
+.tb-404-page {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  background: var(--background);
+  color: var(--text);
+}
+
+.tb-404 {
+  width: min(32rem, calc(100% - 2rem));
+  padding: 2.5rem 1.5rem;
+  text-align: center;
+}
+
+.tb-404-logo {
+  display: inline-block;
+  margin-bottom: 1.25rem;
+  border-radius: 50%;
+}
+
+.tb-404-logo img {
+  display: block;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+}
+
+.tb-404 h1 {
+  font-size: clamp(1.6rem, 6vw, 2.2rem);
+  line-height: 1.2;
+  margin-bottom: 0.75rem;
+}
+
+.tb-404 p {
+  color: var(--text-light);
+  margin-bottom: 1.75rem;
+}
+
+.tb-404-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.tb-404-actions .btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
