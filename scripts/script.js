@@ -883,6 +883,13 @@ function appendContentAssetVersion(src) {
     return raw;
   }
 
+  // Admin uploads get a unique name (<13-digit time>-<random>-name, also
+  // under thumbs/), so their bytes never change at the same URL: no cv=,
+  // which made every photo download again after any content change.
+  if (/\/storage\/v1\/object\/public\/[^?#]*\/\d{13}-[a-z0-9]{1,8}-[^/?#]+$/i.test(raw.split(/[?#]/)[0])) {
+    return raw.replace(/([?&])cv=[^&#]*&?/i, "$1").replace(/[?&]$/, "");
+  }
+
   const version = getLatestContentUpdateToken();
   if (!version) return raw;
 

@@ -131,6 +131,11 @@ const appendCarouselAssetVersion = (value) => {
   if (!raw) return "";
   const lower = raw.toLowerCase();
   if (lower.startsWith("data:") || lower.startsWith("blob:")) return raw;
+  // Admin uploads have unique names (<13-digit time>-<random>-name): the
+  // same URL never gets new bytes, so no cv= (same rule as script.js).
+  if (/\/storage\/v1\/object\/public\/[^?#]*\/\d{13}-[a-z0-9]{1,8}-[^/?#]+$/i.test(raw.split(/[?#]/)[0])) {
+    return raw.replace(/([?&])cv=[^&#]*&?/i, "$1").replace(/[?&]$/, "");
+  }
 
   const version = getCarouselContentVersionToken();
   if (!version) return raw;
