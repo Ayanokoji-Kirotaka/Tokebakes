@@ -699,5 +699,14 @@
     }
   }
 
-  global.TBAdminReviews = { loadTab, onAdminReady, closeForm };
+  // Logout: clear the "waiting" badge (it was the signed-in count).
+  function stop() {
+    const badge = doc.getElementById("reviews-tab-badge");
+    if (badge) {
+      badge.textContent = "";
+      badge.hidden = true;
+    }
+  }
+
+  global.TBAdminReviews = { loadTab, onAdminReady, closeForm, stop };
 })(typeof window !== "undefined" ? window : null);

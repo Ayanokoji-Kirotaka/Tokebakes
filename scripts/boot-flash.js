@@ -27,10 +27,16 @@
       a.className = "flash-bar__link";
       a.setAttribute("href", String(s.link));
       if (/^https:\/\//i.test(s.link)) a.setAttribute("rel", "noopener");
-      a.textContent = s.text;
+      var la = document.createElement("span");
+      la.className = "flash-bar__label";
+      la.textContent = s.text;
+      a.appendChild(la);
       p.appendChild(a);
     } else {
-      p.textContent = s.text;
+      var lp = document.createElement("span");
+      lp.className = "flash-bar__label";
+      lp.textContent = s.text;
+      p.appendChild(lp);
     }
     bar.appendChild(p);
     var b = document.createElement("button");

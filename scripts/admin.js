@@ -4307,6 +4307,7 @@ function queueStatsPanelRefresh(delayMs = 900) {
 
   statsPanelState.refreshTimer = setTimeout(() => {
     statsPanelState.refreshTimer = null;
+    if (!currentAdmin) return; // signed out meanwhile
     const statsTab = document.getElementById("stats-tab");
     if (statsTab?.classList.contains("active")) {
       Promise.resolve(loadStatsPanel(true)).catch((error) => {
@@ -7664,6 +7665,15 @@ function logoutAdmin({ revoke = true, broadcast = true } = {}) {
   isEditing = false;
   currentEditId = null;
   getAdminIdle()?.stop({ broadcast });
+  // Stop signed-in timers: the Orders badge check, a queued stats refresh.
+  try {
+    window.TBAdminOrders?.stop?.();
+    window.TBAdminReviews?.stop?.();
+  } catch {}
+  if (statsPanelState.refreshTimer) {
+    clearTimeout(statsPanelState.refreshTimer);
+    statsPanelState.refreshTimer = null;
+  }
   clearDataCache();
   resetLoadedTabs();
   if (revoke) signOutAdmin();
@@ -9692,141 +9702,6 @@ async function exportData() {
   }
 }
 
-async function importData(file) {
-  try {
-    const text = await file.text();
-    const data = JSON.parse(text);
-
-    // Validate backup file - UPDATED WITH CAROUSEL
-    if (
-      !Array.isArray(data.featured) ||
-      !Array.isArray(data.menu) ||
-      !Array.isArray(data.carousel)
-    ) {
-      showNotification("Invalid backup file format", "error");
-      return;
-    }
-    // Backups made before Phase 8b carry a `specials` array. The table is
-    // retired (those rows are menu items now), so it is never imported.
-    const skippedSpecials = Array.isArray(data.specials)
-      ? data.specials.length
-      : 0;
-
-    const confirmed = await showPopup({
-      title: "Import Data",
-      message:
-        "WARNING: This will replace ALL current data. This action cannot be undone.\n\nAre you sure you want to continue?",
-      type: "warning",
-      showCancel: true,
-      cancelText: "Cancel",
-      confirmText: "Import",
-    });
-
-    if (!confirmed) {
-      return;
-    }
-
-    const importDataBtn = document.getElementById("import-data");
-    const actionResult = await runAdminAction({
-      actionKey: "import-data",
-      controls: [importDataBtn],
-      progressTitle: "Importing data",
-      progressText: "Uploading backup payload...",
-      task: async (progress) => {
-        const baselineVersion = (await fetchServerUpdateSignal())
-          .contentVersion;
-
-        await Promise.all([
-          secureRequest(
-            `${API_ENDPOINTS.FEATURED}?id=not.is.null`,
-            "DELETE",
-            null,
-            {
-              authRequired: true,
-              suppressNotifications: true,
-              timeout: 26000,
-            },
-          ),
-          secureRequest(
-            `${API_ENDPOINTS.MENU}?id=not.is.null`,
-            "DELETE",
-            null,
-            {
-              authRequired: true,
-              suppressNotifications: true,
-              timeout: 26000,
-            },
-          ),
-          secureRequest(
-            `${API_ENDPOINTS.CAROUSEL}?id=not.is.null`,
-            "DELETE",
-            null,
-            {
-              authRequired: true,
-              suppressNotifications: true,
-              timeout: 26000,
-            },
-          ),
-        ]);
-        setAdminCrudProgress(28, "Importing records...");
-
-        const totalItems =
-          data.featured.length +
-          data.menu.length +
-          data.carousel.length;
-        let imported = 0;
-
-        const importBatch = async (items, endpoint) => {
-          for (const item of items) {
-            await secureRequest(endpoint, "POST", item, { authRequired: true });
-            imported++;
-            const ratio = totalItems > 0 ? imported / totalItems : 1;
-            const nextProgress = Math.min(90, Math.round(28 + ratio * 62));
-            setAdminCrudProgress(
-              nextProgress,
-              `Imported ${imported}/${totalItems}`,
-            );
-            await new Promise((resolve) => setTimeout(resolve, 70));
-          }
-        };
-
-        await importBatch(data.featured, API_ENDPOINTS.FEATURED);
-        await importBatch(data.menu, API_ENDPOINTS.MENU);
-        await importBatch(data.carousel, API_ENDPOINTS.CAROUSEL);
-
-        clearDataCache();
-        markPublicContentCacheDirty();
-        const contentVersion = await ensureContentVersionAfterWrite(
-          baselineVersion,
-          "all",
-        );
-
-        await Promise.all([
-          renderMenuItems(true),
-          renderCarouselItems(true),
-        ]);
-        await updateItemCounts();
-
-        dataSync.notifyDataChanged("import", "all", { contentVersion });
-        progress.complete("Import complete");
-        showNotification(
-          skippedSpecials > 0
-            ? `Successfully imported ${imported} items! ${skippedSpecials} old specials skipped (they are menu items since Phase 8b).`
-            : `Successfully imported ${imported} items!`,
-          "success",
-        );
-      },
-    });
-
-    if (!actionResult.ok && !actionResult.skipped) {
-      throw actionResult.error || new Error("Import failed");
-    }
-  } catch (error) {
-    console.error("Error importing data:", error);
-    showNotification("Failed to import data", "error");
-  }
-}
-
 /* ================== RESET FORM FUNCTIONS ================== */
 
 // Show an admin form, bring its top into view below the sticky admin header
@@ -10546,29 +10421,14 @@ function setupEventListeners() {
   attachImagePreviewHandler("menu-image", "menu-image-preview");
   attachImagePreviewHandler("carousel-image", "carousel-image-preview");
 
-  // Data management buttons
+  // Data management: Export only. "Import Data" was removed (2026-12-30):
+  // it deleted every product (taking their category links with them and
+  // unlinking reviews) before re-adding them from a file that holds no
+  // categories, option sets or settings, so even a good backup damaged
+  // the shop. A restore, if ever needed, is a planned SQL job.
   const exportDataBtn = document.getElementById("export-data");
-  const importDataBtn = document.getElementById("import-data");
-  const importFileInput = document.getElementById("import-file");
-
   if (exportDataBtn) {
     exportDataBtn.addEventListener("click", exportData);
-  }
-
-  if (importDataBtn) {
-    importDataBtn.addEventListener("click", () => {
-      if (importFileInput) importFileInput.click();
-    });
-  }
-
-  if (importFileInput) {
-    importFileInput.addEventListener("change", (e) => {
-      const file = e.target.files[0];
-      if (file) {
-        importData(file);
-      }
-      e.target.value = ""; // Reset file input
-    });
   }
 
   // "Reset to Defaults" was removed (2026-12-30): it deleted every product,

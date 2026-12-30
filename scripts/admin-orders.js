@@ -398,7 +398,7 @@
   }
 
   async function refreshBadge() {
-    if (doc.visibilityState === "hidden") return;
+    if (doc.visibilityState === "hidden" || !state.readyDone) return;
     try {
       const rows = await request(`${ENDPOINTS.requests}?select=id&status=eq.new&order=created_at.desc&limit=200`, "GET", null, { retries: 1 });
       if (!Array.isArray(rows)) return;
@@ -1247,22 +1247,45 @@
   }
 
   // Privacy clean-up (also scheduled by supabase-orders-cron.sql) + badge.
+  // Signed in = onAdminReady ran and stop() hasn't since. A new sign-in
+  // starts a new session number, so a slow purge from the last one can't
+  // start a timer after logout.
+  let readySession = 0;
+  function onBadgeVisible() {
+    if (doc.visibilityState === "visible") refreshBadge();
+  }
   async function onAdminReady() {
     if (!state.readyDone) {
       state.readyDone = true;
+      const session = ++readySession;
       if (!isPractice()) {
         for (const endpoint of [ENDPOINTS.purgeRequests, ENDPOINTS.purgeOrders]) {
           try {
             await request(endpoint, "POST", {}, { retries: 1, timeout: 15000 });
           } catch {}
+          if (session !== readySession) return; // signed out meanwhile
         }
       }
-      doc.addEventListener("visibilitychange", () => {
-        if (doc.visibilityState === "visible") refreshBadge();
-      });
+      doc.addEventListener("visibilitychange", onBadgeVisible);
+      global.clearInterval(state.badgeTimer);
       state.badgeTimer = global.setInterval(refreshBadge, BADGE_REFRESH_MS);
     }
     await refreshBadge();
+  }
+
+  // Logout (admin.js logoutAdmin): no more badge checks until the next
+  // sign-in, so a signed-out page makes no requests that can only fail.
+  function stop() {
+    readySession += 1;
+    state.readyDone = false;
+    global.clearInterval(state.badgeTimer);
+    state.badgeTimer = 0;
+    doc.removeEventListener("visibilitychange", onBadgeVisible);
+    const badge = doc.getElementById("orders-tab-badge");
+    if (badge) {
+      badge.textContent = "";
+      badge.hidden = true;
+    }
   }
 
   // ---------- Stats tab ----------
@@ -1552,6 +1575,7 @@
       if (state.root?.isConnected) render();
     },
     getState: () => state,
+    stop,
     request,
     act,
     notify,

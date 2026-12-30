@@ -2473,10 +2473,18 @@ function renderFlashBar(settings) {
     if (/^https:\/\//i.test(settings.flashBarLink)) {
       link.setAttribute("rel", "noopener");
     }
-    link.textContent = settings.flashBarText;
+    // The text sits in its own span so small phones can clamp it to two
+    // lines while the link keeps a 44px tap height (style.css).
+    const label = document.createElement("span");
+    label.className = "flash-bar__label";
+    label.textContent = settings.flashBarText;
+    link.appendChild(label);
     textEl.appendChild(link);
   } else {
-    textEl.textContent = settings.flashBarText;
+    const label = document.createElement("span");
+    label.className = "flash-bar__label";
+    label.textContent = settings.flashBarText;
+    textEl.appendChild(label);
   }
   bar.appendChild(textEl);
 
@@ -10051,9 +10059,12 @@ function ensureProductConfiguratorStyles() {
       gap: 0.45rem;
     }
     .pc-qty-btn {
-      width: 2rem;
-      height: 2rem;
-      border-radius: 8px;
+      /* 44px touch targets (launch audit). */
+      width: 44px;
+      height: 44px;
+      font-size: 1.15rem;
+      line-height: 1;
+      border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);

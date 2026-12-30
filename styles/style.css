@@ -4692,6 +4692,8 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 #site-header .myorders-icon {
   width: 1.3rem;
   height: 1.3rem;
+  /* A line drawing: .tb-icon fills glyphs, this one is strokes only. */
+  fill: none;
 }
 
 #site-header .myorders-dot {
@@ -5040,6 +5042,50 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
 @media (prefers-reduced-motion: reduce) {
   .flash-bar--float {
     animation: none;
+  }
+}
+
+/* Small phones (launch audit: long text made the bar 115-159px tall):
+   smaller text, at most 2 lines (the full text stays in the link for
+   screen readers), and the link itself keeps a 44px tap height. */
+@media (max-width: 360px) {
+  .flash-bar {
+    padding: 0 2.9rem 0 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+
+  .flash-bar--float {
+    padding: 0 2.75rem 0 0.75rem;
+  }
+
+  .flash-bar__label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .flash-bar__text {
+    padding-block: 0.4rem;
+  }
+
+  .flash-bar__text:has(.flash-bar__link) {
+    padding-block: 0;
+  }
+
+  .flash-bar__link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding-block: 0.35rem;
+  }
+
+  .flash-bar--float .flash-bar__link {
+    justify-content: flex-start;
   }
 }
 
@@ -6229,6 +6275,20 @@ body.tb-search-open #tb-chat-widget-root {
 .cart-empty-actions .btn {
   font-size: 1rem;
   padding: 0.75rem 1.5rem;
+}
+
+/* Below 360px the centred "See what's popular" reached under the WhatsApp
+   chat button (59px, 12px from the right edge; launch audit). Centre the
+   buttons in the space left of the button's column instead. */
+@media (max-width: 359px) {
+  .cart-empty-actions {
+    padding-inline-end: 4.5rem;
+  }
+
+  .cart-empty-actions .btn {
+    padding-inline: 1.1rem;
+    white-space: nowrap;
+  }
 }
 
 .cart-empty-actions .btn,
