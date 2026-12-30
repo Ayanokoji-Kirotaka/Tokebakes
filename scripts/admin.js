@@ -748,6 +748,15 @@ function startAdminCrudProgress(
       ui.root.classList.add("is-error", "is-visible");
       setAdminCrudProgress(Math.max(ui.progress, 25), errorText);
     },
+    // Hide without a result: the caller shows the message itself.
+    dismiss() {
+      if (ui.timer) {
+        clearInterval(ui.timer);
+        ui.timer = null;
+      }
+      ui.root.classList.remove("is-visible", "is-success", "is-error");
+      setAdminCrudProgress(0, "Preparing request...");
+    },
   };
 }
 
@@ -9982,7 +9991,8 @@ async function handleAdminLogin(event) {
       setLoginFeedback("Signing in...", "info");
       const loginResult = await checkLogin(email, password);
       if (!loginResult.success) {
-        progress.fail(loginResult.message || "Login failed");
+        // The message is shown once, under the form (#login-feedback).
+        progress.dismiss();
         return loginResult;
       }
       progress.complete("Login successful");
@@ -10008,7 +10018,7 @@ async function handleAdminLogin(event) {
       message,
     });
     setLoginFeedback(message, "error");
-    showNotification(message, "error");
+    if (actionResult.progress && !actionResult.ok) actionResult.progress.dismiss();
     return false;
   }
 

@@ -1955,12 +1955,12 @@ header {
   border-radius: 20px;
   margin-bottom: 1rem;
   background: rgba(108, 117, 125, 0.1);
-  color: #6c757d;
+  color: var(--text); /* #6c757d was 4.13 */
 }
 
 .theme-status.active {
   background: rgba(76, 175, 80, 0.15);
-  color: #2e7d32;
+  color: var(--brand-deep); /* #2e7d32 was 4.43 */
 }
 
 .theme-status i {

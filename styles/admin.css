@@ -343,7 +343,7 @@
 }
 
 .admin-tab:hover {
-  color: var(--primary);
+  color: var(--accent-text); /* --primary on the page is 3.49 */
   transform: translateY(-2px);
 }
 
@@ -352,7 +352,7 @@
 }
 
 .admin-tab.active {
-  color: var(--primary);
+  color: var(--accent-text);
   background: linear-gradient(
     135deg,
     rgba(230, 122, 0, 0.15) 0%,
@@ -632,13 +632,13 @@
 .password-toggle-btn {
   position: absolute;
   top: 50%;
-  right: 0.75rem;
+  right: 0.25rem;
   transform: translateY(-50%);
   border: none;
   background: transparent;
   color: var(--text-light);
-  width: 2rem;
-  height: 2rem;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
@@ -2040,14 +2040,14 @@ html[data-overlay-ready="0"] .confirmation-dialog {
 
 .carousel-admin-actions .btn-edit {
   background: rgba(230, 122, 0, 0.12);
-  color: var(--primary);
+  color: var(--accent-text); /* --primary here was 3.13 */
   border-color: rgba(230, 122, 0, 0.18);
   box-shadow: none;
 }
 
 .carousel-admin-actions .btn-delete {
   background: rgba(230, 74, 74, 0.12);
-  color: #d84d4d;
+  color: var(--danger); /* #d84d4d was 3.10 */
   border-color: rgba(230, 74, 74, 0.18);
   box-shadow: none;
 }
@@ -3793,7 +3793,7 @@ html[data-overlay-ready="0"] .confirmation-dialog {
   font-size: 0.9rem;
 }
 .tour-card__actions { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }
-.tour-card__actions .btn { min-height: 2.4rem; }
+.tour-card__actions .btn { min-height: 44px; }
 .tour-card__actions .tour-skip {
   margin-left: auto;
   background: none;

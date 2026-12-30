@@ -292,9 +292,18 @@
     const preview = el("p", "orders-notify-preview", message);
     const actions = el("div", "orders-notify-actions");
     const link = waLink(order.phone, message);
+    // Focus goes back where it was; if a re-render replaced that button,
+    // to the first control on this order's card.
+    const opener = doc.activeElement;
     const close = () => {
       overlay.remove();
       doc.removeEventListener("keydown", onKey);
+      let target = opener && opener !== doc.body && opener.isConnected ? opener : null;
+      if (!target) {
+        const card = doc.querySelector(`[data-order-id="${String(order.id).replace(/"/g, "")}"]`);
+        target = card?.querySelector("button, a[href], [tabindex]") || null;
+      }
+      if (target && typeof target.focus === "function") target.focus({ preventScroll: true });
     };
     const onKey = (event) => {
       if (event.key === "Escape") close();
