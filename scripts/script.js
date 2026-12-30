@@ -3623,14 +3623,22 @@ function enhanceProductRow(section) {
 // page, 44px ← → buttons at the row's edges.
 // A row never moves by itself on load, when it scrolls into view or while
 // the page scrolls. A sideways swipe or an arrow tap moves one page and then
-// starts auto-advance for that row: one page every ROW_AUTO_ADVANCE_MS,
-// back to the first pair after the last. It stops (and stays stopped until
+// starts auto-advance for that row: one page every ROW_AUTO_ADVANCE_MS
+// (counted from when the last move landed), back to the first pair after
+// the last (a quick fade, not a rewind). Each move is a slow glide we draw
+// ourselves (ROW_SLIDE_DURATION_MS, ease-in-out, requestAnimationFrame)
+// with scroll-snap off on the row meanwhile (.is-gliding), so snapping
+// can't fight the motion; it lands exactly on the next snap point and snap
+// comes back on. A finger on the row cancels a glide at once. It stops (and stays stopped until
 // the next swipe or arrow tap) when the row is touched, held or tapped, when
 // focus moves into its cards, when it leaves the screen, when the tab is
 // hidden and when the order sheet, the menu or search opens. Only one row
 // runs at a time. With reduced motion it never runs (snapping and the
 // buttons still work). Desktop is unchanged (head prev/next above).
-const ROW_AUTO_ADVANCE_MS = 2000;
+const ROW_AUTO_ADVANCE_MS = 3000;
+const ROW_SLIDE_DURATION_MS = 700;
+const ROW_LOOP_FADE_OUT_MS = 180;
+const ROW_LOOP_FADE_IN_MS = 220;
 const ROW_SLIDER_PHONE_QUERY = "(max-width: 768px)";
 const ROW_SWIPE_MIN_PX = 24;
 
@@ -3695,8 +3703,10 @@ function tbRowSlider(section, track, label = "products") {
     );
     button.appendChild(tbIcon("chevron"));
     button.addEventListener("click", () => {
-      page(direction === "prev" ? -1 : 1);
-      arm();
+      // Arm first (it stops any other row), then the next move waits
+      // ROW_AUTO_ADVANCE_MS from when this one lands.
+      arm({ wait: true });
+      page(direction === "prev" ? -1 : 1, () => schedule());
     });
     frame.appendChild(button);
     return button;
@@ -3707,21 +3717,111 @@ function tbRowSlider(section, track, label = "products") {
   let armed = false;
   let visible = false;
   let timer = 0;
+  let glideFrame = 0;
+  let glideDone = null;
+  let fadeTimer = 0;
 
   const maxScroll = () => track.scrollWidth - track.clientWidth;
   const atEnd = () => track.scrollLeft >= maxScroll() - 4;
-  const smooth = () => (reduce && reduce.matches ? "auto" : "smooth");
-  // One page = the visible width plus one gap; snapping settles it exactly
-  // on the next pair.
-  function page(step) {
-    const styles = getComputedStyle(track);
-    const gap = parseFloat(styles.columnGap) || 0;
-    const width =
-      track.clientWidth -
-      (parseFloat(styles.paddingLeft) || 0) -
-      (parseFloat(styles.paddingRight) || 0) +
-      gap;
-    track.scrollBy({ left: step * width, behavior: smooth() });
+  const reduced = () => Boolean(reduce && reduce.matches);
+  const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+  // Where the row can rest: every card whose scroll-snap-align is "start"
+  // (every other product card on phones, every review card), as scrollLeft
+  // values, clamped to the scroll range.
+  function snapPoints() {
+    const max = maxScroll();
+    const trackLeft = track.getBoundingClientRect().left;
+    const pad = parseFloat(getComputedStyle(track).scrollPaddingLeft) || 0;
+    const points = [];
+    Array.from(track.children).forEach((child) => {
+      if (getComputedStyle(child).scrollSnapAlign.split(" ").pop() !== "start") return;
+      const left = track.scrollLeft + child.getBoundingClientRect().left - trackLeft - pad;
+      const point = Math.max(0, Math.min(max, Math.round(left)));
+      if (!points.some((p) => Math.abs(p - point) < 2)) points.push(point);
+    });
+    if (!points.length) points.push(0);
+    return points.sort((a, b) => a - b);
+  }
+
+  function endGlide() {
+    if (glideFrame) cancelAnimationFrame(glideFrame);
+    glideFrame = 0;
+    clearTimeout(fadeTimer);
+    fadeTimer = 0;
+    track.classList.remove("is-gliding", "is-fading");
+    const done = glideDone;
+    glideDone = null;
+    return done;
+  }
+  // A finger, a mouse press or the wheel takes over mid-move.
+  function cancelGlide() {
+    endGlide();
+  }
+
+  // Draw the move: snap off, ease scrollLeft to target, set it exactly on
+  // the last frame, snap back on the next one.
+  function glideTo(target, onDone) {
+    endGlide();
+    const from = track.scrollLeft;
+    const distance = target - from;
+    if (reduced() || Math.abs(distance) < 1) {
+      track.scrollLeft = target;
+      if (onDone) onDone();
+      return;
+    }
+    glideDone = onDone || null;
+    track.classList.add("is-gliding");
+    let start = 0;
+    const step = (now) => {
+      if (!start) start = now;
+      const t = Math.min(1, (now - start) / ROW_SLIDE_DURATION_MS);
+      track.scrollLeft = t < 1 ? from + distance * easeInOut(t) : target;
+      if (t < 1) {
+        glideFrame = requestAnimationFrame(step);
+        return;
+      }
+      glideFrame = requestAnimationFrame(() => {
+        glideFrame = 0;
+        const done = endGlide();
+        if (done) done();
+      });
+    };
+    glideFrame = requestAnimationFrame(step);
+  }
+
+  // Back to the first pair: fade out, jump while invisible, fade in.
+  function fadeToStart(onDone) {
+    endGlide();
+    if (reduced()) {
+      track.scrollLeft = 0;
+      if (onDone) onDone();
+      return;
+    }
+    glideDone = onDone || null;
+    track.classList.add("is-fading");
+    fadeTimer = setTimeout(() => {
+      track.classList.add("is-gliding");
+      track.scrollLeft = 0;
+      track.classList.remove("is-fading");
+      fadeTimer = setTimeout(() => {
+        fadeTimer = 0;
+        const done = endGlide();
+        if (done) done();
+      }, ROW_LOOP_FADE_IN_MS);
+    }, ROW_LOOP_FADE_OUT_MS);
+  }
+
+  // One page = the next (or previous) snap point from the nearest one.
+  function page(step, onDone) {
+    const points = snapPoints();
+    const here = track.scrollLeft;
+    let index = 0;
+    points.forEach((p, i) => {
+      if (Math.abs(p - here) < Math.abs(points[index] - here)) index = i;
+    });
+    const next = Math.max(0, Math.min(points.length - 1, index + step));
+    glideTo(points[next], onDone);
   }
   function updateEdges() {
     const overflow = maxScroll() > 1;
@@ -3754,7 +3854,8 @@ function tbRowSlider(section, track, label = "products") {
     timer = 0;
     if (tbActiveRowSlider === sliderEntry) tbActiveRowSlider = null;
   }
-  function arm() {
+  // wait: a move is under way; its landing schedules the next one.
+  function arm({ wait = false } = {}) {
     if (!canRun()) {
       disarm();
       return;
@@ -3764,7 +3865,12 @@ function tbRowSlider(section, track, label = "products") {
     }
     tbActiveRowSlider = sliderEntry;
     armed = true;
-    schedule();
+    if (wait) {
+      clearTimeout(timer);
+      timer = 0;
+    } else {
+      schedule();
+    }
   }
   function schedule() {
     clearTimeout(timer);
@@ -3779,12 +3885,13 @@ function tbRowSlider(section, track, label = "products") {
       disarm();
       return;
     }
-    if (atEnd()) track.scrollTo({ left: 0, behavior: smooth() });
-    else page(1);
-    schedule();
+    // The next move is counted from when this one lands.
+    if (atEnd()) fadeToStart(() => schedule());
+    else page(1, () => schedule());
   }
   function stop() {
     disarm();
+    endGlide();
     if (observer) observer.disconnect();
     if (resizeObserver) resizeObserver.disconnect();
   }
@@ -3797,6 +3904,7 @@ function tbRowSlider(section, track, label = "products") {
   track.addEventListener(
     "touchstart",
     (event) => {
+      cancelGlide();
       disarm();
       const touch = event.touches && event.touches[0];
       touchTracking = Boolean(touch) && event.touches.length === 1;
@@ -3830,12 +3938,22 @@ function tbRowSlider(section, track, label = "products") {
   track.addEventListener(
     "pointerdown",
     (event) => {
-      if (event.pointerType !== "touch") disarm();
+      if (event.pointerType !== "touch") {
+        cancelGlide();
+        disarm();
+      }
     },
     { passive: true },
   );
   track.addEventListener("click", disarm);
-  track.addEventListener("wheel", disarm, { passive: true });
+  track.addEventListener(
+    "wheel",
+    () => {
+      cancelGlide();
+      disarm();
+    },
+    { passive: true },
+  );
   section.addEventListener("focusin", (event) => {
     const target = event.target;
     if (
@@ -3902,6 +4020,8 @@ function tbRowSlider(section, track, label = "products") {
   });
   track.__tbRowSlider = {
     page,
+    snapPoints,
+    isGliding: () => Boolean(glideFrame || fadeTimer),
     arm,
     disarm,
     isArmed: () => armed,

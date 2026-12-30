@@ -5168,6 +5168,29 @@ html[data-page-header="hero"][data-header-slim="in"] #site-header .header-inner 
   }
 }
 
+/* Phone row slider glide (script.js tbRowSlider): snapping is off while a
+   move is drawn, so it can't tug the row mid-glide; back on when it lands
+   on the next pair. The loop back to the first pair fades instead. */
+[data-row-slider="true"].is-gliding {
+  scroll-snap-type: none !important;
+}
+
+[data-row-slider="true"] {
+  transition: opacity 220ms ease;
+}
+
+/* Shorter than ROW_LOOP_FADE_OUT_MS (180 ms): fully faded before the jump. */
+[data-row-slider="true"].is-fading {
+  opacity: 0;
+  transition-duration: 150ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-row-slider="true"] {
+    transition: none;
+  }
+}
+
 /* Phone row slider: 44px ← → over the row's edges (hidden on desktop,
    where the head buttons do this; hidden at either end of the row). */
 .row-slider {
