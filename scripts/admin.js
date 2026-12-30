@@ -6113,12 +6113,14 @@ function showPopupInternal(options) {
     `;
 
     // Header with type-based color
+    // White text on these is at least 4.5:1 (the old orange was 2.16:1).
+    // Warnings here are "are you sure?" questions: the danger token.
     const typeColors = {
-      info: "#2196F3",
-      success: "#4CAF50",
-      warning: "#FF9800",
-      error: "#F44336",
-      question: "#9C27B0",
+      info: "#1d5fb8",
+      success: "#1b7a43",
+      warning: "var(--danger, #b42318)",
+      error: "var(--danger, #b42318)",
+      question: "#6a1b9a",
     };
 
     const header = document.createElement("div");
@@ -6133,6 +6135,7 @@ function showPopupInternal(options) {
     titleEl.textContent = title;
     titleEl.style.cssText = `
       margin: 0;
+      color: inherit;
       font-size: 1.4rem;
       font-weight: 600;
     `;
