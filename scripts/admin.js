@@ -10528,7 +10528,6 @@ function setupEventListeners() {
   // Data management buttons
   const exportDataBtn = document.getElementById("export-data");
   const importDataBtn = document.getElementById("import-data");
-  const resetDataBtn = document.getElementById("reset-data");
   const importFileInput = document.getElementById("import-file");
 
   if (exportDataBtn) {
@@ -10551,113 +10550,9 @@ function setupEventListeners() {
     });
   }
 
-  if (resetDataBtn) {
-    resetDataBtn.addEventListener("click", async () => {
-      const confirmed = await showPopup({
-        title: "Danger: Delete All Data",
-        message:
-          'This will PERMANENTLY delete ALL data. This action cannot be undone!\n\nTo confirm, please type "DELETE ALL" in the box below:',
-        type: "error",
-        showCancel: true,
-        cancelText: "Cancel",
-        confirmText: "Continue",
-      });
-
-      if (!confirmed) {
-        return;
-      }
-
-      const confirmation = await showPopup({
-        title: "Type Confirmation",
-        message: 'Please type "DELETE ALL" to confirm deletion:',
-        type: "warning",
-        showInput: true,
-        inputPlaceholder: "Type DELETE ALL here",
-        showCancel: true,
-        cancelText: "Cancel",
-        confirmText: "Delete All",
-      });
-
-      if (confirmation !== "DELETE ALL") {
-        showNotification("Deletion cancelled", "info");
-        return;
-      }
-
-      try {
-        const actionResult = await runAdminAction({
-          actionKey: "reset-all-data",
-          controls: [resetDataBtn],
-          progressTitle: "Resetting all data",
-          progressText: "Deleting existing records...",
-          task: async (progress) => {
-            const baselineVersion = (await fetchServerUpdateSignal())
-              .contentVersion;
-            await Promise.all([
-              secureRequest(
-                `${API_ENDPOINTS.FEATURED}?id=not.is.null`,
-                "DELETE",
-                null,
-                {
-                  authRequired: true,
-                  suppressNotifications: true,
-                  timeout: 26000,
-                },
-              ),
-              secureRequest(
-                `${API_ENDPOINTS.MENU}?id=not.is.null`,
-                "DELETE",
-                null,
-                {
-                  authRequired: true,
-                  suppressNotifications: true,
-                  timeout: 26000,
-                },
-              ),
-              secureRequest(
-                `${API_ENDPOINTS.CAROUSEL}?id=not.is.null`,
-                "DELETE",
-                null,
-                {
-                  authRequired: true,
-                  suppressNotifications: true,
-                  timeout: 26000,
-                },
-              ),
-            ]);
-
-            setAdminCrudProgress(80, "Refreshing dashboard...");
-            clearDataCache();
-            markPublicContentCacheDirty();
-            const contentVersion = await ensureContentVersionAfterWrite(
-              baselineVersion,
-              "all",
-              true,
-            );
-
-            await Promise.all([
-              renderMenuItems(true),
-              renderCarouselItems(true),
-            ]);
-            await updateItemCounts();
-
-            dataSync.notifyDataChanged("reset", "all", {
-              contentVersion,
-              forcedGlobalRefresh: true,
-            });
-            progress.complete("Reset complete");
-            showNotification("All data has been reset!", "success");
-          },
-        });
-
-        if (!actionResult.ok && !actionResult.skipped) {
-          throw actionResult.error || new Error("Failed to reset data");
-        }
-      } catch (error) {
-        console.error("Error resetting data:", error);
-        showNotification("Failed to reset data", "error");
-      }
-    });
-  }
+  // "Reset to Defaults" was removed (2026-12-30): it deleted every product,
+  // hero slide and featured item in one go. There is no bulk delete in
+  // the panel; products and slides are deleted one at a time.
 
 }
 

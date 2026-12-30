@@ -2197,7 +2197,7 @@ html[data-overlay-ready="0"] .confirmation-dialog {
 /* ================== ADMIN ROUND (2026-12-23) ================== */
 
 /* .btn-danger: the later public .btn rule in style.css repaints any .btn
-   with the caramel gradient, so "Reset to Defaults" looked like a normal
+   with the caramel gradient, so a danger button looked like a normal
    button. Two classes outrank it. */
 .btn.btn-danger {
   background: var(--danger);
