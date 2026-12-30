@@ -3047,7 +3047,7 @@ function clearLoadingStates() {
 // the pages it controlled once. This is the page-side belt and braces: if
 // a worker is somehow still registered (or its caches linger), unregister
 // it and delete the old "toke-bakes-*" caches. It never reloads.
-// Content sync ("New updates are now live") uses the database signal and
+// Content sync ("Fresh updates just landed.") uses the database signal and
 // does not depend on any of this.
 function tbCleanupRetiredServiceWorker() {
   try {
@@ -5788,6 +5788,13 @@ window.TBStorefront = (function createStorefront() {
   // Back/Forward come through spa:sameroute below. Before the menu has
   // loaded, links navigate normally (SPAManager swaps the page).
   function routeInPlace(url) {
+    // A newer deploy is live and this tab runs the old scripts: load the
+    // page for real (as SPAManager does for other pages).
+    if (window.TokeUpdateSync && window.TokeUpdateSync.deployChanged) {
+      rememberPageScroll();
+      window.location.href = url.href;
+      return;
+    }
     const params = url.searchParams;
     const rawView = fold(params.get("view"));
     const view =
