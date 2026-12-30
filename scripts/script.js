@@ -7461,6 +7461,16 @@ window.TBProductPage = (function createProductPage() {
     document.title = text ? `${text} | Toke Bakes` : "Toke Bakes";
   }
 
+  // "Not found" / "no longer available" pages: not for search engines.
+  // The product.html robots value comes back when a product shows.
+  let indexableRobots = null;
+  function setIndexable(indexable) {
+    const meta = document.querySelector('meta[name="robots"]');
+    if (!meta) return;
+    if (indexableRobots === null) indexableRobots = meta.getAttribute("content") || "";
+    meta.setAttribute("content", indexable ? indexableRobots : "noindex,follow");
+  }
+
   function getShareUrl(id) {
     return `${window.location.origin}/api/p?id=${encodeURIComponent(id)}`;
   }
@@ -7921,6 +7931,7 @@ window.TBProductPage = (function createProductPage() {
   }
 
   function renderNotFound(root, token) {
+    setIndexable(false);
     renderMessage(root, token, {
       title: "Product not found",
       text: "We couldn't find that product. The link may be incomplete.",
@@ -7930,6 +7941,7 @@ window.TBProductPage = (function createProductPage() {
 
   function renderUnavailable(root, token, excludeId) {
     // RLS hides unavailable rows, so "unavailable" and "deleted" look the same.
+    setIndexable(false);
     renderMessage(root, token, {
       title: "This item is no longer available",
       text: "It may be sold out or off the menu for now.",
@@ -7981,6 +7993,7 @@ window.TBProductPage = (function createProductPage() {
       return;
     }
     renderedSignature = signature;
+    setIndexable(true);
 
     ensureProductConfiguratorStyles();
     root.removeAttribute("aria-busy");
@@ -9696,7 +9709,9 @@ function ensureProductConfiguratorStyles() {
     .pc-required {
       font-size: 0.74rem;
       font-weight: 700;
-      color: var(--primary);
+      /* --accent-text: the theme colour that holds as text (--primary was
+         2.87:1 in Halloween). */
+      color: var(--accent-text);
       text-transform: uppercase;
     }
     /* Option sets round: chips. Native radios/checkboxes stay in the
@@ -9857,6 +9872,10 @@ function ensureProductConfiguratorStyles() {
       color: var(--text);
       font-weight: 700;
       cursor: pointer;
+    }
+    .pc-qty-btn[aria-disabled="true"] {
+      opacity: 0.4;
+      cursor: default;
     }
     .pc-qty-value {
       min-width: 2.1rem;
@@ -10499,6 +10518,11 @@ function renderConfiguratorTotals() {
   const totalPrice = multiplyMoney(unitPrice, quantity);
 
   dom.qtyValue.textContent = String(quantity);
+  // At 1 the minus does nothing: say so (aria-disabled, not disabled, so a
+  // keyboard user's focus stays on it).
+  if (dom.qtyMinus) {
+    dom.qtyMinus.setAttribute("aria-disabled", quantity <= 1 ? "true" : "false");
+  }
   dom.totalPrice.textContent = `₦${formatPrice(totalPrice)}`;
   if (dom.addPrice) dom.addPrice.textContent = `₦${formatPrice(totalPrice)}`;
   setConfiguratorError("");

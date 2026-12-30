@@ -374,7 +374,7 @@ BEGIN
   END IF;
 
   -- Items: 1-30, each {name, qty 1-99, price 0-10M, options[] <= 10 lines,
-  -- message}; nothing else is kept.
+  -- message <= 160}; nothing else is kept.
   IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' THEN
     RETURN jsonb_build_object('ok', false, 'error', 'items');
   END IF;
@@ -406,7 +406,7 @@ BEGIN
                     ) WITH ORDINALITY o(line, n)
                WHERE o.n <= 10 AND public.tb_clean_text(o.line, 120) IS NOT NULL
              ),
-             'message', public.tb_clean_text(e.item->>'message', 80)
+             'message', public.tb_clean_text(e.item->>'message', 160)
            ))
            ORDER BY e.n)
   INTO v_items

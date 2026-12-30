@@ -22,6 +22,8 @@
 --         one connection can't reach (it stops at 15).
 --     15 per connection leaves room for many customers behind one mobile
 --     network address. With no IP (the SQL editor) the IP limit is skipped.
+--     A cake message inside an item is kept up to 160 characters (the
+--     product page allows 160; it was cut to 80).
 --     Two copies of the same request arriving at once (the site resends
 --     when the page is left before the first send was confirmed) are
 --     stored once.
@@ -282,7 +284,7 @@ BEGIN
                     ) WITH ORDINALITY o(line, n)
                WHERE o.n <= 10 AND public.tb_clean_text(o.line, 120) IS NOT NULL
              ),
-             'message', public.tb_clean_text(e.item->>'message', 80)
+             'message', public.tb_clean_text(e.item->>'message', 160)
            ))
            ORDER BY e.n)
   INTO v_items

@@ -838,7 +838,7 @@
         .filter((line) => !/^Custom message:/.test(line))
         .slice(0, 10)
         .map((line) => oneLine(line, 120)),
-      message: oneLine(item?.custom_message, 80) || undefined,
+      message: oneLine(item?.custom_message, 160) || undefined,
     }));
     const fields = {
       p_items: items,

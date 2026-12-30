@@ -3836,6 +3836,13 @@ a.storefront-chip {
   font-weight: 700;
 }
 
+/* 44px tall to tap; the text stays where it was. */
+.pdp-back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 /* ---- Delivery line under the buttons (2026-12-23). Small, muted, no box.
    The icons are the ones the old fact row under the hero used. ---- */
 .pdp-order-info {
