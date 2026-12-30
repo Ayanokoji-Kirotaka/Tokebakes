@@ -52,7 +52,9 @@
   // realtime burst, which knows every change type.
   const REALTIME_DEFER_MS = 1500;
   const DEFAULT_SERVER_MIN_GAP_MS = 9000;
-  const DEFAULT_SERVER_LOCK_LEASE_MS = 25000;
+  // Renewed every lease / 3 (20 s). A tab that leaves releases the lock
+  // (pagehide); only a crashed leader makes the others wait this long.
+  const DEFAULT_SERVER_LOCK_LEASE_MS = 60000;
   const DEFAULT_SEEN_EVENT_TTL_MS = 2 * 60 * 1000;
   const RETRY_BASE_MS = 5000;
   const RETRY_MAX_MS = 5 * 60 * 1000;
@@ -415,6 +417,9 @@
           this.pausedForHidden = true;
           this.stopServerPolling();
           this.closeRealtime("paused");
+          // No lock renewals while paused: a visible tab takes over, and
+          // this one picks the lock up again when it is shown.
+          this.stopServerLockTimer();
         }, HIDDEN_PAUSE_MS);
         return;
       }
@@ -429,7 +434,11 @@
       this.hiddenPauseTimer = null;
       const wasPaused = this.pausedForHidden;
       this.pausedForHidden = false;
-      if (!this.serverSyncEnabled || !this.serverLockTimer) return;
+      if (!this.serverSyncEnabled) return;
+      if (!this.serverLockTimer) {
+        if (!this.serverLockTimerPaused) return;
+        this.startServerLockTimer();
+      }
       this.acquireServerLock();
       if (this.isServerLeader) {
         this.renewServerLock();
@@ -1247,16 +1256,27 @@
         Number(lock.expiresAt) > Date.now();
       this.acquireServerLock(!otherVisibleLeader);
 
+      this.startServerLockTimer();
+    }
+
+    startServerLockTimer() {
       if (this.serverLockTimer) {
         clearInterval(this.serverLockTimer);
       }
-
+      this.serverLockTimerPaused = false;
+      // acquireServerLock() rewrites a lock this tab holds (the renewal),
+      // so one write per tick.
       this.serverLockTimer = setInterval(() => {
         this.acquireServerLock();
-        if (this.isServerLeader) {
-          this.renewServerLock();
-        }
       }, Math.max(3500, Math.floor(this.serverLockLeaseMs / 3)));
+    }
+
+    // Paused (hidden tab): resumeFromHidden starts it again.
+    stopServerLockTimer() {
+      if (!this.serverLockTimer) return;
+      clearInterval(this.serverLockTimer);
+      this.serverLockTimer = null;
+      this.serverLockTimerPaused = true;
     }
 
     stopServerSync() {
@@ -1265,6 +1285,7 @@
         clearInterval(this.serverLockTimer);
         this.serverLockTimer = null;
       }
+      this.serverLockTimerPaused = false;
       this.releaseServerLock();
       this.syncStatus = "disabled";
     }
